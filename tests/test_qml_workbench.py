@@ -7516,6 +7516,150 @@ def test_capture_custom_action_preserves_cancel_and_applies_boundary_edits(
     host.shutdown()
 
 
+@pytest.mark.parametrize(
+    ("skin", "theme_preference", "targets"),
+    [
+        (
+            SKIN_PRISM,
+            "dark",
+            (
+                ("navigationButton1", "prismNavigationActivePlate", "accent"),
+                ("darkSaveAllButton", "prismP3ActionWedge", "electric"),
+                ("darkStartLiveButton", "prismP3ActionWedge", "buttonPrimary"),
+            ),
+        ),
+        (
+            SKIN_DOHNA,
+            "light",
+            (
+                ("navigationButton1", "prismNavigationCut", "violet"),
+                ("saveAllButton", "prismButtonDohnaCut", "white"),
+                ("startLiveButton", "prismButtonDohnaCut", "accent"),
+            ),
+        ),
+    ],
+)
+def test_region_selector_restores_native_shape_artwork(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    skin: str,
+    theme_preference: str,
+    targets: tuple[tuple[str, str, str], ...],
+) -> None:
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app = _application()
+    if app.platformName() != "windows":
+        pytest.skip("requires native Windows rendering for Shape pixel coverage")
+
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    create_game_profile(
+        config_path,
+        load_config(config_path),
+        "game",
+        display_name="测试游戏",
+    )
+    controller = WorkbenchController(config_path, probe_ocr_devices=False)
+    controller.setSkin(skin)
+    controller.setTheme(theme_preference)
+    controller.setReducedMotion(True)
+    controller.setPage("CAPTURE")
+    selectors: list[_SelectorStub] = []
+
+    def make_selector(_screen) -> _SelectorStub:
+        selector = _SelectorStub()
+        selectors.append(selector)
+        return selector
+
+    host = QmlWorkbenchHost(
+        controller,
+        application=app,
+        selector_factory=make_selector,
+    )
+    try:
+        host.show()
+        QTest.qWait(120)
+        app.processEvents()
+        window = host.window
+        assert window is not None
+        theme = _theme_for_skin(window, skin)
+        assert theme is not None
+
+        def capture() -> QImage:
+            QTest.mouseMove(window, QPoint(4, 4))
+            window.update()
+            QTest.qWait(80)
+            app.processEvents()
+            frame = window.grabWindow()
+            assert not frame.isNull()
+            return frame
+
+        def count_color(frame: QImage, item: QQuickItem, color: QColor) -> int:
+            dpr = window.devicePixelRatio()
+            corners = [
+                item.mapToScene(QPointF(0, 0)),
+                item.mapToScene(QPointF(item.width(), 0)),
+                item.mapToScene(QPointF(0, item.height())),
+                item.mapToScene(QPointF(item.width(), item.height())),
+            ]
+            left = max(0, math.floor(min(point.x() for point in corners) * dpr))
+            top = max(0, math.floor(min(point.y() for point in corners) * dpr))
+            right = min(frame.width(), math.ceil(max(point.x() for point in corners) * dpr))
+            bottom = min(frame.height(), math.ceil(max(point.y() for point in corners) * dpr))
+            expected = color.rgb()
+            return sum(
+                frame.pixelColor(x, y).rgb() == expected
+                for y in range(top, bottom)
+                for x in range(left, right)
+            )
+
+        def assert_artwork_present(frame: QImage, phase: str) -> None:
+            for button_name, shape_name, color_name in targets:
+                button = _find_quick_item(window, button_name)
+                assert button is not None and button.isVisible(), button_name
+                shape = next(
+                    (
+                        child
+                        for child in button.findChildren(QQuickItem)
+                        if child.objectName() == shape_name and child.isVisible()
+                    ),
+                    None,
+                )
+                assert shape is not None, (phase, button_name, shape_name)
+                color = QColor(theme.property(color_name))
+                pixels = count_color(frame, shape, color)
+                assert pixels > 0, (
+                    phase,
+                    skin,
+                    button_name,
+                    shape_name,
+                    color_name,
+                    color.name(),
+                )
+
+        assert_artwork_present(capture(), "before region selection")
+        for index, result in enumerate(
+            (
+                int(QDialog.DialogCode.Accepted),
+                int(QDialog.DialogCode.Rejected),
+                int(QDialog.DialogCode.Accepted),
+            )
+        ):
+            _click_quick_item(window, "captureCustomAction")
+            assert window.isVisible() is False
+            assert selectors[-1].opened is True
+            if result == int(QDialog.DialogCode.Accepted):
+                selectors[-1].selected_region = (20 + index, 30, 640, 360)
+            selectors[-1].finished.emit(result)
+            QTest.qWait(120)
+            app.processEvents()
+            assert window.isVisible() is True
+            assert_artwork_present(capture(), f"after region selection {index + 1}")
+        assert controller.customRegion is True
+    finally:
+        host.shutdown()
+
+
 @pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
 def test_start_button_waits_for_prelude_and_reduced_motion_runs_immediately(
     tmp_path: Path,
@@ -9788,24 +9932,44 @@ def test_region_selector_accepts_or_cancels_then_restores_workbench() -> None:
     host.show()
     first_window = host.window
     assert first_window is not None
+    assert first_window.isPersistentGraphics() is False
+    assert first_window.isPersistentSceneGraph() is False
 
     controller.regionSelectionRequested.emit(0)
     assert not first_window.isVisible()
+    assert first_window.isPersistentGraphics() is True
+    assert first_window.isPersistentSceneGraph() is True
     assert selectors[-1].opened is True
     selectors[-1].selected_region = (10, 20, 800, 300)
     selectors[-1].finished.emit(int(QDialog.DialogCode.Accepted))
     assert controller.accepted_regions == [(10, 20, 800, 300)]
     assert first_window.isVisible()
+    assert first_window.isPersistentGraphics() is False
+    assert first_window.isPersistentSceneGraph() is False
 
     controller.regionSelectionRequested.emit(0)
+    assert first_window.isPersistentGraphics() is True
+    assert first_window.isPersistentSceneGraph() is True
     selectors[-1].finished.emit(int(QDialog.DialogCode.Rejected))
     assert controller.cancel_count == 1
     assert first_window.isVisible()
+    assert first_window.isPersistentGraphics() is False
+    assert first_window.isPersistentSceneGraph() is False
+
+    controller.regionSelectionRequested.emit(len(_application().screens()) + 1)
+    assert controller.cancel_count == 2
+    assert first_window.isVisible()
+    assert first_window.isPersistentGraphics() is False
+    assert first_window.isPersistentSceneGraph() is False
 
     controller.regionSelectionRequested.emit(0)
+    assert first_window.isPersistentGraphics() is True
+    assert first_window.isPersistentSceneGraph() is True
     controller.liveReady.emit()
+    assert first_window.isPersistentGraphics() is False
+    assert first_window.isPersistentSceneGraph() is False
     selectors[-1].finished.emit(int(QDialog.DialogCode.Rejected))
-    assert controller.cancel_count == 2
+    assert controller.cancel_count == 3
     assert host.window is None
     assert engine.root.release_count == 1
     controller.liveFailed.emit()
@@ -9816,7 +9980,10 @@ def test_region_selector_accepts_or_cancels_then_restores_workbench() -> None:
     restored_window.close()
 
 
-def test_region_selector_construction_failure_is_reported_without_escaping() -> None:
+def test_region_selector_construction_failure_is_reported_without_escaping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
     controller = _ControllerStub()
 
     def fail_selector(_screen):
@@ -9830,6 +9997,8 @@ def test_region_selector_construction_failure_is_reported_without_escaping() -> 
     window = host.window
     assert window is not None
     assert window.isVisible() is True
+    assert window.isPersistentGraphics() is False
+    assert window.isPersistentSceneGraph() is False
     assert controller.cancel_count == 1
     assert controller.host_errors == [
         ("无法打开区域选择器", "selector unavailable")

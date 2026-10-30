@@ -414,6 +414,10 @@ class QmlWorkbenchHost(QObject):
         if window is not None:
             self._last_geometry = window.geometry()
             self._was_maximized = window.visibility() == QWindow.Visibility.Maximized
+            # A live session disposes of the workbench while its scene graph
+            # must be released, even if a region selector temporarily kept it.
+            window.setPersistentGraphics(False)
+            window.setPersistentSceneGraph(False)
             window.hide()
             window.releaseResources()
         if engine is not None and hasattr(engine, "deleteLater"):
@@ -658,6 +662,12 @@ class QmlWorkbenchHost(QObject):
         self._create_workbench()
         assert self._window is not None
         self._restore_after_selector = self._window.isVisible()
+        # Keep QtQuick.Shapes render nodes alive while the native selector
+        # temporarily hides this window. With non-persistent scene graphics,
+        # Windows may show the QML text after restore while leaving Shape
+        # backgrounds and outlines blank.
+        self._window.setPersistentGraphics(True)
+        self._window.setPersistentSceneGraph(True)
         self._window.hide()
         screens = self._application.screens()
         if not 0 <= monitor_index < len(screens):
@@ -704,6 +714,9 @@ class QmlWorkbenchHost(QObject):
             self.show()
         if self._selector is None:
             self._restore_after_selector = False
+            if self._window is not None:
+                self._window.setPersistentGraphics(False)
+                self._window.setPersistentSceneGraph(False)
 
     def shutdown(self) -> None:
         if self._shutdown_called:
