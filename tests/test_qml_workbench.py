@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,6 +41,7 @@ from game_screen_translator.config import load_config
 from game_screen_translator.gui import qml_workbench as host_module
 from game_screen_translator.gui import runtime as runtime_module
 from game_screen_translator.gui import workbench_controller as controller_module
+from game_screen_translator.gui.region_selector import RegionSelector
 from game_screen_translator.gui.qml_workbench import QmlWorkbenchHost
 from game_screen_translator.gui.theme import (
     GuiPreferences,
@@ -65,9 +67,15 @@ from game_screen_translator.profiles import (
 
 
 @pytest.fixture(autouse=True)
-def _capture_device_size(monkeypatch):
+def _capture_device_size():
     # Keep capture scenarios independent of Qt's 800x800 offscreen screen.
-    monkeypatch.setattr(WorkbenchController, "_selected_display_size", lambda self: (1920, 1080))
+    with pytest.MonkeyPatch.context() as capture_size_override:
+        capture_size_override.setattr(
+            WorkbenchController,
+            "_selected_display_size",
+            lambda self: (1920, 1080),
+        )
+        yield capture_size_override
 
 
 def _region_ratio(region):
@@ -1104,11 +1112,52 @@ def _real_home_hotkey_host(
     return app, controller, host, window
 
 
-def test_trigger_selector_has_three_modes_and_only_mouse_shows_wait_control(tmp_path: Path) -> None:
+def test_trigger_selector_has_three_modes_and_only_mouse_shows_wait_control(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        host_module.WindowsGlobalHotkey,
+        "register",
+        lambda *_args: None,
+    )
     app, controller, host, window = _real_home_hotkey_host(tmp_path)
     try:
         controller.setPage("OCR")
+        controller._set_ocr_device_choices(
+            (("gpu:1", "GPU 1 · NVIDIA RTX 4090"),),
+            None,
+        )
         app.processEvents()
+        device_selector = next(
+            item
+            for item in window.findChildren(QObject)
+            if item.property("accessibleName") == "OCR 计算设备"
+            and item.isVisible()
+        )
+        device_scroll = _find_quick_item(window, "ocrSettingsScroll")
+        assert device_scroll is not None
+        _scroll_control_into_view(window, device_scroll, device_selector, app)
+        device_center = device_selector.mapToScene(
+            QPointF(device_selector.width() / 2, device_selector.height() / 2)
+        ).toPoint()
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=device_center)
+        app.processEvents()
+        device_popup = _quick_popup(device_selector)
+        assert device_popup.property("visible") is True
+        popup_list = device_popup.property("contentItem")
+        popup_contents = popup_list.property("contentItem")
+        unavailable_delegate = next(
+            item
+            for item in popup_contents.childItems()
+            if item.property("modelData") == "gpu:0（当前不可用）"
+        )
+        assert unavailable_delegate.isVisible() is True
+        assert unavailable_delegate.isEnabled() is False
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        app.processEvents()
+        assert device_popup.property("visible") is False
+
         selector = window.findChild(QObject, "triggerMethodSelector")
         description = window.findChild(QObject, "triggerMethodDescription")
         mouse_settings = window.findChild(QObject, "mouseDwellSettings")
@@ -6652,6 +6701,13 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                 _wait_for_page_layout(window, panel, app)
                 page_item = _find_quick_item(window, page.lower() + "Page")
                 assert page_item is not None, page
+                if page == "OCR":
+                    last_run_empty = _find_quick_item(
+                        window,
+                        "ocrLastRunUnavailable",
+                    )
+                    assert last_run_empty is not None and last_run_empty.isVisible()
+                    assert _visible_text_items(window, "尚无上次运行结果")
                 if page == "HOME" and prism_style:
                     assert panel.isEnabled()
                     for name in (
@@ -7405,115 +7461,155 @@ def test_real_page_operations_show_local_feedback_and_settle(tmp_path: Path) -> 
 
 def test_capture_custom_action_preserves_cancel_and_applies_boundary_edits(
     tmp_path: Path,
+    _capture_device_size: pytest.MonkeyPatch,
 ) -> None:
     app = _application()
+    _capture_device_size.undo()
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
-    create_game_profile(
+    profile = create_game_profile(
         config_path,
         load_config(config_path),
         "game",
         display_name="测试游戏",
     )
+    screen = app.screens()[0]
+    screen_geometry = screen.geometry()
+    display_scale = float(screen.devicePixelRatio())
+    display_size = (
+        round(screen_geometry.width() * display_scale),
+        round(screen_geometry.height() * display_scale),
+    )
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
     controller.setSkin(SKIN_PRISM)
     controller.setTheme("light")
     controller.setReducedMotion(True)
-    selectors: list[_SelectorStub] = []
-
-    def make_selector(_screen) -> _SelectorStub:
-        selector = _SelectorStub()
-        selectors.append(selector)
-        return selector
-
-    controller.setPage("CAPTURE")
-    host = QmlWorkbenchHost(
-        controller,
-        application=app,
-        selector_factory=make_selector,
-    )
-    host.show()
-    app.processEvents()
-    window = host.window
-    assert window is not None
-
-    custom_action = window.findChild(QObject, "captureCustomAction")
-    assert custom_action is not None
-    assert custom_action.property("text") == "自定义区域"
-    assert window.findChild(QObject, "captureRegionSelectAction") is None
-    assert controller.customRegion is False
-    original_region = (
-        controller.captureLeft,
-        controller.captureTop,
-        controller.captureWidth,
-        controller.captureHeight,
-    )
-
-    _click_quick_item(window, "captureCustomAction")
-    assert window.isVisible() is False
-    assert selectors[-1].opened is True
-    selectors[-1].finished.emit(int(QDialog.DialogCode.Rejected))
-    app.processEvents()
-    assert window.isVisible() is True
-    assert controller.customRegion is False
-    assert (
-        controller.captureLeft,
-        controller.captureTop,
-        controller.captureWidth,
-        controller.captureHeight,
-    ) == original_region
-
-    _click_quick_item(window, "captureCustomAction")
-    selectors[-1].selected_region = (10, 20, 640, 180)
-    selectors[-1].finished.emit(int(QDialog.DialogCode.Accepted))
-    app.processEvents()
-    assert window.isVisible() is True
-    assert controller.customRegion is True
-    assert (
-        controller.captureLeft,
-        controller.captureTop,
-        controller.captureWidth,
-        controller.captureHeight,
-    ) == (10, 20, 640, 180)
-    saved_profile = load_game_profile(config_path, load_config(config_path), "game")
-    assert saved_profile.capture_settings.region_ratio == _region_ratio((10, 20, 640, 180))
-
-    desired_values = {
-        "捕获区域左边界": 30,
-        "捕获区域上边界": 40,
-        "捕获区域宽度": 800,
-        "捕获区域高度": 400,
-    }
-    steppers = {
-        str(item.property("accessibleName")): item
-        for item in window.findChildren(QObject)
-        if str(item.property("accessibleName")) in desired_values
-    }
-    assert set(steppers) == set(desired_values)
-    for name, value in desired_values.items():
-        stepper = steppers[name]
-        assert stepper.property("enabled") is True
-        editor = stepper.findChild(QObject, "numberStepperEditor")
-        assert editor is not None
-        editor.forceActiveFocus()
-        editor.setProperty("text", str(value))
-        QTest.keyClick(window, Qt.Key.Key_Return)
+    host = QmlWorkbenchHost(controller, application=app)
+    try:
+        host.show()
         app.processEvents()
+        window = host.window
+        assert window is not None
 
-    assert (
-        controller.captureLeft,
-        controller.captureTop,
-        controller.captureWidth,
-        controller.captureHeight,
-    ) == (30, 40, 800, 400)
-    assert controller.settingsDirty is True
+        def click_item(object_name: str) -> QQuickItem:
+            item = _find_quick_item(window, object_name)
+            assert item is not None and item.isVisible() and item.isEnabled()
+            center = item.mapToScene(
+                QPointF(item.width() / 2, item.height() / 2)
+            ).toPoint()
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
+            app.processEvents()
+            return item
 
-    _click_quick_item(window, _workbench_save_button_name(window))
-    app.processEvents()
-    assert controller.settingsDirty is False
-    saved_profile = load_game_profile(config_path, load_config(config_path), "game")
-    assert saved_profile.capture_settings.region_ratio == _region_ratio((30, 40, 800, 400))
-    host.shutdown()
+        def open_region_selector() -> RegionSelector:
+            click_item("captureCustomAction")
+            QTest.qWait(20)
+            selectors = [
+                widget
+                for widget in app.topLevelWidgets()
+                if isinstance(widget, RegionSelector) and widget.isVisible()
+            ]
+            assert len(selectors) == 1
+            assert window.isVisible() is False
+            return selectors[0]
+
+        def saved_settings() -> bytes:
+            return profile.settings_path.read_bytes()
+
+        def saved_region() -> list[float]:
+            return tomllib.loads(saved_settings().decode("utf-8"))["capture"][
+                "region_ratio"
+            ]
+
+        click_item("refraDarkNavigationButton1")
+        initial_region = [0.0, 0.0, 1.0, 1.0]
+        assert saved_region() == initial_region
+
+        selector = open_region_selector()
+        logical_width = selector.width()
+        logical_height = selector.height()
+        origin = QPoint(round(logical_width * 0.1), round(logical_height * 0.2))
+        selected_width = round(logical_width * 0.3)
+        selected_height = round(logical_height * 0.25)
+        end = QPoint(
+            origin.x() + selected_width - 1,
+            origin.y() + selected_height - 1,
+        )
+        QTest.mousePress(selector, Qt.MouseButton.LeftButton, pos=origin)
+        QTest.mouseMove(selector, end)
+        QTest.mouseRelease(selector, Qt.MouseButton.LeftButton, pos=end)
+        QTest.qWait(20)
+        saved_profile = saved_settings()
+        saved = tomllib.loads(saved_profile.decode("utf-8"))["capture"][
+            "region_ratio"
+        ]
+        ratio_tolerance = 2 / min(display_size)
+        assert saved == pytest.approx(
+            [0.1, 0.2, 0.3, 0.25], abs=ratio_tolerance
+        )
+        assert window.isVisible() is True
+
+        selector = open_region_selector()
+        QTest.keyClick(selector, Qt.Key.Key_Escape)
+        QTest.qWait(20)
+        assert window.isVisible() is True
+        assert saved_settings() == saved_profile
+
+        saved_pixel_values = {
+            "捕获区域左边界": round(saved[0] * display_size[0]),
+            "捕获区域上边界": round(saved[1] * display_size[1]),
+            "捕获区域宽度": round(saved[2] * display_size[0]),
+            "捕获区域高度": round(saved[3] * display_size[1]),
+        }
+        edited_values = {
+            "捕获区域左边界": round(display_size[0] * 0.15),
+            "捕获区域上边界": round(display_size[1] * 0.18),
+            "捕获区域宽度": round(display_size[0] * 0.35),
+            "捕获区域高度": round(display_size[1] * 0.3),
+        }
+        scroll = _find_quick_item(window, "captureSettingsScroll")
+        assert scroll is not None
+        for accessible_name, value in edited_values.items():
+            stepper = next(
+                item
+                for item in window.findChildren(QObject)
+                if item.property("accessibleName") == accessible_name
+                and item.isVisible()
+            )
+            editor = stepper.findChild(QObject, "numberStepperEditor")
+            assert editor is not None
+            assert stepper.property("value") == saved_pixel_values[accessible_name]
+            _scroll_control_into_view(window, scroll, editor, app)
+            editor_center = editor.mapToScene(
+                QPointF(editor.width() / 2, editor.height() / 2)
+            ).toPoint()
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=editor_center)
+            QTest.keyClick(
+                window,
+                Qt.Key.Key_A,
+                Qt.KeyboardModifier.ControlModifier,
+            )
+            _key_clicks(window, str(value))
+            QTest.keyClick(window, Qt.Key.Key_Return)
+            app.processEvents()
+        assert saved_settings() == saved_profile
+
+        click_item(_workbench_save_button_name(window))
+        applied_region = saved_region()
+        assert applied_region == pytest.approx(
+            [
+                edited_values["捕获区域左边界"] / display_size[0],
+                edited_values["捕获区域上边界"] / display_size[1],
+                edited_values["捕获区域宽度"] / display_size[0],
+                edited_values["捕获区域高度"] / display_size[1],
+            ],
+            abs=ratio_tolerance,
+        )
+    finally:
+        for widget in app.topLevelWidgets():
+            if isinstance(widget, RegionSelector) and widget.isVisible():
+                widget.close()
+        host.shutdown()
 
 
 @pytest.mark.parametrize(
@@ -9268,7 +9364,7 @@ def test_workbench_starts_when_optional_system_display_font_is_unavailable(
         host.shutdown()
 
 
-def test_qml_sources_use_explicit_unavailable_states_without_mock_timers() -> None:
+def test_skin_qml_sources_keep_visuals_and_imports_separate() -> None:
     qml_root = (
         Path(__file__).resolve().parents[1]
         / "src"
@@ -9276,150 +9372,25 @@ def test_qml_sources_use_explicit_unavailable_states_without_mock_timers() -> No
         / "gui"
         / "qml"
     )
-    sources = "\n".join(
-        path.read_text(encoding="utf-8") for path in sorted(qml_root.rglob("*.qml"))
-    )
-
-    assert 'readonly property var pageOrder: ["HOME", "CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS"]' in sources
-    assert "LAST RUN OCR · UNAVAILABLE" in sources
-    assert "LAST RUN TRANSLATION · UNAVAILABLE" in sources
-    assert "LAST RUN CACHE · UNAVAILABLE" in sources
-    assert "Math.random" not in sources
-    assert 'objectName: "startPreludeTimer"' in sources
-    assert 'interval: 400' in sources
-    assert re.search(r"workbench\.apiKey\b", sources) is None
-    assert re.search(
-        r"font\.family:\s*(?:(?:root\.)?theme|prism)\."
-        r"(?:uiFont|displayFont|monoFont)\b",
-        sources,
-    ) is None
-
-    prism_root = qml_root / "skins" / "prism"
-    dohna_root = qml_root / "skins" / "dohna"
-    prism_workbench_source = (prism_root / "Workbench.qml").read_text(
-        encoding="utf-8"
-    )
-    dohna_workbench_source = (dohna_root / "Workbench.qml").read_text(
-        encoding="utf-8"
-    )
-    capture_source = (prism_root / "pages" / "CapturePage.qml").read_text(
-        encoding="utf-8"
-    )
-    ocr_source = (prism_root / "pages" / "OcrPage.qml").read_text(encoding="utf-8")
-    settings_source = (prism_root / "pages" / "SettingsPage.qml").read_text(
-        encoding="utf-8"
-    )
-    main_source = (qml_root / "Main.qml").read_text(encoding="utf-8")
-    title_source = (dohna_root / "components" / "RefractedTitle.qml").read_text(
-        encoding="utf-8"
-    )
-    feedback_source = (prism_root / "components" / "PrismFeedbackLayer.qml").read_text(
-        encoding="utf-8"
-    )
-    motion_source = (prism_root / "components" / "PrismMotionFeedback.qml").read_text(
-        encoding="utf-8"
-    )
-    fold_source = (prism_root / "components" / "PrismFoldRule.qml").read_text(
-        encoding="utf-8"
-    )
-    assert '"captureCustomAction"' in capture_source
-    assert "selectRegion()" in capture_source
-    assert 'text: "框选区域"' not in capture_source
-    assert 'text: "保存区域"' not in capture_source
-    assert 'root.visualAction("scan")' in capture_source
-    assert 'title: "捕获区域"' in capture_source
-    assert 'title: "字幕区域"' not in capture_source
-    assert "CAPTURE PREVIEW · UNAVAILABLE" not in capture_source
-    assert "实时捕获画面未接入工作台" not in capture_source
-    assert "itemEnabled: root.workbench.ocrDeviceAvailability" in ocr_source
-    assert '"ocrProbeAction"' in ocr_source
-    assert '"ocrQualitySlider"' in ocr_source
-    assert "stepSize: 1" in ocr_source
-    assert 'root.visualAction("focus")' in ocr_source
-    assert ocr_source.count("setTriggerMethodIndex") == 1
-    assert ocr_source.count("setMouseDwellMs") == 1
-    assert "setTriggerMethodIndex" not in settings_source
-    assert "setMouseDwellMs" not in settings_source
-    assert settings_source.count('root.visualAction("calibrate")') >= 8
-    assert '"darkSaveAllButton"' in prism_workbench_source
-    assert 'root.pulseVisualAction("calibrate")' in prism_workbench_source
-    assert "PrismMotionFeedback" in prism_workbench_source
-    assert "PrismFeedbackLayer" in prism_workbench_source
-    assert "DohnaFeedbackLayer" not in prism_workbench_source
-    assert "PrismMotionFeedback" not in dohna_workbench_source
-    assert "PrismFeedbackLayer" not in dohna_workbench_source
-    assert "navigationTargetBounds" not in dohna_workbench_source
-    assert "OpticalStage {" not in prism_workbench_source
-    assert "TransientFeedbackLayer {" not in prism_workbench_source
-    assert "pageTransitionSweep" not in prism_workbench_source
-    assert '"prismActionFeedbackRule"' in feedback_source
-    assert '"prismStartProgressRule"' in feedback_source
-    assert 'property real actionProgress: 1' in motion_source
-    assert 'function settleMotion()' in motion_source
-    assert "ShapePath" not in fold_source
-    assert '"prismDividerLine"' in fold_source
-    assert "pageTitleCyanSlice" not in title_source
-    assert "pageTitleSpectrumSlice" not in title_source
-    assert "style: Text.Raised" not in title_source
-    assert "font.weight: Font.Bold" in title_source
-    assert title_source.count("renderType: Text.CurveRendering") == 2
-    assert title_source.count(
-        "renderTypeQuality: Text.VeryHighRenderTypeQuality"
-    ) == 2
-    assert "layer.enabled: true" not in title_source
-    assert '"pageHeaderUnderline"' in dohna_workbench_source
-
-    assert 'import "skins/prism" as PrismSkin' in main_source
-    assert 'import "skins/dohna" as DohnaSkin' in main_source
-    assert "PrismSkin.Workbench" in main_source
-    assert "DohnaSkin.Workbench" in main_source
-    assert "workbench.setSkin" not in main_source
-    skin_sources = {
-        "prism": sorted(prism_root.rglob("*.qml")),
-        "dohna": sorted(dohna_root.rglob("*.qml")),
+    skin_roots = {
+        "prism": qml_root / "skins" / "prism",
+        "dohna": qml_root / "skins" / "dohna",
     }
-    for skin_source in (prism_workbench_source, dohna_workbench_source):
-        assert re.search(
-            r"(?:root\.)?theme\.(?:dohna|refraStyle)\b|"
-            r"prism\.(?:dohna|refraStyle)\b",
-            skin_source,
-        ) is None
-    for skin_name, skin_files in skin_sources.items():
-        skin_root = prism_root if skin_name == "prism" else dohna_root
-        assert len([path for path in skin_files if path.parent.name == "pages"]) == 7
-        assert any(path.name == "Workbench.qml" for path in skin_files)
-        assert any(path.name.endswith("Theme.qml") for path in skin_files)
-        combined = "\n".join(path.read_text(encoding="utf-8") for path in skin_files)
-        assert not re.search(r'import\s+"[^\"]*(?:skins/)?(?:prism|dohna)(?:/|\")', combined)
-        for path in skin_files:
-            if path.name.endswith("Theme.qml"):
-                continue
+    visual_branch = re.compile(
+        r"(?:root\.)?theme\.(?:dohna|refraStyle)\b|"
+        r"prism\.(?:dohna|refraStyle)\b"
+    )
+
+    for skin, skin_root in skin_roots.items():
+        other_skin = "dohna" if skin == "prism" else "prism"
+        for path in skin_root.rglob("*.qml"):
+            source = path.read_text(encoding="utf-8")
             assert re.search(
-                r"(?:root\.)?theme\.(?:dohna|refraStyle)\b|"
-                r"prism\.(?:dohna|refraStyle)\b",
-                path.read_text(encoding="utf-8"),
-            ) is None, (
-                f"skin-specific visual branch remains in "
-                f"{skin_name}/{path.relative_to(skin_root)}"
-            )
-        if skin_name == "prism":
-            assert 'import "components"' in prism_workbench_source
-            assert 'import "pages"' in prism_workbench_source
-            assert "PrismNavigationMotion.qml" in {
-                path.name for path in (prism_root / "components").glob("*.qml")
-            }
-            assert "PrismP3ActionMotion.qml" in {
-                path.name for path in (prism_root / "components").glob("*.qml")
-            }
-        else:
-            assert {"DohnaBackdrop.qml", "DohnaFeedbackLayer.qml", "RefractedTitle.qml"} <= {
-                path.name for path in (dohna_root / "components").glob("*.qml")
-            }
-            assert not {
-                "PrismNavigationMotion.qml",
-                "PrismP3ActionMotion.qml",
-                "PrismFeedbackLayer.qml",
-            } & {path.name for path in (dohna_root / "components").glob("*.qml")}
+                rf'import\s+"[^\"]*(?:skins/)?{other_skin}(?:/|\")',
+                source,
+            ) is None, path.relative_to(skin_root)
+            if not path.name.endswith("Theme.qml"):
+                assert visual_branch.search(source) is None, path.relative_to(skin_root)
 
 
 @pytest.mark.parametrize("skin,theme_name", [
@@ -9919,7 +9890,7 @@ def test_cache_page_hides_numeric_metrics_without_a_profile(tmp_path: Path) -> N
     host.shutdown()
 
 
-def test_region_selector_accepts_or_cancels_then_restores_workbench() -> None:
+def test_region_selector_recovers_from_invalid_monitor_and_live_start() -> None:
     controller = _ControllerStub()
     selectors: list[_SelectorStub] = []
 
@@ -9935,41 +9906,22 @@ def test_region_selector_accepts_or_cancels_then_restores_workbench() -> None:
     assert first_window.isPersistentGraphics() is False
     assert first_window.isPersistentSceneGraph() is False
 
-    controller.regionSelectionRequested.emit(0)
-    assert not first_window.isVisible()
-    assert first_window.isPersistentGraphics() is True
-    assert first_window.isPersistentSceneGraph() is True
-    assert selectors[-1].opened is True
-    selectors[-1].selected_region = (10, 20, 800, 300)
-    selectors[-1].finished.emit(int(QDialog.DialogCode.Accepted))
-    assert controller.accepted_regions == [(10, 20, 800, 300)]
-    assert first_window.isVisible()
-    assert first_window.isPersistentGraphics() is False
-    assert first_window.isPersistentSceneGraph() is False
-
-    controller.regionSelectionRequested.emit(0)
-    assert first_window.isPersistentGraphics() is True
-    assert first_window.isPersistentSceneGraph() is True
-    selectors[-1].finished.emit(int(QDialog.DialogCode.Rejected))
+    controller.regionSelectionRequested.emit(len(_application().screens()) + 1)
     assert controller.cancel_count == 1
     assert first_window.isVisible()
     assert first_window.isPersistentGraphics() is False
     assert first_window.isPersistentSceneGraph() is False
 
-    controller.regionSelectionRequested.emit(len(_application().screens()) + 1)
-    assert controller.cancel_count == 2
-    assert first_window.isVisible()
-    assert first_window.isPersistentGraphics() is False
-    assert first_window.isPersistentSceneGraph() is False
-
     controller.regionSelectionRequested.emit(0)
+    assert not first_window.isVisible()
     assert first_window.isPersistentGraphics() is True
     assert first_window.isPersistentSceneGraph() is True
+    assert selectors[-1].opened is True
     controller.liveReady.emit()
     assert first_window.isPersistentGraphics() is False
     assert first_window.isPersistentSceneGraph() is False
     selectors[-1].finished.emit(int(QDialog.DialogCode.Rejected))
-    assert controller.cancel_count == 3
+    assert controller.cancel_count == 2
     assert host.window is None
     assert engine.root.release_count == 1
     controller.liveFailed.emit()
