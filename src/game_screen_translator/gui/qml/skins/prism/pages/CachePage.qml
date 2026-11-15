@@ -29,21 +29,32 @@ Item {
             width: pageScroll.width - pageScrollBar.contentInset
             spacing: root.height <= 560 ? 8 : 10
 
-            Text {
-                objectName: root.theme.active ? "cacheCumulativeLabel" : ""
-                text: "PROFILE  /  累计统计"
-                color: root.theme.textDim
-                font.family: root.theme.monoFontFor(text)
-                font.pixelSize: 11
-                font.letterSpacing: 1.1
+            RowLayout {
                 Layout.fillWidth: true
+                spacing: 12
+
+                Text {
+                    objectName: root.theme.active ? "cacheCumulativeLabel" : ""
+                    text: "累计统计"
+                    color: root.theme.text
+                    font.family: root.theme.displayFontFor(text)
+                    font.pixelSize: 19
+                    font.weight: Font.DemiBold
+                }
+
+                Text {
+                    text: "当前 Profile"
+                    color: root.theme.textDim
+                    font.family: root.theme.uiFontFor(text)
+                    font.pixelSize: 12
+                }
             }
 
             RowLayout {
                 objectName: root.theme.active ? "cacheSummaryStrip" : ""
                 Layout.fillWidth: true
-                Layout.minimumHeight: 48
-                spacing: 8
+                Layout.minimumHeight: 62
+                spacing: 0
                 visible: root.workbench.hasProfile
 
                 Repeater {
@@ -62,23 +73,23 @@ Item {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         Layout.preferredWidth: 1
-                        implicitHeight: 48
+                        implicitHeight: 56
 
-                        Rectangle {
-                            width: 2
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            anchors.left: parent.left
-                            color: modelData.tone
-                            opacity: 0.9
-                        }
                         ColumnLayout {
                             anchors.left: parent.left
-                            anchors.leftMargin: 10
+                            anchors.leftMargin: 12
                             anchors.right: parent.right
-                            anchors.rightMargin: 5
+                            anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 1
+                            spacing: 3
+                            Text {
+                                text: modelData.label
+                                color: root.theme.textSoft
+                                font.family: root.theme.uiFontFor(text)
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
                             Text {
                                 objectName: root.theme.active ? ("cacheMetricValue-" + index) : ""
                                 text: String(modelData.value)
@@ -92,14 +103,6 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                             }
-                            Text {
-                                text: modelData.label
-                                color: root.theme.textSoft
-                                font.family: root.theme.uiFontFor(text)
-                                font.pixelSize: 12
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                            }
                         }
                         Rectangle {
                             anchors.right: parent.right
@@ -107,7 +110,7 @@ Item {
                             anchors.bottom: parent.bottom
                             width: 1
                             color: root.theme.line
-                            opacity: 0.8
+                            opacity: index === 3 ? 0 : 0.8
                         }
                     }
                 }
@@ -117,9 +120,9 @@ Item {
                     theme: root.theme
                     text: "刷新统计"
                     enabled: root.workbench.hasProfile
-                    Layout.minimumWidth: 104
-                    Layout.preferredWidth: 116
-                    Layout.maximumWidth: 126
+                    Layout.minimumWidth: 98
+                    Layout.preferredWidth: 108
+                    Layout.maximumWidth: 116
                     onClicked: {
                         root.workbench.refreshStats()
                         root.visualAction("ripple")
@@ -133,27 +136,20 @@ Item {
                 Layout.fillWidth: true
                 implicitHeight: Math.max(74, noProfileContent.implicitHeight + 24)
                 color: root.theme.glass
-                border.color: root.theme.line
                 RowLayout {
                     anchors.fill: parent
                     anchors.margins: 12
                     spacing: 10
-                    Rectangle {
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 3
-                        color: root.theme.accent
-                    }
                     ColumnLayout {
                         Layout.fillWidth: true
                         id: noProfileContent
-                        spacing: 3
+                        spacing: 4
                         Text {
                             objectName: root.theme.active ? "cacheNoProfileEyebrow" : ""
-                            text: "CACHE · UNAVAILABLE"
-                            color: root.theme.accentText
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 11
-                            font.letterSpacing: 1
+                            text: "缓存统计"
+                            color: root.theme.textSoft
+                            font.family: root.theme.uiFontFor(text)
+                            font.pixelSize: 12
                         }
                         Text {
                             objectName: root.theme.active ? "cacheNoProfileTitle" : ""
@@ -165,7 +161,7 @@ Item {
                         }
                         Text {
                             id: noProfileDetail
-                            text: "没有真实缓存统计来源；请先在 HOME 创建或选择一个 Profile。"
+                            text: "请先在首页创建或选择一个 Profile。"
                             color: root.theme.textSoft
                             font.family: root.theme.uiFontFor(text)
                             font.pixelSize: 12
@@ -180,10 +176,10 @@ Item {
                 Layout.fillWidth: true
                 spacing: 10
                 Text {
-                    text: "上次运行命中"
+                    text: "上次运行"
                     color: root.theme.text
                     font.family: root.theme.displayFontFor(text)
-                    font.pixelSize: 20
+                    font.pixelSize: 19
                     font.weight: Font.DemiBold
                     Layout.minimumWidth: 0
                 }
@@ -192,17 +188,17 @@ Item {
                     Layout.fillWidth: true
                 }
                 Text {
-                    text: "TOP 5"
+                    text: "自动缓存命中"
                     color: root.theme.accentText
                     font.family: root.theme.monoFontFor(text)
-                    font.pixelSize: 11
+                    font.pixelSize: 12
                     font.letterSpacing: 1
                 }
             }
 
             Text {
                 objectName: root.theme.active ? "cacheRunScopeNote" : ""
-                text: "仅代表最近一次运行，不含 Profile 累计统计。"
+                text: "按命中次数排序"
                 color: root.theme.textDim
                 font.family: root.theme.uiFontFor(text)
                 font.pixelSize: 12
@@ -216,38 +212,51 @@ Item {
                          && root.workbench.lastRunAvailable
                          && root.workbench.lastRunCacheHits.length > 0
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 0
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 4
+                    spacing: 12
+
+                    Item { Layout.preferredWidth: 25 }
+
+                    Text {
+                        text: "原文"
+                        color: root.theme.textDim
+                        font.family: root.theme.uiFontFor(text)
+                        font.pixelSize: 11
+                        Layout.fillWidth: true
+                    }
+
+                    Text {
+                        text: "命中次数"
+                        color: root.theme.textDim
+                        font.family: root.theme.uiFontFor(text)
+                        font.pixelSize: 11
+                        horizontalAlignment: Text.AlignRight
+                        Layout.preferredWidth: 88
+                    }
+                }
 
                 Repeater {
                     model: root.workbench.lastRunCacheHits
-                    Rectangle {
+                    Item {
                         required property int index
                         required property var modelData
                         Layout.fillWidth: true
-                        implicitHeight: Math.max(48, hitSource.implicitHeight + 16)
-                        color: index % 2 === 0 ? root.theme.glass : "transparent"
-                        border.color: root.theme.line
-                        border.width: 1
-
-                        Rectangle {
-                            width: 3
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            color: root.theme.accent
-                            opacity: 0.68
-                        }
+                        implicitHeight: Math.max(40, hitSource.implicitHeight + 16)
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            anchors.topMargin: 7
-                            anchors.bottomMargin: 7
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            anchors.topMargin: 8
+                            anchors.bottomMargin: 8
                             spacing: 12
 
                             Text {
-                                text: String(index + 1).padStart(2, "0")
+                                text: String(index + 1)
                                 color: root.theme.textDim
                                 font.family: root.theme.monoFontFor(text)
                                 font.pixelSize: 12
@@ -277,10 +286,19 @@ Item {
                                 elide: Text.ElideRight
                                 horizontalAlignment: Text.AlignRight
                                 verticalAlignment: Text.AlignVCenter
-                                Layout.preferredWidth: Math.min(parent.width * 0.4, Math.max(72, implicitWidth))
-                                Layout.minimumWidth: Math.min(64, parent.width * 0.4)
-                                Layout.maximumWidth: parent.width * 0.4
+                                Layout.preferredWidth: Math.min(parent.width * 0.34, Math.max(72, implicitWidth))
+                                Layout.minimumWidth: Math.min(64, parent.width * 0.34)
+                                Layout.maximumWidth: parent.width * 0.34
                             }
+                        }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: root.theme.line
+                            opacity: 0.75
                         }
                     }
                 }
@@ -292,37 +310,27 @@ Item {
                          && (!root.workbench.lastRunAvailable
                              || root.workbench.lastRunCacheHits.length === 0)
                 Layout.fillWidth: true
-                implicitHeight: Math.max(64, cacheEmptyContent.implicitHeight + 24)
-                color: root.theme.glass
-                border.color: root.theme.line
+                implicitHeight: Math.max(56, cacheEmptyContent.implicitHeight + 20)
+                color: "transparent"
 
                 RowLayout {
                     anchors.fill: parent
                     anchors.margins: 12
                     spacing: 10
-                    Rectangle {
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: 3
-                        color: root.theme.accent
-                        opacity: 0.75
-                    }
                     ColumnLayout {
                         Layout.fillWidth: true
                         id: cacheEmptyContent
-                        spacing: 2
+                        spacing: 4
                         Text {
-                            text: root.workbench.lastRunAvailable
-                                  ? "LAST RUN CACHE · EMPTY"
-                                  : "LAST RUN CACHE · UNAVAILABLE"
-                            color: root.theme.accentText
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 11
-                            font.letterSpacing: 1
+                            text: "最近一次运行"
+                            color: root.theme.textDim
+                            font.family: root.theme.uiFontFor(text)
+                            font.pixelSize: 12
                         }
                         Text {
                             text: root.workbench.lastRunAvailable
-                                  ? "上次运行无自动缓存命中"
-                                  : "尚无上次运行结果"
+                                  ? "上次运行没有自动缓存命中"
+                                  : "尚无运行记录"
                             color: root.theme.text
                             font.family: root.theme.displayFontFor(text)
                             font.pixelSize: 16

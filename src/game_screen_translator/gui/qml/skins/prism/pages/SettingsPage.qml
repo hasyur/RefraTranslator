@@ -68,7 +68,7 @@ Item {
                     SectionHeader {
                         theme: root.theme
                         title: "扫描调度"
-                        meta: "RUNTIME CONFIG"
+                        meta: ""
                         Layout.fillWidth: true
                     }
 
@@ -239,7 +239,7 @@ Item {
                         SectionHeader {
                             theme: root.theme
                             title: "输出与调试"
-                            meta: "OUTPUT CONFIG"
+                            meta: ""
                             Layout.fillWidth: true
                         }
 
@@ -268,7 +268,7 @@ Item {
                         SettingLabel {
                             theme: root.theme
                             title: "OBS 浏览器译文源"
-                            meta: "OPTIONAL OUTPUT"
+                            meta: "OBS"
                             description: "启用后提供可被 OBS 使用的译文页面。"
                             settingKey: "settings-browser-overlay"
                             Layout.topMargin: 4
@@ -318,70 +318,9 @@ Item {
                 spacing: 8 
                 SectionHeader {
                     theme: root.theme
-                    title: "日志与诊断"
-                    meta: "DIAGNOSTICS"
+                    title: "运行诊断"
+                    meta: ""
                     Layout.fillWidth: true
-                }
-
-                SettingLabel { theme: root.theme; title: "Profile 诊断"; meta: "REAL CONFIG" }
-                ScrollView {
-                    id: profileScroll
-                    Connections {
-                        target: profileScroll.contentItem
-                        function onContentYChanged() {
-                            if (profileScrollSync.active && !profileScrollSync.restoring
-                                    && root.workbench.currentPage === "SETTINGS")
-                                root.appShell.rememberScrollPosition(
-                                    "SETTINGS", "profileDiagnostics",
-                                    profileScroll.contentItem.contentY
-                                )
-                        }
-                    }
-                    Shared.ScrollPositionSync {
-                        id: profileScrollSync
-                        appShell: root.appShell
-                        flickable: profileScroll.contentItem
-                        pageKey: "SETTINGS"
-                        scrollKey: "profileDiagnostics"
-                        active: root.theme.active && root.visible
-                                && root.workbench.currentPage === "SETTINGS"
-                    }
-                    objectName: root.theme.active ? ("settingsProfileScroll") : ""
-                    contentWidth: availableWidth
-                    clip: true
-                    Layout.fillWidth: true
-                    Layout.minimumHeight: 110
-                    Layout.preferredHeight: 126 
-                    Layout.maximumHeight: 126 
-                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    ScrollBar.vertical: PrismScrollBar {
-                        id: profileBar
-                        theme: root.theme
-                        parent: profileScroll
-                        x: parent.width - width
-                        height: parent.height
-                    }
-                    rightPadding: profileBar.contentInset
-                    background: Rectangle {
-                        color: "transparent"
-                        border.color: root.theme.line
-                    }
-
-                    TextArea {
-                        objectName: root.theme.active ? ("settingsProfileDiagnostic") : ""
-                        Accessible.name: "Profile 诊断"
-                        width: profileScroll.availableWidth
-                        text: root.workbench.infoText
-                        readOnly: true
-                        selectByMouse: true
-                        color: root.theme.textSoft
-                        selectionColor: root.theme.accent
-                        selectedTextColor: root.theme.ink
-                        font.family: root.theme.monoFontFor(text)
-                        font.pixelSize: 12
-                        wrapMode: TextEdit.Wrap
-                        background: null
-                    }
                 }
 
                 SettingLabel {
@@ -416,7 +355,7 @@ Item {
                     clip: true
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.minimumHeight: 100
+                    Layout.minimumHeight: 180
                     Layout.preferredHeight: 260
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                     ScrollBar.vertical: PrismScrollBar {
@@ -461,6 +400,25 @@ Item {
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
+                        SettingLabel { theme: root.theme; title: "最近运行汇总" }
+                        TextArea {
+                            id: latencySummaryText
+                            objectName: root.theme.active ? ("settingsLatencySummary") : ""
+                            Accessible.name: "最近运行延迟汇总"
+                            text: root.diagnostics.summary
+                            readOnly: true
+                            selectByMouse: true
+                            color: root.theme.textSoft
+                            selectionColor: root.theme.accent
+                            selectedTextColor: root.theme.ink
+                            font.family: root.theme.monoFontFor(text)
+                            font.pixelSize: 12
+                            wrapMode: TextEdit.Wrap
+                            Layout.preferredHeight: Math.max(34, latencySummaryText.contentHeight + 8)
+                            Layout.fillWidth: true
+                            background: null
+                        }
+                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
                         SettingLabel { theme: root.theme; title: "OCR 流程" }
                         TextArea {
                             id: ocrLatencyText
@@ -498,25 +456,67 @@ Item {
                             Layout.fillWidth: true
                             background: null
                         }
-                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
-                        SettingLabel { theme: root.theme; title: "延迟汇总" }
-                        TextArea {
-                            id: latencySummaryText
-                            objectName: root.theme.active ? ("settingsLatencySummary") : ""
-                            Accessible.name: "延迟汇总"
-                            text: root.diagnostics.summary
-                            readOnly: true
-                            selectByMouse: true
-                            color: root.theme.textSoft
-                            selectionColor: root.theme.accent
-                            selectedTextColor: root.theme.ink
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 12 
-                            wrapMode: TextEdit.Wrap
-                            Layout.preferredHeight: Math.max(34, latencySummaryText.contentHeight + 8) 
-                            Layout.fillWidth: true
-                            background: null
+                    }
+                }
+
+                SettingLabel { theme: root.theme; title: "当前 Profile"; meta: "" }
+                ScrollView {
+                    id: profileScroll
+                    Connections {
+                        target: profileScroll.contentItem
+                        function onContentYChanged() {
+                            if (profileScrollSync.active && !profileScrollSync.restoring
+                                    && root.workbench.currentPage === "SETTINGS")
+                                root.appShell.rememberScrollPosition(
+                                    "SETTINGS", "profileDiagnostics",
+                                    profileScroll.contentItem.contentY
+                                )
                         }
+                    }
+                    Shared.ScrollPositionSync {
+                        id: profileScrollSync
+                        appShell: root.appShell
+                        flickable: profileScroll.contentItem
+                        pageKey: "SETTINGS"
+                        scrollKey: "profileDiagnostics"
+                        active: root.theme.active && root.visible
+                                && root.workbench.currentPage === "SETTINGS"
+                    }
+                    objectName: root.theme.active ? ("settingsProfileScroll") : ""
+                    contentWidth: availableWidth
+                    clip: true
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 72
+                    Layout.preferredHeight: 96
+                    Layout.maximumHeight: 100
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    ScrollBar.vertical: PrismScrollBar {
+                        id: profileBar
+                        theme: root.theme
+                        parent: profileScroll
+                        x: parent.width - width
+                        height: parent.height
+                    }
+                    rightPadding: profileBar.contentInset
+                    background: Rectangle {
+                        color: "transparent"
+                        border.color: root.theme.line
+                    }
+
+                    TextArea {
+                        objectName: root.theme.active ? ("settingsProfileDiagnostic") : ""
+                        Accessible.name: "Profile 诊断"
+                        width: profileScroll.availableWidth
+                        text: root.workbench.infoText
+                        readOnly: true
+                        selectByMouse: true
+                        color: root.theme.textSoft
+                        selectionColor: root.theme.accent
+                        selectedTextColor: root.theme.ink
+                        font.family: root.theme.monoFontFor(text)
+                        font.pixelSize: 12
+                        wrapMode: TextEdit.Wrap
+                        background: null
                     }
                 }
 

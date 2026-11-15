@@ -31,22 +31,24 @@ Item {
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 16
+                anchors.margins: 18
+                spacing: 12
 
                 SectionHeader {
                     theme: root.theme
-                    title: "识别输出"
-                    meta: "RUNTIME VIEW"
+                    title: "上次识别"
                     Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
                 }
 
                 UnavailableState {
                     objectName: root.theme.active ? ("ocrLastRunUnavailable") : ""
                     theme: root.theme
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Layout.preferredHeight: 112
+                    Layout.alignment: Qt.AlignTop
                     visible: !root.workbench.lastRunAvailable
-                    eyebrow: "LAST RUN OCR · UNAVAILABLE"
+                    eyebrow: "识别结果"
                     title: "尚无上次运行结果"
                     detail: root.workbench.lastRunStatus
                 }
@@ -59,59 +61,90 @@ Item {
                     contentWidth: width
                     contentHeight: ocrLastRunColumn.implicitHeight
                     clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: PrismScrollBar {
+                        id: ocrResultsBar
+                        theme: root.theme
+                    }
                     ColumnLayout {
                         id: ocrLastRunColumn
-                        width: parent.width
-                        spacing: 8
+                        width: parent.width - ocrResultsBar.contentInset
+                        spacing: 0
                         Text {
                             text: root.workbench.lastRunStatus
-                            color: root.theme.accentText
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 12
+                            color: root.theme.textSoft
+                            font.family: root.theme.uiFontFor(text)
+                            font.pixelSize: 13
+                            wrapMode: Text.WordWrap
                             Layout.fillWidth: true
+                            Layout.bottomMargin: 10
                         }
                         Repeater {
                             model: root.workbench.lastRunOcrResults
                             Rectangle {
+                                required property int index
                                 required property var modelData
                                 Layout.fillWidth: true
-                                implicitHeight: 68
                                 color: "transparent"
-                                border.color: root.theme.line
+                                implicitHeight: ocrEntryContent.implicitHeight + 16
+
                                 ColumnLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 10
-                                    spacing: 3
+                                    id: ocrEntryContent
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.topMargin: 8
+                                    spacing: 5
                                     Text {
+                                        objectName: root.theme.active ? "ocrResultText" : ""
                                         text: modelData.sourceText
                                         color: root.theme.text
                                         font.family: root.theme.uiFontFor(text)
-                                        font.pixelSize: 16
-                                        elide: Text.ElideRight
+                                        font.pixelSize: 17
+                                        font.weight: Font.DemiBold
+                                        wrapMode: Text.Wrap
                                         Layout.fillWidth: true
                                     }
-                                    Text {
-                                        text: "置信度 " + Number(modelData.confidence).toFixed(2)
-                                              + " · 位置 " + modelData.left + "," + modelData.top
-                                              + " — " + modelData.right + "," + modelData.bottom
-                                        color: root.theme.textDim
-                                        font.family: root.theme.monoFontFor(text)
-                                        font.pixelSize: 12
+                                    Item {
                                         Layout.fillWidth: true
+                                        implicitHeight: 16
+                                        Text {
+                                            anchors.left: parent.left
+                                            anchors.top: parent.top
+                                            width: parent.width * 0.34
+                                            height: parent.height
+                                            text: "置信度 " + Number(modelData.confidence).toFixed(2)
+                                            color: root.theme.textSoft
+                                            font.family: root.theme.uiFontFor(text)
+                                            font.pixelSize: 12
+                                            verticalAlignment: Text.AlignVCenter
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            width: parent.width * 0.64
+                                            height: parent.height
+                                            text: "位置 " + modelData.left + ", " + modelData.top
+                                                  + "  —  " + modelData.right + ", " + modelData.bottom
+                                            color: root.theme.textDim
+                                            font.family: root.theme.monoFontFor(text)
+                                            font.pixelSize: 11
+                                            verticalAlignment: Text.AlignVCenter
+                                            horizontalAlignment: Text.AlignRight
+                                        }
+                                    }
+                                    Rectangle {
+                                        visible: index < root.workbench.lastRunOcrResults.length - 1
+                                        color: root.theme.line
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 1
+                                        Layout.topMargin: 3
                                     }
                                 }
                             }
                         }
                     }
-                }
-
-                Text {
-                    text: "工作台只呈现控制器提供的状态；不会用示例字幕、置信度或耗时填充这里。"
-                    color: root.theme.textDim
-                    font.family: root.theme.uiFontFor(text)
-                    font.pixelSize: 14
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
                 }
             }
         }
@@ -158,11 +191,11 @@ Item {
                 ColumnLayout {
                     id: form
                     width: parent.width - ocrBar.contentInset
-                    spacing: 7
+                    spacing: 9
 
                     SectionHeader {
                         theme: root.theme
-                        title: "OCR 管线"
+                        title: "识别设置"
                         meta: root.workbench.ocrStatus
                         Layout.fillWidth: true
                     }
@@ -170,26 +203,41 @@ Item {
                     SettingLabel {
                         theme: root.theme
                         title: "计算设备"
-                        meta: "ISOLATED PROBE"
+                        meta: ""
                         description: "选择用于文字识别的计算设备。"
                         settingKey: "ocr-device"
                     }
-                    PrismComboBox {
-                        id: deviceSelector
-                        theme: root.theme
-                        accessibleName: "OCR 计算设备"
-                        settingDescription: "选择用于文字识别的计算设备。"
-                        settingKey: "ocr-device"
-                        model: root.workbench.ocrDeviceNames
-                        itemEnabled: root.workbench.ocrDeviceAvailability
-                        currentIndex: Math.max(0, root.workbench.ocrDeviceValues.indexOf(root.workbench.ocrDevice))
-                        enabled: model.length > 0
+                    Item {
                         Layout.fillWidth: true
-                        onActivated: index => {
-                            if (index >= 0 && index < root.workbench.ocrDeviceValues.length) {
-                                root.workbench.setOcrDevice(root.workbench.ocrDeviceValues[index])
-                                root.visualAction("focus")
+                        implicitHeight: 42
+                        PrismComboBox {
+                            id: deviceSelector
+                            anchors.fill: parent
+                            theme: root.theme
+                            accessibleName: "OCR 计算设备"
+                            settingDescription: "选择用于文字识别的计算设备。"
+                            settingKey: "ocr-device"
+                            model: root.workbench.ocrDeviceNames
+                            itemEnabled: root.workbench.ocrDeviceAvailability
+                            currentIndex: Math.max(0, root.workbench.ocrDeviceValues.indexOf(root.workbench.ocrDevice))
+                            enabled: model.length > 0
+                            onActivated: index => {
+                                if (index >= 0 && index < root.workbench.ocrDeviceValues.length) {
+                                    root.workbench.setOcrDevice(root.workbench.ocrDeviceValues[index])
+                                    root.visualAction("focus")
+                                }
                             }
+                        }
+                        Text {
+                            visible: root.workbench.ocrDeviceNames.length === 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "未检测到可用设备"
+                            color: root.theme.textDim
+                            font.family: root.theme.uiFontFor(text)
+                            font.pixelSize: 13
+                            enabled: false
                         }
                     }
                     PrismButton {
@@ -203,7 +251,7 @@ Item {
                         }
                     }
 
-                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; Layout.topMargin: 4; color: root.theme.line }
 
                     SettingLabel {
                         theme: root.theme
@@ -285,12 +333,12 @@ Item {
                         }
                     }
 
-                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; Layout.topMargin: 4; color: root.theme.line }
 
                     SettingLabel {
                         theme: root.theme
                         title: "触发方式"
-                        meta: "RUN MODE"
+                        meta: ""
                         description: "原生沿用整区扫描；动态 ROI 持续按变化更新；鼠标触发按需处理以减少 GPU 运行时间。"
                         settingKey: "ocr-trigger-method"
                     }
@@ -351,7 +399,7 @@ Item {
                     Item { Layout.fillHeight: true; Layout.minimumHeight: 6 }
 
                     Text {
-                        text: "参数修改后由顶部“应用更改”统一校验并写入运行配置。"
+                        text: "点击“应用更改”保存识别设置。"
                         color: root.theme.textDim
                         font.family: root.theme.uiFontFor(text)
                         font.pixelSize: 13

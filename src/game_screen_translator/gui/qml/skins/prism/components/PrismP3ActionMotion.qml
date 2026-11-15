@@ -11,6 +11,7 @@ Item {
     property string buttonObjectName: ""
     property string text: ""
     property bool primary: false
+    property bool homePresentation: false
     property bool positionMotionEnabled: false
     property real targetX: 0
     property real targetY: 0
@@ -73,6 +74,7 @@ Item {
         theme: root.theme
         p3Action: true
         primary: root.primary
+        homePresentation: root.homePresentation
         text: root.text
         enabled: root.enabled
         onClicked: root.clicked()

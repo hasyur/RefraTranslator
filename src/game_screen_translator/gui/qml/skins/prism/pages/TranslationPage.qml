@@ -11,6 +11,7 @@ Item {
     required property var workbench
     required property var appShell
     readonly property string sideMode: appShell.translationSideMode
+    readonly property int resultColumnGap: 16
     property int transitionSerial: 0
     property bool pageMotionEnabled: false
     signal visualAction(string action)
@@ -57,22 +58,24 @@ Item {
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 16
+                anchors.margins: 18
+                spacing: 12
 
                 SectionHeader {
                     theme: root.theme
-                    title: "翻译流"
-                    meta: root.workbench.backend === "builtin" ? "LOCAL" : "EXTERNAL"
+                    title: "上次翻译"
                     Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
                 }
 
                 UnavailableState {
                     objectName: root.theme.active ? ("translationLastRunUnavailable") : ""
                     theme: root.theme
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Layout.preferredHeight: 112
+                    Layout.alignment: Qt.AlignTop
                     visible: !root.workbench.lastRunAvailable
-                    eyebrow: "LAST RUN TRANSLATION · UNAVAILABLE"
+                    eyebrow: "翻译结果"
                     title: "尚无上次运行结果"
                     detail: root.workbench.lastRunStatus
                 }
@@ -85,46 +88,95 @@ Item {
                     contentWidth: width
                     contentHeight: translationLastRunColumn.implicitHeight
                     clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: PrismScrollBar {
+                        id: translationResultsBar
+                        theme: root.theme
+                    }
                     ColumnLayout {
                         id: translationLastRunColumn
-                        width: parent.width
-                        spacing: 8
+                        width: parent.width - translationResultsBar.contentInset
+                        spacing: 0
                         Text {
                             text: root.workbench.lastRunStatus
-                            color: root.theme.accentText
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 12
+                            color: root.theme.textSoft
+                            font.family: root.theme.uiFontFor(text)
+                            font.pixelSize: 13
+                            wrapMode: Text.WordWrap
                             Layout.fillWidth: true
+                            Layout.bottomMargin: 10
+                        }
+                        Item {
+                            Layout.fillWidth: true
+                            implicitHeight: 17
+                            Text {
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                width: Math.max(1, (parent.width - root.resultColumnGap) * 0.48)
+                                text: "原文"
+                                color: root.theme.textDim
+                                font.family: root.theme.uiFontFor(text)
+                                font.pixelSize: 11
+                            }
+                            Text {
+                            x: Math.max(1, (parent.width - root.resultColumnGap) * 0.48)
+                               + root.resultColumnGap
+                                anchors.top: parent.top
+                            width: Math.max(1, parent.width - x)
+                                text: "译文"
+                                color: root.theme.accentText
+                                font.family: root.theme.uiFontFor(text)
+                                font.pixelSize: 11
+                            }
                         }
                         Repeater {
                             model: root.workbench.lastRunTranslationResults
                             Rectangle {
+                                required property int index
                                 required property var modelData
                                 Layout.fillWidth: true
-                                implicitHeight: Math.max(76, translationText.implicitHeight + 26)
+                                implicitHeight: translationPair.implicitHeight + 17
                                 color: "transparent"
-                                border.color: root.theme.line
-                                ColumnLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 10
-                                    spacing: 3
+                                Item {
+                                    id: translationPair
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.topMargin: 8
                                     Text {
+                                        id: translationSource
+                                        objectName: root.theme.active ? "translationSourceText" : ""
+                                        width: Math.max(1, (parent.width - root.resultColumnGap) * 0.48)
                                         text: modelData.sourceText
-                                        color: root.theme.textDim
+                                        color: root.theme.textSoft
                                         font.family: root.theme.uiFontFor(text)
                                         font.pixelSize: 14
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
                                     }
                                     Text {
                                         id: translationText
+                                        objectName: root.theme.active ? "translationResultText" : ""
+                                        x: translationSource.width + root.resultColumnGap
+                                        width: Math.max(1, parent.width - x)
                                         text: modelData.translatedText
                                         color: root.theme.text
                                         font.family: root.theme.uiFontFor(text)
-                                        font.pixelSize: 16
-                                        wrapMode: Text.WordWrap
-                                        Layout.fillWidth: true
+                                        font.pixelSize: 15
+                                        font.weight: Font.DemiBold
+                                        wrapMode: Text.Wrap
                                     }
+                                    implicitHeight: Math.max(
+                                        translationSource.implicitHeight,
+                                        translationText.implicitHeight
+                                    )
+                                }
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    visible: index < root.workbench.lastRunTranslationResults.length - 1
+                                    color: root.theme.line
+                                    height: 1
                                 }
                             }
                         }
@@ -133,19 +185,19 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    implicitHeight: 82
+                    Layout.preferredHeight: connectionStatus.implicitHeight + 22
                     color: "transparent"
-                    border.color: root.theme.line
                     ColumnLayout {
+                        id: connectionStatus
                         anchors.fill: parent
-                        anchors.margins: 13
-                        spacing: 4
+                        anchors.topMargin: 8
+                        spacing: 5
                         Text {
                             text: "连接状态"
                             color: root.theme.accentText
-                            font.family: root.theme.monoFontFor(text)
+                            font.family: root.theme.uiFontFor(text)
                             font.pixelSize: 12
-                            font.letterSpacing: 1
+                            font.weight: Font.DemiBold
                         }
                         Text {
                             text: root.workbench.backend === "builtin"
@@ -237,7 +289,7 @@ Item {
                             SectionHeader {
                                 theme: root.theme
                                 title: "翻译后端"
-                                meta: root.workbench.backend.toUpperCase()
+                                meta: root.workbench.backend === "builtin" ? "内置模型" : "外部 API"
                                 Layout.fillWidth: true
                             }
 
@@ -352,7 +404,7 @@ Item {
                                 SettingLabel {
                                     theme: root.theme
                                     title: "CUDA 设备"
-                                    meta: "LOCAL INFERENCE"
+                                    meta: ""
                                     description: "选择本地模型使用的计算设备。"
                                     settingKey: "translation-builtin-device"
                                 }
@@ -393,7 +445,7 @@ Item {
                                 SettingLabel {
                                     theme: root.theme
                                     title: "KV Cache"
-                                    meta: "PRECISION"
+                                    meta: ""
                                     description: "选择本地模型上下文缓存的精度。"
                                     settingKey: "translation-builtin-cache"
                                 }
@@ -430,7 +482,7 @@ Item {
                                 SettingLabel {
                                     theme: root.theme
                                     title: "API 服务器"
-                                    meta: "BASE URL"
+                                    meta: ""
                                     description: "设置外部翻译服务的地址。"
                                     settingKey: "translation-external-url"
                                 }
@@ -482,7 +534,7 @@ Item {
                                 SettingLabel {
                                     theme: root.theme
                                     title: "模型"
-                                    meta: "MODEL ID"
+                                    meta: "模型 ID"
                                     description: "设置外部翻译服务使用的模型名称。"
                                     settingKey: "translation-external-model"
                                 }
@@ -551,7 +603,7 @@ Item {
                             SettingLabel {
                                 theme: root.theme
                                 title: "当前游戏提示词"
-                                meta: "PROFILE SCOPE"
+                                meta: "仅当前游戏"
                                 description: "为当前游戏设置发送给翻译服务的专用提示词。"
                                 settingKey: "translation-prompt"
                             }
