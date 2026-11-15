@@ -31,10 +31,9 @@ Item {
                 spacing: 16
 
                 SectionHeader {
-                    objectName: root.theme.active ? "overlayPreviewSectionHeader" : ""
                     theme: root.theme
-                    title: "上次覆盖层预览"
-                    meta: ""
+                    title: "覆盖层投影"
+                    meta: "RUNTIME VIEW"
                     Layout.fillWidth: true
                 }
 
@@ -135,27 +134,16 @@ Item {
                 SectionHeader {
                     theme: root.theme
                     title: "画面合成"
+                    meta: "PREVIEW WINDOW"
                     Layout.fillWidth: true
                 }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    SettingLabel {
-                        theme: root.theme
-                        title: "背景处理"
-                        description: "设置译文背景的黑色遮罩强度。"
-                        settingKey: "overlay-opacity"
-                        Layout.fillWidth: true
-                    }
-                    Text {
-                        objectName: root.theme.active ? ("overlayOpacityValue") : ""
-                        text: Math.round(root.workbench.overlayOpacity * 100) + "%"
-                        color: root.theme.accentText
-                        font.family: root.theme.uiFontFor(text)
-                        font.pixelSize: 20
-                        font.weight: Font.DemiBold
-                    }
+                SettingLabel {
+                    theme: root.theme
+                    title: "背景处理"
+                    meta: "0—100%"
+                    description: "设置译文背景的黑色遮罩强度。"
+                    settingKey: "overlay-opacity"
                 }
                 PrismSlider {
                     id: overlayOpacitySlider
@@ -195,9 +183,17 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
 
+                SettingLabel { theme: root.theme; title: "当前黑色遮罩"; meta: "CONFIGURED VALUE" }
                 Text {
-                    objectName: root.theme.active ? "overlayApplyHint" : ""
-                    text: "应用更改后保存遮罩强度"
+                    objectName: root.theme.active ? ("overlayOpacityValue") : ""
+                    text: Math.round(root.workbench.overlayOpacity * 100) + "%"
+                    color: root.theme.accentText
+                    font.family: root.theme.displayFontFor(text)
+                    font.pixelSize: 38
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    text: "拖动只更新草稿；点顶部“应用更改”后才写入运行配置。"
                     color: root.theme.textSoft
                     font.family: root.theme.uiFontFor(text)
                     font.pixelSize: 14
@@ -208,8 +204,7 @@ Item {
                 Item { Layout.fillHeight: true }
 
                 Text {
-                    objectName: root.theme.active ? "overlayObsHint" : ""
-                    text: "在“设置”中管理 OBS 浏览器源"
+                    text: "OBS 浏览器源设置集中在 SETTINGS 页面。"
                     color: root.theme.textDim
                     font.family: root.theme.monoFontFor(text)
                     font.pixelSize: 12

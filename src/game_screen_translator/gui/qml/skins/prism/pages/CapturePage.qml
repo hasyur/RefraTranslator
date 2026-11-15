@@ -97,7 +97,8 @@ Item {
 
                 SectionHeader {
                     theme: root.theme
-                    title: "屏幕预览"
+                    title: "捕获几何"
+                    meta: "CONFIGURATION"
                     Layout.fillWidth: true
                 }
 
@@ -112,58 +113,38 @@ Item {
                         id: geometryStage
                         objectName: root.theme.active ? ("captureGeometryStage") : ""
                         anchors.fill: parent
-                        anchors.margins: 18
-
-                        readonly property bool hasDisplaySize: root.workbench.captureDisplayWidth > 0
-                            && root.workbench.captureDisplayHeight > 0
-                        readonly property real displayRatio: hasDisplaySize
-                            ? root.workbench.captureDisplayWidth / root.workbench.captureDisplayHeight
-                            : 16 / 9
-                        // Keep room for the dimensions above the display and the
-                        // non-live note below it, even when the physical display
-                        // is portrait and its fitted preview reaches the height cap.
-                        readonly property real displayHeightLimit: Math.max(1, height - 48)
+                        anchors.margins: 28
 
                         Rectangle {
-                            id: captureDisplayOutline
                             objectName: root.theme.active ? ("captureDisplayOutline") : ""
-                            anchors.centerIn: parent
-                            width: Math.max(1, Math.min(
-                                parent.width,
-                                geometryStage.displayHeightLimit * geometryStage.displayRatio
-                            ))
-                            height: Math.max(1, Math.min(
-                                geometryStage.displayHeightLimit,
-                                parent.width / geometryStage.displayRatio
-                            ))
-                            color: root.theme.previewSurface
-                            border.color: root.theme.lineStrong
+                            anchors.fill: parent
+                            color: "transparent"
+                            border.color: root.theme.line
                             border.width: 1
                         }
 
                         Rectangle {
-                            parent: captureDisplayOutline
                             id: captureRegionPreview
                             objectName: root.theme.active ? ("captureRegionPreview") : ""
-                            readonly property real scaledWidth: captureDisplayOutline.width
+                            readonly property real scaledWidth: parent.width
                                                                 * root.workbench.captureWidth
                                                                 / Math.max(1, root.workbench.captureDisplayWidth)
-                            readonly property real scaledHeight: captureDisplayOutline.height
+                            readonly property real scaledHeight: parent.height
                                                                  * root.workbench.captureHeight
                                                                  / Math.max(1, root.workbench.captureDisplayHeight)
                             visible: root.workbench.customRegion
                                      && root.workbench.captureDisplayWidth > 0
                                      && root.workbench.captureDisplayHeight > 0
-                            width: Math.min(captureDisplayOutline.width, Math.max(2, scaledWidth))
-                            height: Math.min(captureDisplayOutline.height, Math.max(2, scaledHeight))
+                            width: Math.min(parent.width, Math.max(2, scaledWidth))
+                            height: Math.min(parent.height, Math.max(2, scaledHeight))
                             x: Math.max(0, Math.min(
-                                captureDisplayOutline.width - width,
-                                captureDisplayOutline.width * root.workbench.captureLeft
+                                parent.width - width,
+                                parent.width * root.workbench.captureLeft
                                 / Math.max(1, root.workbench.captureDisplayWidth)
                             ))
                             y: Math.max(0, Math.min(
-                                captureDisplayOutline.height - height,
-                                captureDisplayOutline.height * root.workbench.captureTop
+                                parent.height - height,
+                                parent.height * root.workbench.captureTop
                                 / Math.max(1, root.workbench.captureDisplayHeight)
                             ))
                             color: Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.07)
@@ -172,7 +153,6 @@ Item {
                         }
 
                         Text {
-                            parent: captureDisplayOutline
                             anchors.centerIn: parent
                             text: root.workbench.customRegion ? root.workbench.captureSummary : "整个显示器"
                             color: root.theme.text
@@ -181,27 +161,13 @@ Item {
                         }
 
                         Text {
-                            objectName: root.theme.active ? "captureDisplayDimensions" : ""
-                            anchors.left: captureDisplayOutline.left
-                            anchors.bottom: captureDisplayOutline.top
-                            anchors.bottomMargin: 8
-                            text: geometryStage.hasDisplaySize
-                                  ? root.workbench.captureDisplayWidth + " × "
-                                    + root.workbench.captureDisplayHeight
-                                  : "显示器尺寸不可用"
-                            color: root.theme.textDim
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 12
-                        }
-
-                        Text {
-                            objectName: root.theme.active ? "capturePreviewNote" : ""
                             anchors.left: parent.left
                             anchors.bottom: parent.bottom
-                            text: "按屏幕比例保存区域 · 预览非实时画面"
+                            anchors.margins: 12
+                            text: "按比例保存，随分辨率换算 · 非实时画面"
                             color: root.theme.textDim
                             font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: 12
+                            font.pixelSize: 13
                         }
                     }
                 }
@@ -257,13 +223,14 @@ Item {
                     SectionHeader {
                         theme: root.theme
                         title: "捕获区域"
-                    meta: root.workbench.settingsDirty ? "待应用 · px" : "已应用 · px"
+                        meta: root.workbench.settingsDirty ? "UNSAVED" : "SAVED"
                         Layout.fillWidth: true
                     }
 
                     SettingLabel {
                         theme: root.theme
                         title: "目标显示器"
+                        meta: "PHYSICAL DISPLAY"
                         description: "选择要捕获游戏画面的显示器。"
                         settingKey: "capture-monitor"
                     }
@@ -328,6 +295,7 @@ Item {
                             SettingLabel {
                                 theme: root.theme
                                 title: "左边界"
+                                meta: "PIXELS"
                                 description: "设置自定义捕获区域的左侧位置。"
                                 settingKey: "capture-left"
                             }
@@ -341,7 +309,7 @@ Item {
                                 minimum: 0
                                 maximum: Math.max(0, root.workbench.captureDisplayWidth - root.workbench.captureWidth)
                                 stepSize: 10
-                                suffix: ""
+                                suffix: "px"
                                 enabled: root.workbench.hasProfile && root.workbench.customRegion
                                 Layout.fillWidth: true
                                 onEdited: value => root.updateRegion("left", value)
@@ -355,6 +323,7 @@ Item {
                             SettingLabel {
                                 theme: root.theme
                                 title: "上边界"
+                                meta: "PIXELS"
                                 description: "设置自定义捕获区域的上侧位置。"
                                 settingKey: "capture-top"
                             }
@@ -368,7 +337,7 @@ Item {
                                 minimum: 0
                                 maximum: Math.max(0, root.workbench.captureDisplayHeight - root.workbench.captureHeight)
                                 stepSize: 10
-                                suffix: ""
+                                suffix: "px"
                                 enabled: root.workbench.hasProfile && root.workbench.customRegion
                                 Layout.fillWidth: true
                                 onEdited: value => root.updateRegion("top", value)
@@ -382,6 +351,7 @@ Item {
                             SettingLabel {
                                 theme: root.theme
                                 title: "宽度"
+                                meta: "PIXELS"
                                 description: "设置自定义捕获区域的宽度。"
                                 settingKey: "capture-width"
                             }
@@ -395,7 +365,7 @@ Item {
                                 minimum: 1
                                 maximum: Math.max(1, root.workbench.captureDisplayWidth - root.workbench.captureLeft)
                                 stepSize: 10
-                                suffix: ""
+                                suffix: "px"
                                 enabled: root.workbench.hasProfile && root.workbench.customRegion
                                 Layout.fillWidth: true
                                 onEdited: value => root.updateRegion("width", value)
@@ -409,6 +379,7 @@ Item {
                             SettingLabel {
                                 theme: root.theme
                                 title: "高度"
+                                meta: "PIXELS"
                                 description: "设置自定义捕获区域的高度。"
                                 settingKey: "capture-height"
                             }
@@ -422,7 +393,7 @@ Item {
                                 minimum: 1
                                 maximum: Math.max(1, root.workbench.captureDisplayHeight - root.workbench.captureTop)
                                 stepSize: 10
-                                suffix: ""
+                                suffix: "px"
                                 enabled: root.workbench.hasProfile && root.workbench.customRegion
                                 Layout.fillWidth: true
                                 onEdited: value => root.updateRegion("height", value)

@@ -393,7 +393,6 @@ def _wait_for_navigation_motion_progress(
     expected_presentation: float,
     start: tuple[float, float, float, float],
     toward_latest_target: bool = False,
-    subtitle: QQuickItem | None = None,
     timeout_ms: int = 2500,
 ) -> tuple[float, float, float, float]:
     deadline = time.monotonic() + timeout_ms / 1000
@@ -412,19 +411,12 @@ def _wait_for_navigation_motion_progress(
             - _max_geometry_delta(current, target)
             > 1.0
         )
-        subtitle_faded = subtitle is None or (
-            0.2 <= float(motion.property("presentation")) <= 0.8
-            and subtitle.isVisible()
-            and bool(subtitle.property("text"))
-            and float(subtitle.property("opacity")) <= 0.02
-        )
         if (
             math.isclose(target_presentation, expected_presentation, abs_tol=0.01)
             and running
             and moved
             and away_from_target
             and (not toward_latest_target or toward_target)
-            and subtitle_faded
         ):
             return current
         QTest.qWait(20)
@@ -435,12 +427,37 @@ def _wait_for_navigation_motion_progress(
         f"target_presentation={motion.property('targetPresentation')}, "
         f"current={current}, target={target}, "
         f"position_running={motion.property('positionAnimationRunning')}, "
-        f"window_transitioning={window.property('pageTransitioning')}, "
-        f"subtitle={None if subtitle is None else (
-            float(subtitle.property('opacity')),
-            subtitle.property('text'),
-            subtitle.isVisible(),
-        )}"
+        f"window_transitioning={window.property('pageTransitioning')}"
+    )
+
+
+def _wait_for_navigation_subtitle_fade(
+    window: QQuickWindow,
+    motion: QQuickItem,
+    subtitle: QQuickItem,
+    app: QApplication,
+    *,
+    timeout_ms: int = 1500,
+) -> None:
+    deadline = time.monotonic() + timeout_ms / 1000
+    while time.monotonic() < deadline:
+        app.processEvents()
+        presentation = float(motion.property("presentation"))
+        opacity = float(subtitle.property("opacity"))
+        if (
+            0.2 <= presentation <= 0.8
+            and subtitle.isVisible()
+            and bool(subtitle.property("text"))
+            and opacity <= 0.02
+        ):
+            return
+        QTest.qWait(10)
+
+    raise AssertionError(
+        "Prism navigation subtitle did not fade while its visible label crossed "
+        f"the middle presentation range: presentation={motion.property('presentation')}, "
+        f"opacity={subtitle.property('opacity')}, text={subtitle.property('text')!r}, "
+        f"visible={subtitle.isVisible()}, window_visible={window.isVisible()}"
     )
 
 
@@ -3409,71 +3426,23 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
 
     def move_out(hint: QObject) -> None:
         QTest.mouseMove(window, QPoint(2, 2))
-        deadline = time.monotonic() + 750 / 1000
-        while time.monotonic() < deadline:
-            app.processEvents()
-            if hint.property("hovered") is False and hint.property("hintVisible") is False:
-                break
-            QTest.qWait(10)
-        assert hint.property("hovered") is False
+        app.processEvents()
         assert hint.property("hintVisible") is False
-
-    def scroll_into_view(target: QQuickItem) -> None:
-        ancestor = target.parentItem()
-        while ancestor is not None:
-            if (
-                ancestor.metaObject().indexOfProperty("contentY") >= 0
-                and ancestor.metaObject().indexOfProperty("contentHeight") >= 0
-            ):
-                origin = target.mapToItem(ancestor, QPointF(0, 0)).y()
-                if origin < -0.5 or origin + target.height() > ancestor.height() + 0.5:
-                    _scroll_control_into_view(window, ancestor, target, app)
-                return
-            ancestor = ancestor.parentItem()
-
-    def wait_for_hint_hovered(hint: QObject, expected: bool) -> None:
-        deadline = time.monotonic() + 750 / 1000
-        while time.monotonic() < deadline:
-            app.processEvents()
-            if bool(hint.property("hovered")) is expected:
-                return
-            QTest.qWait(10)
-        target = hint.property("target")
-        assert bool(hint.property("hovered")) is expected, (
-            expected,
-            hint.objectName(),
-            hint.property("hintVisible"),
-            target.mapToScene(QPointF(0, 0)),
-            target.width(),
-            target.height(),
-        )
 
     def hover_target(
         hint: QObject,
         target: QQuickItem,
         local_point: QPointF | None = None,
     ) -> None:
-        scroll_into_view(target)
-        _wait_for_page_layout(window, target, app)
         point_in_target = local_point or QPointF(
             target.width() / 2,
             target.height() / 2,
         )
         point = target.mapToScene(point_in_target).toPoint()
-        assert 0 <= point.x() <= window.width()
-        assert 0 <= point.y() <= window.height()
         QTest.mouseMove(window, point)
-        wait_for_hint_hovered(hint, True)
         QTest.qWait(300)
-        app.processEvents()
-        assert hint.property("hovered") is True
         assert hint.property("hintVisible") is False
-        deadline = time.monotonic() + 1000 / 1000
-        while time.monotonic() < deadline:
-            app.processEvents()
-            if hint.property("hintVisible") is True:
-                break
-            QTest.qWait(10)
+        QTest.qWait(150)
         assert hint.property("hintVisible") is True
 
     preferences_button = _find_quick_item(window, "refraDarkPreferencesButton")
@@ -5102,8 +5071,9 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
         p3_rail = p3_sidebar_buttons[0].parentItem().parentItem().parentItem()
         assert p3_rail.property("clip") is False
         for index, button in enumerate(p3_sidebar_buttons):
-            assert button.property("rotation") == 0
-            assert button.height() == 48
+            expected_tilt = -4.0 if index % 2 == 0 else -6.2
+            assert button.property("rotation") == pytest.approx(expected_tilt)
+            assert button.height() == 66
 
         sidebar_target = p3_sidebar_buttons[-1]
         sidebar_point = sidebar_target.mapToScene(
@@ -5365,7 +5335,7 @@ def test_capture_fields_use_two_rows_and_keep_geometry_clear(
         assert all(item is not None for item in (theme, surface, outline, preview))
         assert surface.property("color") == theme.property("panel")
         assert surface.property("color").alphaF() == 1
-        assert QQmlProperty(outline, "border.color").read() == theme.property("lineStrong")
+        assert QQmlProperty(outline, "border.color").read() == theme.property("line")
         assert QQmlProperty(preview, "border.color").read() == theme.property("accent")
         assert QQmlProperty(preview, "border.width").read() == 2
         assert preview.property("visible") is True
@@ -5384,7 +5354,6 @@ def test_capture_fields_use_two_rows_and_keep_geometry_clear(
 
 def test_capture_geometry_projects_bottom_right_region_against_full_display(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app = _application()
     config_path = tmp_path / "config.toml"
@@ -5419,63 +5388,23 @@ def test_capture_geometry_projects_bottom_right_region_against_full_display(
     app.processEvents()
 
     stage = _find_quick_item(window, "captureGeometryStage")
-    display = _find_quick_item(window, "captureDisplayOutline")
     preview = _find_quick_item(window, "captureRegionPreview")
-    dimensions = _find_quick_item(window, "captureDisplayDimensions")
-    note = _find_quick_item(window, "capturePreviewNote")
     assert stage is not None
-    assert display is not None
-    assert display.parentItem() is stage
     assert preview is not None
-    assert dimensions is not None and note is not None
     assert preview.property("visible") is True
-    outline_width = float(display.property("width"))
-    outline_height = float(display.property("height"))
+    stage_width = float(stage.property("width"))
+    stage_height = float(stage.property("height"))
     preview_x = float(preview.property("x"))
     preview_y = float(preview.property("y"))
     preview_width = float(preview.property("width"))
     preview_height = float(preview.property("height"))
 
-    assert math.isclose(outline_width / outline_height,
-                        display_width / display_height, abs_tol=0.001)
-    assert math.isclose(preview_width, outline_width / 5, abs_tol=0.5)
-    assert math.isclose(preview_height, outline_height / 5, abs_tol=0.5)
-    assert math.isclose(preview_x + preview_width, outline_width, abs_tol=0.5)
-    assert math.isclose(preview_y + preview_height, outline_height, abs_tol=0.5)
-    assert preview_x > outline_width * 0.75
-    assert preview_y > outline_height * 0.75
-
-    def assert_display_notes_clear(expected_ratio: float) -> None:
-        app.processEvents()
-        display_top = display.mapToItem(stage, QPointF(0, 0)).y()
-        display_bottom = display_top + display.height()
-        dimensions_bottom = dimensions.mapToItem(
-            stage, QPointF(0, dimensions.height())
-        ).y()
-        note_top = note.mapToItem(stage, QPointF(0, 0)).y()
-        assert math.isclose(
-            float(display.width()) / float(display.height()),
-            expected_ratio,
-            abs_tol=0.001,
-        )
-        assert dimensions_bottom + 6 <= display_top
-        assert display_bottom + 6 <= note_top
-
-    # Exercise a portrait monitor, whose fitted outline reaches the height cap.
-    monkeypatch.setattr(controller, "_selected_display_size", lambda: (800, 1600))
-    controller.stateChanged.emit()
-    app.processEvents()
-    assert dimensions.property("text") == "800 × 1600"
-    assert_display_notes_clear(0.5)
-
-    # A missing monitor size uses a safe preview shape without claiming a size.
-    monkeypatch.setattr(controller, "_selected_display_size", lambda: (0, 0))
-    controller.stateChanged.emit()
-    app.processEvents()
-    assert dimensions.property("text") == "显示器尺寸不可用"
-    assert preview.property("visible") is False
-    assert float(display.width()) > 0 and float(display.height()) > 0
-    assert_display_notes_clear(16 / 9)
+    assert math.isclose(preview_width, stage_width / 5, abs_tol=0.5)
+    assert math.isclose(preview_height, stage_height / 5, abs_tol=0.5)
+    assert math.isclose(preview_x + preview_width, stage_width, abs_tol=0.5)
+    assert math.isclose(preview_y + preview_height, stage_height, abs_tol=0.5)
+    assert preview_x > stage_width * 0.75
+    assert preview_y > stage_height * 0.75
     host.shutdown()
 
 
@@ -5534,19 +5463,9 @@ def test_real_overlay_slider_updates_draft_and_profile_apply_persists_it(
     slider = _find_quick_item(window, "overlayProjectionAction")
     percentage = window.findChild(QObject, "overlayOpacityValue")
     preview_entry = _find_quick_item(window, "overlayLastRunEntry")
-    preview_header = _find_quick_item(window, "overlayPreviewSectionHeader")
-    apply_hint = window.findChild(QObject, "overlayApplyHint")
-    obs_hint = window.findChild(QObject, "overlayObsHint")
     assert slider is not None
     assert percentage is not None
     assert preview_entry is not None
-    assert preview_header is not None
-    assert preview_header.property("title") == "上次覆盖层预览"
-    assert preview_header.property("meta") == ""
-    assert apply_hint is not None
-    assert apply_hint.property("text") == "应用更改后保存遮罩强度"
-    assert obs_hint is not None
-    assert obs_hint.property("text") == "在“设置”中管理 OBS 浏览器源"
     assert _find_quick_item(window, "overlayCanvasMask") is None
     assert float(slider.property("from")) == 0.0
     assert float(slider.property("to")) == 1.0
@@ -5785,10 +5704,7 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
                 SnapshotEntry(
                     f"track-{index}",
                     index,
-                    "ConnectionState_RetryingLongSessionKey"
-                    if index == 0 else f"原文 {index}",
-                    "连接状态重试中，正在等待后端服务恢复连接。"
-                    if index == 0 else
+                    f"原文 {index}",
                     "这是一段较长的上次运行译文，用于验证页面不会因为长文本而溢出。" * 2,
                     0.8,
                     (20, index * 45, 420, index * 45 + 35),
@@ -5825,7 +5741,6 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     theme = window.findChild(QObject, "prismTheme")
     assert theme is not None
     accent_text = QColor(theme.property("accentText"))
-    text_soft = QColor(theme.property("textSoft"))
     window.resize(980, 700)
     app.processEvents()
     assert window.width() >= 980
@@ -5859,40 +5774,20 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     ocr_list = window.findChild(QObject, "ocrLastRunList")
     assert ocr_list is not None
     assert ocr_list.property("visible") is True
-    _wait_for_page_layout(window, ocr_list, app)
-    long_token = "ConnectionState_RetryingLongSessionKey"
-    ocr_result = next(
-        item for item in _find_quick_items(window, "ocrResultText")
-        if item.property("text") == long_token
-    )
-    assert float(ocr_result.property("contentWidth")) <= float(ocr_result.width()) + 1
-    assert int(ocr_result.property("lineCount")) > 1
     ocr_status = _visible_text_items(ocr_list, str(controller.lastRunStatus))
     assert len(ocr_status) == 1
-    assert QColor(ocr_status[0].property("color")) == text_soft
+    assert QColor(ocr_status[0].property("color")) == accent_text
     controller.setPage("TRANSLATION")
     app.processEvents()
     translation_list = window.findChild(QObject, "translationLastRunList")
     assert translation_list is not None
     assert translation_list.property("visible") is True
-    _wait_for_page_layout(window, translation_list, app)
-    translation_source = next(
-        item for item in _find_quick_items(window, "translationSourceText")
-        if item.property("text") == long_token
-    )
-    translation_result = next(
-        item for item in _find_quick_items(window, "translationResultText")
-        if item.property("text") == "连接状态重试中，正在等待后端服务恢复连接。"
-    )
-    for result_text in (translation_source, translation_result):
-        assert float(result_text.property("contentWidth")) <= float(result_text.width()) + 1
-        assert int(result_text.property("lineCount")) > 1
     translation_status = _visible_text_items(
         translation_list,
         str(controller.lastRunStatus),
     )
     assert len(translation_status) == 1
-    assert QColor(translation_status[0].property("color")) == text_soft
+    assert QColor(translation_status[0].property("color")) == accent_text
     connection_label = _visible_text_items(window, "连接状态")
     assert len(connection_label) == 1
     assert QColor(connection_label[0].property("color")) == accent_text
@@ -5961,7 +5856,7 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     assert cache_note is not None
     assert cache_hits.property("visible") is True
     _wait_for_page_layout(window, cache_hits, app)
-    assert cache_note.property("text") == "按命中次数排序"
+    assert cache_note.property("text") == "仅代表最近一次运行，不含 Profile 累计统计。"
     assert cache_summary.mapToItem(cache_hits, QPointF(0, 0)).y() < 0
     unavailable_titles = _find_quick_items(window, "unavailableStateTitle")
     assert not any(
@@ -6518,9 +6413,11 @@ def test_page_subtitle_stays_clear_of_dividers_across_pages_themes_and_sizes(
     window = host.window
     assert window is not None
     header = _find_quick_item(window, "pageHeaderBar")
+    rule = _find_quick_item(window, "prismPageHeaderRule")
     subtitle = _find_quick_item(window, "pageSubtitle")
     theme = _theme_for_skin(window, SKIN_PRISM)
     assert header is not None
+    assert rule is not None
     assert subtitle is None
     assert theme is not None
 
@@ -6543,21 +6440,18 @@ def test_page_subtitle_stays_clear_of_dividers_across_pages_themes_and_sizes(
 
                 _wait_for_page_layout(window, header, app)
                 assert header.isVisible() is True
+                assert rule.isVisible() is True
+                rule_top = rule.mapToItem(header, QPointF(0, 0)).y()
                 if theme.property("refraStyle") is True:
                     english = _find_quick_item(window, "refraEnglishPageTitle")
                     chinese = _find_quick_item(window, "refraChinesePageTitle")
                     assert english is not None and english.isVisible()
                     assert chinese is not None and chinese.isVisible()
                     assert subtitle is None
-                    assert chinese.property("x") == 0
-                    english_x = english.mapToItem(header, QPointF(0, 0)).x()
-                    english_y = english.mapToItem(header, QPointF(0, 0)).y()
-                    chinese_y = chinese.mapToItem(header, QPointF(0, 0)).y()
-                    assert english_x > 0
-                    assert english_y >= 0
-                    assert chinese_y >= 0
-                    assert english_y + english.height() <= header.height()
-                    assert chinese_y + chinese.height() <= header.height()
+                    assert english.property("y") < rule_top
+                    assert chinese.property("y") < rule_top
+                    assert rule_top >= 0
+                    assert rule_top + rule.height() <= float(header.property("height"))
                 else:
                     assert subtitle is None
 
@@ -6589,15 +6483,22 @@ def test_real_workbench_uses_responsive_titles_and_settling_page_motion(
     title = window.findChild(QObject, "pageHeaderSlice")
     title_light = window.findChild(QObject, "refraEnglishPageTitle")
     title_heavy = window.findChild(QObject, "refraChinesePageTitle")
-    title_metrics = window.findChild(QObject, "refraChineseTitleMetrics")
+    header_rule = window.findChild(QObject, "prismPageHeaderRule")
+    divider_line = header_rule.findChild(QObject, "prismDividerLine")
     page_subtitle = window.findChild(QObject, "pageSubtitle")
     header_bar = window.findChild(QObject, "pageHeaderBar")
     theme = window.findChild(QObject, "prismTheme")
+    save_button = (
+        window.findChild(QObject, "refraDarkApplyButton")
+        or window.findChild(QObject, "darkSaveAllButton")
+        or window.findChild(QObject, "saveAllButton")
+    )
     required_items = {
         "title": title,
         "title_light": title_light,
         "title_heavy": title_heavy,
-        "title_metrics": title_metrics,
+        "header_rule": header_rule,
+        "divider_line": divider_line,
         "header_bar": header_bar,
         "theme": theme,
     }
@@ -6619,16 +6520,15 @@ def test_real_workbench_uses_responsive_titles_and_settling_page_motion(
     assert refra_chinese_title is not None
     assert refra_english_title.isVisible() is False
     assert refra_chinese_title.isVisible() is False
-    assert refra_english_title.property("font").family() in list(display_fonts)
-    assert refra_english_title.property("font").weight() >= int(QFont.Weight.DemiBold)
-    assert refra_english_title.property("font").italic() is False
+    assert refra_english_title.property("font").family() == "Arial Black"
+    assert refra_english_title.property("font").weight() >= int(QFont.Weight.Black)
+    assert refra_english_title.property("font").italic() is True
     assert window.findChild(QObject, "pageTitleCyanSlice") is None
     assert window.findChild(QObject, "pageTitleSpectrumSlice") is None
     assert window.findChild(QObject, "opticalStage") is None
     assert window.findChild(QObject, "pageTransitionSweep") is None
     assert window.findChild(QObject, "prismFoldRuleFacet") is None
-    assert refra_english_title.property("font").pixelSize() == 12
-    assert window.findChild(QObject, "prismPageHeaderRule") is None
+    assert 40 <= refra_english_title.property("font").pixelSize() <= 76
 
     page_titles = {
         "HOME": ("HOME", "总览"),
@@ -6648,39 +6548,56 @@ def test_real_workbench_uses_responsive_titles_and_settling_page_motion(
         assert refra_chinese_title.property("text") == chinese_title
         if page == "HOME":
             assert header_bar.isVisible() is False
+            assert header_rule.isVisible() is False
             assert refra_english_title.isVisible() is False
             assert refra_chinese_title.isVisible() is False
         else:
             assert header_bar.isVisible() is True
+            assert header_rule.isVisible() is True
             assert refra_english_title.isVisible() is True
             assert refra_chinese_title.isVisible() is True
 
+    assert divider_line.property("height") == 1
+    assert divider_line.property("width") == header_rule.property("width")
+    assert divider_line.property("color") == theme.property("line")
+    assert divider_line.isVisible() is True
+
     def assert_subtitle_clearance() -> None:
-        assert page_subtitle is None
+        if theme.property("refraStyle"):
+            assert page_subtitle is None
+            return
+        subtitle_top = page_subtitle.mapToItem(header_bar, QPointF(0, 0)).y()
+        subtitle_bottom = subtitle_top + float(page_subtitle.property("height"))
+        rule_bottom = header_rule.mapToItem(
+            header_bar,
+            QPointF(0, float(header_rule.property("height"))),
+        ).y()
+        assert subtitle_top >= rule_bottom + 3
+        assert subtitle_bottom <= float(header_bar.property("height")) - 4
 
     def assert_title_fits() -> None:
-        active_title = window.findChild(QObject, "refraEnglishPageTitle")
-        chinese_title = window.findChild(QObject, "refraChinesePageTitle")
-        metrics = window.findChild(QObject, "refraChineseTitleMetrics")
-        profile_name = window.findChild(QObject, "darkHeaderProfileName")
-        assert active_title is not None and chinese_title is not None
-        assert metrics is not None and profile_name is not None
-        assert active_title is title_light
-        assert active_title.property("visible") is True
-        metric_rect = metrics.property("tightBoundingRect")
-        assert metric_rect is not None
-        assert math.isclose(
-            float(active_title.property("x")),
-            float(metric_rect.width()) + 12,
-            abs_tol=0.5,
-        )
-        assert float(metric_rect.width()) <= float(chinese_title.property("width"))
-        title_right = active_title.mapToItem(
+        if theme.property("refraStyle"):
+            active_title = window.findChild(QObject, "refraEnglishPageTitle")
+            profile_name = window.findChild(QObject, "darkHeaderProfileName")
+            assert active_title is not None and profile_name is not None
+            assert active_title is title_light
+            assert active_title.property("visible") is True
+            title_right = active_title.mapToItem(
+                header_bar,
+                QPointF(float(active_title.property("width")), 0),
+            ).x()
+            profile_left = profile_name.mapToItem(header_bar, QPointF(0, 0)).x()
+            assert title_right + 8 <= profile_left
+            return
+        title_right = title_light.mapToItem(
             header_bar,
-            QPointF(float(active_title.property("width")), 0),
+            QPointF(float(title_light.property("width")), 0),
         ).x()
-        profile_left = profile_name.mapToItem(header_bar, QPointF(0, 0)).x()
-        assert title_right + 8 <= profile_left
+        assert save_button is not None
+        save_left = save_button.mapToItem(header_bar, QPointF(0, 0)).x()
+        assert title_light.property("y") >= 0
+        assert title_light.property("y") + title_light.property("height") <= title.property("height")
+        assert title_right + 8 <= save_left
 
     window.resize(980, 700)
     controller.setTheme("dark")
@@ -6689,14 +6606,14 @@ def test_real_workbench_uses_responsive_titles_and_settling_page_motion(
     compact_title = window.findChild(QObject, "refraEnglishPageTitle")
     assert compact_title is not None
     compact_title_size = compact_title.property("font").pixelSize()
-    assert compact_title_size == 12
+    assert 48 <= compact_title_size <= 60
     assert_title_fits()
     assert_subtitle_clearance()
 
     window.resize(1280, 820)
     controller.setPage("SETTINGS")
     app.processEvents()
-    assert compact_title.property("font").pixelSize() == 12
+    assert 68 <= compact_title.property("font").pixelSize() <= 76
     assert_title_fits()
     assert_subtitle_clearance()
 
@@ -6971,12 +6888,16 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                         if prism_style and (
                             page == "HOME"
                             or text == "当前配置"
-                            or page == "CACHE"
-                            and (
-                                text in {"缓存命中", "原文", "命中次数"}
+                            or page == "CACHE" and (
+                                text == "PROFILE  /  累计统计"
+                                or text == "TOP 5"
+                                or text in {
+                                    "LAST RUN CACHE · EMPTY",
+                                    "LAST RUN CACHE · UNAVAILABLE",
+                                }
                                 or text.endswith(" 条已保存")
                             )
-                            )
+                        )
                         else 12
                     )
                     assert font_size >= minimum_font_size, (page, text, font_size)
@@ -7005,7 +6926,7 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                     assert eyebrow is not None
                     assert eyebrow.isVisible()
                     assert eyebrow.property("lineCount") >= 1
-                    assert eyebrow.property("text") == "翻译结果"
+                    assert eyebrow.property("text") == "LAST RUN TRANSLATION · UNAVAILABLE"
                     theme = window.findChild(QObject, "prismTheme")
                     assert theme is not None
                     assert QColor(eyebrow.property("color")) == QColor(
@@ -7208,9 +7129,7 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
                     line for line in window.findChildren(QObject, "prismDividerLine")
                     if line.property("visible")
                 ]
-                assert len(visible_dividers) >= (
-                    1 if prism_style and page == "CACHE" else 2
-                ), page
+                assert len(visible_dividers) >= (2 if prism_style and page == "CACHE" else 3)
                 for line in visible_dividers:
                     assert line.property("height") == 1
                     assert line.property("width") == line.parentItem().width()
@@ -7236,16 +7155,8 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
             assert nav_title_label is not None
             if prism_style:
                 assert nav_subtitle_label is not None
-                if page == "HOME":
-                    assert nav_title_label.property("text") == "HOME"
-                    assert nav_subtitle_label.property("text") == nav_title
-                    assert nav_subtitle_label.isVisible() is True
-                else:
-                    assert nav_title_label.property("text") == nav_title
-                    assert nav_subtitle_label.property("text") == (
-                        "TRANSLATE" if page == "TRANSLATION" else page
-                    )
-                    assert nav_subtitle_label.isVisible() is False
+                assert nav_title_label.property("text") == ("TRANSLATE" if page == "TRANSLATION" else page)
+                assert nav_subtitle_label.property("text") == nav_title
             else:
                 assert nav_code_label is not None
                 assert nav_title_label.property("text") == nav_title
@@ -7708,9 +7619,9 @@ def test_capture_custom_action_preserves_cancel_and_applies_boundary_edits(
             SKIN_PRISM,
             "dark",
             (
-                ("navigationButton1", "prismNavigationCompactSelection", "buttonPrimary"),
-                ("darkSaveAllButton", "prismInnerActionSurface", "inputSurface"),
-                ("darkStartLiveButton", "prismInnerActionSurface", "buttonPrimary"),
+                ("navigationButton1", "prismNavigationActivePlate", "accent"),
+                ("darkSaveAllButton", "prismP3ActionWedge", "electric"),
+                ("darkStartLiveButton", "prismP3ActionWedge", "buttonPrimary"),
             ),
         ),
         (
@@ -8397,25 +8308,21 @@ def test_prism_navigation_highlight_follows_rendered_text_width(
                         + min(label.width(), float(label.property("contentWidth")))
                         for name in ("navigationTitleLabel", "navigationSubtitleLabel")
                         if (label := button.findChild(QQuickItem, name)) is not None
-                        and label.property("visible") is True
                     )
-                    if hero:
-                        names = ("prismNavigationHeroActiveWedge",
-                                 "prismNavigationHeroMagentaWedge")
-                        for name in names:
-                            shape = button.findChild(QQuickItem, name)
-                            assert shape is not None
-                            margin = shape.width() - text_right
-                            assert 24 <= margin <= 46
-                        widths.append(button.findChild(QQuickItem, names[0]).width())
-                    else:
-                        selection = button.findChild(
-                            QQuickItem, "prismNavigationCompactSelection"
-                        )
-                        assert selection is not None
-                        assert math.isclose(selection.width(), button.width() - 2, abs_tol=0.5)
-                        widths.append(selection.width())
-                # The home presentation keeps variable label widths.
+                    names = (
+                        ("prismNavigationHeroActiveWedge", "prismNavigationHeroMagentaWedge")
+                        if hero else ("prismNavigationActivePlate", "prismNavigationMagentaOffset")
+                    )
+                    for name in names:
+                        shape = button.findChild(QQuickItem, name)
+                        assert shape is not None
+                        # The plate leaves a small, consistent margin for its
+                        # slanted end rather than filling the whole click target.
+                        margin = shape.width() - text_right
+                        assert 24 <= margin <= 46
+                    widths.append(button.findChild(QQuickItem, names[0]).width())
+                # The rail fits each title to its available width; the hero
+                # uses one font size, so longer titles must have longer plates.
                 if hero:
                     assert widths[0] < widths[1] < widths[3]
 
@@ -8464,59 +8371,20 @@ def test_prism_navigation_hover_previews_selection_until_clicked(
         theme = window.findChild(QObject, "prismTheme")
         assert theme is not None
 
-        def wait_for_hover(button: QQuickItem, expected: bool) -> None:
-            deadline = time.monotonic() + 0.75
-            while time.monotonic() < deadline:
-                app.processEvents()
-                if bool(button.property("hovered")) is expected:
-                    return
-                QTest.qWait(10)
-            assert bool(button.property("hovered")) is expected, (
-                button.objectName(),
-                expected,
-                button.property("hovered"),
-                button.mapToScene(QPointF(0, 0)),
-                button.width(),
-                button.height(),
-            )
-
-        def pixel_at(frame: QImage, point: QPoint) -> QColor:
-            ratio = window.devicePixelRatio()
-            return frame.pixelColor(round(point.x() * ratio), round(point.y() * ratio))
-
         def assert_appearance(button: QQuickItem, highlighted: bool, hero: bool) -> None:
-            title = button.findChild(QObject, "navigationTitleLabel")
-            assert title is not None
-            if hero:
-                for name in (
-                    "prismNavigationHeroActiveWedge",
-                    "prismNavigationHeroMagentaWedge",
-                ):
-                    shape = button.findChild(QQuickItem, name)
-                    assert shape is not None
-                    assert shape.isVisible() is highlighted
-                if highlighted:
-                    assert title.property("color") == theme.property("ink")
-            else:
-                selection = button.findChild(
-                    QQuickItem, "prismNavigationCompactSelection"
-                )
-                hover = button.findChild(QQuickItem, "prismNavigationCompactHover")
-                assert selection is not None
-                assert hover is not None
-                assert selection.isVisible() is bool(button.property("primary"))
-                assert hover.isVisible() is (
-                    highlighted and not bool(button.property("primary"))
-                )
-                assert button.findChild(QObject, "navigationNumberLabel").isVisible() is False
-                assert button.findChild(QObject, "navigationSubtitleLabel").isVisible() is False
-                assert title.property("color") == (
-                    theme.property("buttonPrimaryText")
-                    if button.property("primary")
-                    else theme.property("electric")
-                    if button.property("navigationCool")
-                    else theme.property("text")
-                )
+            names = (
+                ("prismNavigationHeroActiveWedge", "prismNavigationHeroMagentaWedge")
+                if hero else ("prismNavigationActivePlate", "prismNavigationMagentaOffset")
+            )
+            for name in names:
+                shape = button.findChild(QQuickItem, name)
+                assert shape is not None
+                assert shape.isVisible() is highlighted
+            if highlighted:
+                for name in ("navigationNumberLabel", "navigationTitleLabel", "navigationSubtitleLabel"):
+                    label = button.findChild(QObject, name)
+                    assert label is not None
+                    assert label.property("color") == theme.property("ink")
 
         for index, page in enumerate(
             ("HOME", "CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS")
@@ -8535,7 +8403,8 @@ def test_prism_navigation_hover_previews_selection_until_clicked(
             original_color = title.property("color")
             point = button.mapToScene(QPointF(button.width() / 2, button.height() / 2)).toPoint()
             QTest.mouseMove(window, point)
-            wait_for_hover(button, True)
+            app.processEvents()
+            assert button.property("hovered") is True
             assert button.property("primary") is False
             assert home.property("primary") is True
             assert controller.currentPage == "HOME"
@@ -8543,7 +8412,7 @@ def test_prism_navigation_hover_previews_selection_until_clicked(
             assert_appearance(button, True, True)
 
             QTest.mouseMove(window, QPoint(2, 2))
-            wait_for_hover(button, False)
+            app.processEvents()
             assert_appearance(button, False, True)
             assert title.property("color") == original_color
             assert controller.currentPage == "HOME"
@@ -8551,49 +8420,21 @@ def test_prism_navigation_hover_previews_selection_until_clicked(
             QTest.mouseMove(window, point)
             QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=point)
             QTest.mouseMove(window, QPoint(2, 2))
-            wait_for_hover(button, False)
+            app.processEvents()
             assert controller.currentPage == page
             assert button.property("primary") is True
             assert_appearance(button, True, False)
             assert_appearance(home, False, False)
 
             # The same feedback remains available in the compact navigation rail.
-            motion = _find_quick_item(window, "prismNavigationMotion0")
-            assert motion is not None
-            _wait_for_navigation_motion_settled(
-                window,
-                motion,
-                app,
-                expected_presentation=0.0,
-                motion_enabled=False,
-            )
-            home = _find_quick_item(window, "navigationButton0")
-            assert home is not None and home.isVisible()
             home_point = home.mapToScene(QPointF(home.width() / 2, home.height() / 2)).toPoint()
-            frame_before_hover = window.grabWindow()
-            assert not frame_before_hover.isNull()
-            color_before_hover = pixel_at(frame_before_hover, home_point)
             QTest.mouseMove(window, home_point)
-            wait_for_hover(home, True)
-            QTest.qWait(15)
-            frame_after_hover = window.grabWindow()
-            assert not frame_after_hover.isNull()
-            color_after_hover = pixel_at(frame_after_hover, home_point)
+            app.processEvents()
             assert_appearance(home, True, False)
-            hover = home.findChild(QQuickItem, "prismNavigationCompactHover")
-            assert hover is not None
-            hover_tint = QColor(hover.property("color"))
-            assert hover_tint.alphaF() == pytest.approx(0.10, abs=1e-4)
-            assert QQmlProperty(hover, "border.width").read() == 0
-            assert max(
-                abs(color_after_hover.red() - color_before_hover.red()),
-                abs(color_after_hover.green() - color_before_hover.green()),
-                abs(color_after_hover.blue() - color_before_hover.blue()),
-            ) >= 4, (theme_name, color_before_hover.name(), color_after_hover.name())
             assert home.property("primary") is False
             assert controller.currentPage == page
             QTest.mouseMove(window, QPoint(2, 2))
-            wait_for_hover(home, False)
+            app.processEvents()
             assert_appearance(home, False, False)
     finally:
         host.shutdown()
@@ -8902,13 +8743,13 @@ def test_prism_navigation_motion_retargets_and_settles_across_lifecycle_changes(
             app,
             expected_presentation=0.0,
             start=home_start,
-            subtitle=home_subtitle,
         )
         assert _max_geometry_delta(home_start, first_midpoint) > 1
         assert _max_geometry_delta(
             first_midpoint,
             _navigation_motion_rect(motion, target=True),
         ) > 1
+        _wait_for_navigation_subtitle_fade(window, motion, home_subtitle, app)
         _wait_for_navigation_motion_settled(
             window,
             motion,
@@ -8927,8 +8768,9 @@ def test_prism_navigation_motion_retargets_and_settles_across_lifecycle_changes(
             _assert_item_center_inside_window_viewport(window, visible[0])
             rail_buttons.append(visible[0])
         rail_subtitle = rail_buttons[0].findChild(QQuickItem, "navigationSubtitleLabel")
-        assert rail_subtitle is not None
-        assert rail_subtitle.isVisible() is False
+        assert rail_subtitle is not None and rail_subtitle.isVisible()
+        assert rail_subtitle.property("text") == "总览"
+        assert rail_subtitle.property("opacity") == pytest.approx(1.0)
 
         rail_start = _navigation_motion_rect(motion)
         rail_button = rail_buttons[0]
@@ -8945,13 +8787,13 @@ def test_prism_navigation_motion_retargets_and_settles_across_lifecycle_changes(
             app,
             expected_presentation=1.0,
             start=rail_start,
-            subtitle=rail_subtitle,
         )
         assert _max_geometry_delta(rail_start, rail_to_home_midpoint) > 1
         assert _max_geometry_delta(
             rail_to_home_midpoint,
             _navigation_motion_rect(motion, target=True),
         ) > 1
+        _wait_for_navigation_subtitle_fade(window, motion, rail_subtitle, app)
         _wait_for_navigation_motion_settled(
             window,
             motion,
@@ -9715,10 +9557,10 @@ def test_prism_cache_full_width_long_hits_and_collapsed_draft(
         assert all(item is not None for item in (
             header, title, cumulative, summary, hit_list, correction_panel, editor,
         ))
-        assert header.height() == 82
-        chinese_title = _find_quick_item(window, "refraChinesePageTitle")
-        assert chinese_title is not None and chinese_title.property("text") == "缓存"
-        assert title.property("font").pixelSize() == 12
+        assert 112 <= header.height() <= 120
+        assert title.property("font").pixelSize() == pytest.approx(
+            min(64, max(48, width * 0.052)), abs=1,
+        )
         assert summary.isVisible() and hit_list.isVisible()
         assert correction_panel.height() == pytest.approx(92, abs=1)
         assert editor.isVisible() is False
@@ -9985,37 +9827,11 @@ def test_prism_cache_without_profile_disables_refresh_and_corrections_actions(
         host.shutdown()
 
 
-@pytest.mark.parametrize("has_snapshot", (False, True))
-def test_prism_cache_empty_last_run_is_compact(
-    tmp_path: Path,
-    has_snapshot: bool,
-) -> None:
+def test_prism_cache_empty_last_run_is_compact(tmp_path: Path) -> None:
     app = _application()
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
-    profile = create_game_profile(
-        config_path, load_config(config_path), "prism-cache-empty"
-    )
-    if has_snapshot:
-        save_snapshot(
-            profile.directory,
-            new_snapshot(
-                (
-                    SnapshotEntry(
-                        "empty-automatic-cache",
-                        0,
-                        "上次运行原文",
-                        "上次运行译文",
-                        0.9,
-                        (20, 30, 120, 60),
-                    ),
-                ),
-                (),
-                ocr_peak_seconds=0.4,
-                llm_peak_seconds=2.5,
-                canvas_size=(800, 600),
-            ),
-        )
+    create_game_profile(config_path, load_config(config_path), "prism-cache-empty")
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
     controller.setSkin(SKIN_PRISM)
     controller.setTheme("light")
@@ -10030,21 +9846,13 @@ def test_prism_cache_empty_last_run_is_compact(
         _wait_for_page_layout(window, empty, app)
         assert empty is not None and empty.isVisible()
         assert empty.height() < 150
-        assert controller.lastRunAvailable is has_snapshot
-        assert controller.lastRunCacheHits == []
-        expected_title = "上次运行没有自动缓存命中" if has_snapshot else "尚无运行记录"
-        expected_detail = (
-            "当前上次运行快照没有记录自动缓存命中。"
-            if has_snapshot
-            else controller.lastRunStatus
-        )
-        for label in ("最近一次运行", expected_title, expected_detail):
+        for label in ("LAST RUN CACHE · UNAVAILABLE", "尚无上次运行结果", controller.lastRunStatus):
             text_item = _visible_text_items(window, label)[0]
             origin = text_item.mapToItem(empty, QPointF(0, 0))
             assert origin.x() >= 0 and origin.y() >= 0
             assert origin.x() + text_item.width() <= empty.width() + 0.5
-            assert origin.y() + text_item.height() <= empty.height() - 6
-        assert _visible_text_items(window, expected_title)
+            assert origin.y() + text_item.height() <= empty.height() - 11.5
+        assert _visible_text_items(window, "尚无上次运行结果")
     finally:
         host.shutdown()
 
@@ -10072,7 +9880,7 @@ def test_cache_page_hides_numeric_metrics_without_a_profile(tmp_path: Path) -> N
     assert "尚未选择 Profile" in visible_text
     no_profile = _find_quick_item(window, "cacheNoProfileState")
     assert no_profile is not None and no_profile.isVisible()
-    for label in ("缓存统计", "尚未选择 Profile", "请先在首页创建或选择一个 Profile。"):
+    for label in ("CACHE · UNAVAILABLE", "尚未选择 Profile", "没有真实缓存统计来源；请先在 HOME 创建或选择一个 Profile。"):
         text_item = _visible_text_items(window, label)[0]
         origin = text_item.mapToItem(no_profile, QPointF(0, 0))
         assert origin.x() >= 0 and origin.y() >= 0
@@ -10441,20 +10249,6 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
             controller.setPage(page)
             QTest.qWait(20)
             app.processEvents()
-            if page == "OCR":
-                # Mouse-dwell mode reveals its real wait control and help text,
-                # providing a natural scrollable OCR configuration on compact windows.
-                trigger_selector = _find_quick_item(window, "triggerMethodSelector")
-                assert trigger_selector is not None
-                assert QMetaObject.invokeMethod(
-                    trigger_selector, "activated", Q_ARG(int, 2)
-                ) is True
-                app.processEvents()
-            elif scroll_name == "settingsFormScroll":
-                # Native/full-frame scheduling reveals its three rescan controls,
-                # so the real schedule form remains scrollable at minimum size.
-                controller.setDynamicRoiEnabled(False)
-                app.processEvents()
             prism_scroll = find_flickable(scroll_name)
             _wait_for_page_layout(window, prism_scroll, app)
             source_maximum = max(

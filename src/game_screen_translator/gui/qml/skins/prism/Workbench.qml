@@ -207,19 +207,6 @@ Item {
         return labels[page] || page
     }
 
-    function navigationEnglishLabel(page) {
-        const labels = {
-            "HOME": "OVERVIEW",
-            "CAPTURE": "CAPTURE",
-            "OCR": "OCR",
-            "TRANSLATION": "TRANSLATE",
-            "OVERLAY": "OVERLAY",
-            "CACHE": "CACHE",
-            "SETTINGS": "SETTINGS"
-        }
-        return labels[page] || String(page)
-    }
-
     function settlePageTransition() {
         pageContentReady = true
         pageContentTranslate.x = 0
@@ -343,7 +330,7 @@ Item {
             }
         }
         Rectangle {
-            visible: prism.refraDark && root.fullCanvasHome
+            visible: prism.refraDark
             x: root.width * 0.16
             y: -root.height * 0.24
             width: root.width * 0.16
@@ -353,7 +340,7 @@ Item {
             opacity: 0.13
         }
         Rectangle {
-            visible: prism.refraDark && root.fullCanvasHome
+            visible: prism.refraDark
             x: root.width * 0.70
             y: -root.height * 0.28
             width: root.width * 0.12
@@ -363,7 +350,7 @@ Item {
             opacity: 0.09
         }
         Rectangle {
-            visible: prism.refraDark && root.fullCanvasHome
+            visible: prism.refraDark
             x: root.width * 0.46
             y: root.height * 0.49
             width: root.width * 0.55
@@ -407,7 +394,7 @@ Item {
 
         Rectangle {
             id: navigationRail
-            implicitWidth: Math.max(168, Math.min(188, root.width * 0.17))
+            implicitWidth: Math.max(168, Math.min(230, root.width * 0.18))
                          
             Layout.preferredWidth: implicitWidth
             Layout.fillHeight: true
@@ -415,6 +402,30 @@ Item {
             color: prism.navigationSurface
             border.color: prism.line
             clip: false
+
+            Rectangle {
+                objectName: prism.active ? ("refraDarkSidebarFacet") : ""
+                visible: prism.refraDark
+                x: parent.width * 0.59
+                y: -root.height * 0.06
+                width: parent.width * 0.34
+                height: root.height * 1.12
+                rotation: 13
+                color: "#124ab1"
+                opacity: 0.18
+            }
+
+            Rectangle {
+                objectName: prism.active ? ("refraDarkSidebarLight") : ""
+                visible: prism.refraDark
+                x: parent.width * 0.81
+                y: -root.height * 0.08
+                width: parent.width * 0.11
+                height: root.height * 1.16
+                rotation: 13
+                color: "#1767ff"
+                opacity: 0.10
+            }
 
             TextMetrics {
                 id: dohnaNavigationText
@@ -430,7 +441,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 12
                                 
-                spacing: 4
+                spacing: 6 
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: 12 
@@ -443,7 +454,7 @@ Item {
                         textFormat: Text.RichText 
                         color: prism.navigationText
                         font.family: "Arial Black" 
-                        font.pixelSize: 17
+                        font.pixelSize: (root.width < 1100 ? 17 : 22) 
                         font.weight: Font.Black 
                         font.letterSpacing: 0 
                         fontSizeMode: Text.HorizontalFit 
@@ -478,7 +489,7 @@ Item {
                         required property int index
                         required property var modelData
                         implicitWidth: 150
-                        implicitHeight: root.fullCanvasHome ? 66 : 48
+                        implicitHeight: 66 
                         Layout.fillWidth: true
                         Layout.minimumWidth: -1
                         Layout.preferredHeight: implicitHeight
@@ -534,15 +545,44 @@ Item {
                     clip: false || true
                     Layout.fillWidth: true
                     visible: !root.fullCanvasHome
-                    Layout.preferredHeight: root.fullCanvasHome ? 0 : 82
+                    Layout.preferredHeight: Math.max(
+                        root.fullCanvasHome ? 0
+                        : root.boundWorkbench.currentPage === "CACHE"
+                          ? (root.height <= 820 ? 112 : 120)
+                          : (root.height <= 820 ? 148 : 164),
+                        pageHeaderTextColumn.implicitHeight + 16
+                    )
                     color: prism.headerSurface
                     border.color: prism.line
 
+                    Rectangle {
+                        objectName: prism.active ? ("refraDarkHeaderFacet") : ""
+                        visible: prism.refraDark
+                        x: parent.width * 0.36
+                        y: -parent.height * 0.54
+                        width: parent.width * 0.48
+                        height: parent.height * 2.1
+                        rotation: 14
+                        color: "#0b2a62"
+                        opacity: 0.58
+                    }
+                    Rectangle {
+                        objectName: prism.active ? ("refraDarkHeaderLight") : ""
+                        visible: prism.refraDark
+                        x: parent.width * 0.76
+                        y: -parent.height * 0.44
+                        width: parent.width * 0.16
+                        height: parent.height * 1.9
+                        rotation: 14
+                        color: "#1455c4"
+                        opacity: 0.24
+                    }
+
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 26
-                        anchors.rightMargin: 24
-                        spacing: 22
+                        anchors.leftMargin: 22
+                        anchors.rightMargin: 22
+                        spacing: 14
 
                         ColumnLayout {
                             id: pageHeaderTextColumn
@@ -554,14 +594,17 @@ Item {
                                 objectName: prism.active ? ("pageHeaderSlice") : ""
                                 readonly property real titleSize: prism.displayTitleSize(root.width)
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 38
+                                Layout.preferredHeight: Math.ceil(Math.max(
+                                    refraEnglishPageTitle.implicitHeight,
+                                    refraChinesePageTitle.implicitHeight
+                                ) + 10)
                                 Layout.minimumHeight: Layout.preferredHeight
                                 clip: false
                                 TextMetrics {
-                                    id: refraChineseTitleMetrics
-                                    objectName: prism.active ? "refraChineseTitleMetrics" : ""
-                                    font: refraChinesePageTitle.font
-                                    text: refraChinesePageTitle.text
+                                    id: refraEnglishTitleMetrics
+                                    objectName: prism.active ? ("refraEnglishTitleMetrics") : ""
+                                    font: refraEnglishPageTitle.font
+                                    text: refraEnglishPageTitle.text
                                 }
                                 transform: Translate {
                                     id: pageHeaderTranslate
@@ -573,36 +616,61 @@ Item {
                                     id: refraEnglishPageTitle
                                     objectName: prism.active ? ("refraEnglishPageTitle") : ""
                                     visible: true
-                                    x: refraChineseTitleMetrics.tightBoundingRect.width + 12
-                                    y: 0
-                                    width: Math.max(54, Math.min(110, parent.width * 0.22))
+                                    x: 0
+                                    y: -2
+                                    width: Math.min(540, parent.width * 0.72)
                                     height: parent.height
                                     text: root.pageTitleLight(root.boundWorkbench.currentPage)
-                                    color: prism.textDim
-                                    font.family: prism.displayFontFor(text)
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                    font.letterSpacing: 0.6
+                                    color: prism.text
+                                    font.family: "Arial Black"
+                                    font.pixelSize: root.boundWorkbench.currentPage === "CACHE" ? Math.min(64, Math.max(48, root.width * 0.052)) : Math.min(76, Math.max(48, root.width * 0.058))
+                                    font.weight: Font.Black
+                                    font.italic: true
+                                    font.letterSpacing: -3.2
                                     fontSizeMode: Text.HorizontalFit
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
-                                    elide: Text.ElideRight
+                                    elide: Text.ElideNone
+                                    rotation: -3.2
                                 }
                                 Text {
                                     id: refraChinesePageTitle
                                     objectName: prism.active ? ("refraChinesePageTitle") : ""
                                     visible: true
-                                    x: 0
+                                    x: refraEnglishTitleMetrics.tightBoundingRect.width + 16
                                     y: 0
-                                    width: Math.max(72, parent.width - x - 12)
+                                    width: Math.min(100, parent.width - x - 58)
                                     height: parent.height
                                     text: root.pageTitleHeavy(root.boundWorkbench.currentPage)
-                                    color: prism.text
+                                    color: prism.accentText
                                     font.family: prism.uiFontFor(text)
-                                    font.pixelSize: 27
+                                    font.pixelSize: 24
                                     font.weight: Font.Bold
                                     verticalAlignment: Text.AlignVCenter
                                     elide: Text.ElideRight
+                                }
+                                Item {
+                                    objectName: prism.active ? ("refraHeaderPrism") : ""
+                                    visible: true
+                                    x: refraChinesePageTitle.x + refraChinesePageTitle.implicitWidth + 9
+                                    y: Math.max(0, (parent.height - height) / 2)
+                                    width: 76
+                                    height: 74
+                                    Image {
+                                        anchors.fill: parent
+                                        source: "assets/refra-prism.png"
+                                        fillMode: Image.PreserveAspectFit
+                                        smooth: true
+                                        scale: 1.2
+                                    }
+                                }
+                                PrismFoldRule {
+                                    objectName: prism.active ? ("prismPageHeaderRule") : ""
+                                    visible: !false
+                                    theme: prism
+                                    width: Math.min(parent.width * 0.72, 420)
+                                    anchors.left: parent.left
+                                    anchors.bottom: parent.bottom
                                 }
 
                             }
@@ -612,9 +680,8 @@ Item {
 
                         ColumnLayout {
                             visible: true
-                                Layout.maximumWidth: 220
-                                Layout.fillWidth: true
-                                spacing: 1
+                            Layout.maximumWidth: 170
+                            spacing: 2
                             Text {
                                 text: "当前配置"
                                 color: prism.textDim
@@ -632,7 +699,7 @@ Item {
                                 Layout.fillWidth: true
                             }
                             Text {
-                                text: root.boundWorkbench.running ? "● 正在翻译" : "● 已停止"
+                                text: root.boundWorkbench.running ? "● 正在翻译" : "● 未启动"
                                 color: root.boundWorkbench.running ? prism.accentText : prism.textSoft
                                 font.family: prism.uiFontFor(text)
                                 font.pixelSize: 12
@@ -658,8 +725,8 @@ Item {
                         StackLayout {
                             objectName: prism.active ? ("pageStack") : ""
                             anchors.fill: parent
-                    anchors.margins: root.fullCanvasHome ? 0
-                                              : (root.width < 1100 ? 12 : 20)
+                            anchors.margins: root.fullCanvasHome ? 0
+                                              : (root.width < 1100 ? 10 : 14)
                                               
                             currentIndex: root.pageIndex(root.boundWorkbench.currentPage)
 
@@ -755,15 +822,15 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     visible: !root.fullCanvasHome
-                    Layout.preferredHeight: 62
+                    Layout.preferredHeight: 64 
                     color: prism.navigationSurface
                     border.color: prism.line
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 22
-                        anchors.rightMargin: 24
-                        spacing: 14
+                        anchors.leftMargin: 18
+                        anchors.rightMargin: 18
+                        spacing: 10
                         Rectangle {
                             Layout.preferredWidth: 6
                             Layout.preferredHeight: 6
@@ -854,22 +921,17 @@ Item {
                 targetPresentation: root.navigationTargetIsHero ? 1 : 0
                 targetTilt: root.navigationTargetIsHero
                              ? (index % 2 === 0 ? -3.8 : -5.7)
-                             : 0
-                slashVisible: root.navigationTargetIsHero
-                              && [0, 1, 3, 5].indexOf(index) >= 0
+                             : (index % 2 === 0 ? -4 : -6.2)
+                slashVisible: [0, 1, 3, 5].indexOf(index) >= 0
                 number: String(index + 1).padStart(2, "0")
                 code: root.pageCode(String(modelData))
-                subtitle: root.fullCanvasHome
-                          ? root.navigationLabel(String(modelData))
-                          : root.navigationEnglishLabel(String(modelData))
+                subtitle: root.navigationLabel(String(modelData))
                 cool: index % 2 === 1
                 heroFontSize: Math.max(
                     58,
                     Math.min(70, (root.width * 0.55 - 122) / 8.2)
                 )
-                text: root.fullCanvasHome
-                      ? root.navigationMenuTitle(String(modelData))
-                      : root.navigationLabel(String(modelData))
+                text: root.navigationMenuTitle(String(modelData))
                 selected: root.boundWorkbench.currentPage === modelData
                 z: selected ? 2 : 1
                 onClicked: root.boundWorkbench.setPage(String(modelData))
@@ -895,7 +957,6 @@ Item {
                                     : (index === 0 ? "darkStartLiveButton" : "darkSaveAllButton")
                 theme: prism
                 positionMotionEnabled: root.navigationMotionEnabled
-                homePresentation: root.navigationTargetIsHero
                 targetX: root.actionTargetBounds(index, root.navigationGeometryRevision).x
                 targetY: root.actionTargetBounds(index, root.navigationGeometryRevision).y
                 targetWidth: root.actionTargetBounds(index, root.navigationGeometryRevision).width
