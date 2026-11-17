@@ -119,6 +119,7 @@ class LatestFrameRoiScheduler:
 
         self._generation = 0
         self._last_change_generation = 0
+        self._widespread_change_generation: int | None = None
         self._next_job_id = 1
         self._in_flight: ScheduledRoiScan | None = None
 
@@ -150,6 +151,11 @@ class LatestFrameRoiScheduler:
     @property
     def latest_generation(self) -> int:
         return self._generation
+
+    @property
+    def widespread_change_generation(self) -> int | None:
+        """Latest unconsumed widespread change, including while OCR is busy."""
+        return self._widespread_change_generation
 
     @property
     def effective_min_ocr_interval_s(self) -> float:
@@ -247,10 +253,18 @@ class LatestFrameRoiScheduler:
         self._last_motion_at_s = now_s
         self._last_dispatch_at_s = now_s
 
-    def observe(self, frame: np.ndarray, now_s: float) -> ScheduledRoiScan | None:
+    def observe(
+        self,
+        frame: np.ndarray,
+        now_s: float,
+        *,
+        dispatch: bool = True,
+    ) -> ScheduledRoiScan | None:
         """Observe the newest frame and dispatch it if the OCR slot is ready."""
         self._require_primed()
         self._validate_monotonic_time(now_s)
+        if not isinstance(dispatch, bool):
+            raise TypeError("dispatch 必须是布尔值")
         assert self._last_observed_sample is not None
 
         sampled_frame = self.detector.sample_frame(frame)
@@ -270,6 +284,8 @@ class LatestFrameRoiScheduler:
         proposal = self.detector.propose_sampled(baseline_sample, sampled_frame)
 
         self._generation += 1
+        if proposal.reason == "widespread-change" and adjacent.rois:
+            self._widespread_change_generation = self._generation
         self._latest_frame = frame
         self._latest_sample = sampled_frame
         self._latest_at_s = now_s
@@ -287,7 +303,7 @@ class LatestFrameRoiScheduler:
             # in-flight) state before OCR does not need to be scanned.
             self._clear_pending()
 
-        return self.poll(now_s)
+        return self.poll(now_s) if dispatch else None
 
     def poll(
         self, now_s: float, *, force: bool = False
@@ -436,6 +452,11 @@ class LatestFrameRoiScheduler:
         if accepted:
             self._accepted_sample = job.sampled_frame
             self._accepted_at_s = completed_at_s
+            if (
+                self._widespread_change_generation is not None
+                and job.generation >= self._widespread_change_generation
+            ):
+                self._widespread_change_generation = None
             if target_count is not None:
                 self._record_target_feedback(target_count)
             if confirmation_requested and not job.is_confirmation:

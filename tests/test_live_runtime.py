@@ -2337,6 +2337,506 @@ def test_dynamic_roi_debug_reports_full_frame_fallback(
     controller.close()
 
 
+@pytest.mark.parametrize(
+    "active_scan",
+    ["independent-full", "scheduled-full-fallback"],
+)
+def test_widespread_change_hides_only_pixel_confirmed_missing_text_during_full_ocr(
+    monkeypatch,
+    active_scan: str,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = AppConfig(
+        translation=TranslationConfig(
+            base_url="http://server.test/v1",
+            model="hy-mt1.5-7b",
+        ),
+        live=LiveConfig(
+            stable_observations=99,
+            dynamic_roi_enabled=True,
+            change_poll_fps=10,
+            clear_after_ms=1000,
+            dynamic_roi_response_target_ms=100,
+        ),
+    )
+
+    def scene(
+        *,
+        first_line: bool,
+        lower_colors: tuple[int, int, int],
+    ) -> np.ndarray:
+        frame = np.full((900, 1600, 3), 47, dtype=np.uint8)
+        frame[480:620, :] = lower_colors[0]
+        frame[620:760, :] = lower_colors[1]
+        frame[760:, :] = lower_colors[2]
+        if first_line:
+            for x in (46, 58, 70, 82):
+                frame[32:52, x : x + 4] = 100
+        for x in (396, 408, 420, 432):
+            frame[32:52, x : x + 4] = 150
+        return frame
+
+    class BlockingOldFrameOcr(ColorBlockOcr):
+        def __init__(self) -> None:
+            super().__init__()
+            self.call_count = 0
+            self.block_started = threading.Event()
+            self.release_block = threading.Event()
+
+        def recognize_frame(self, frame):
+            self.call_count += 1
+            if self.call_count == 2:
+                self.block_started.set()
+                self.release_block.wait(timeout=3)
+            return super().recognize_frame(frame)
+
+    capture = MutableCapture(
+        scene(first_line=True, lower_colors=(31, 31, 31))
+    )
+    ocr = BlockingOldFrameOcr()
+    overlay = FakeOverlay()
+    browser_overlay = FakeBrowserOverlay()
+    controller = LiveController(
+        config,
+        capture=capture,
+        ocr=ocr,
+        overlay=overlay,
+        control=FakeControl(),
+        app=app,
+        browser_overlay=browser_overlay,
+    )
+    clock = [10.0]
+    monkeypatch.setattr(live_runtime.time, "monotonic", lambda: clock[0])
+
+    try:
+        controller._tick()
+        assert controller._ocr_future is not None
+        controller._ocr_future.result(timeout=2)
+        clock[0] = 10.05
+        controller._tick()
+
+        by_text = {track.text: track for track in controller._tracker.visible_tracks}
+        first = by_text["待って。"]
+        second = by_text["先へ進め。"]
+        controller._tracker.apply_translations(
+            (
+                TranslationResult(first.source(controller._tracker.zone_id), "旧译文一"),
+                TranslationResult(second.source(controller._tracker.zone_id), "旧译文二"),
+            )
+        )
+        controller._publish_scene(capture.frame, controller._tracker.visible_tracks)
+
+        if active_scan == "independent-full":
+            # Simulate a delayed independent full-frame scan of the old screen
+            # while the live capture path continues to receive frames.
+            clock[0] = 10.27
+            controller._submit_ocr(capture.frame.copy(), triggered_at=clock[0])
+            old_ocr = controller._ocr_future
+            assert old_ocr is not None
+            assert ocr.block_started.wait(timeout=2)
+
+            capture.frame = scene(
+                first_line=False,
+                lower_colors=(57, 97, 191),
+            )
+            clock[0] = 10.34
+            collect_at = 10.4
+        else:
+            # Enter the ordinary scheduler path: a large transition dispatches
+            # a full-frame ROI fallback, whose OCR is held while a second large
+            # transition removes one source line.
+            capture.frame = scene(
+                first_line=True,
+                lower_colors=(57, 97, 191),
+            )
+            clock[0] = 10.27
+            controller._tick()
+            assert controller._ocr_future is None
+
+            clock[0] = 10.4
+            controller._tick()
+            old_ocr = controller._ocr_future
+            assert old_ocr is not None
+            assert controller._active_roi_job is not None
+            assert controller._active_roi_plan is not None
+            assert controller._active_roi_plan.fallback_full_frame
+            assert ocr.block_started.wait(timeout=2)
+
+            capture.frame = scene(
+                first_line=False,
+                lower_colors=(77, 117, 211),
+            )
+            clock[0] = 10.45
+            collect_at = 10.51
+
+        controller._tick()
+
+        assert not old_ocr.done()
+        assert [track.text for track in overlay.last_tracks] == ["先へ進め。"]
+        assert [track.text for track in browser_overlay.published[-1]] == ["先へ進め。"]
+
+        # A late result from the old frame must not paint the vanished source
+        # again while the current-frame follow-up is still pending.
+        ocr.release_block.set()
+        old_ocr.result(timeout=2)
+        clock[0] = collect_at
+        controller._tick()
+        assert [track.text for track in overlay.last_tracks] == ["先へ進め。"]
+        assert [track.text for track in browser_overlay.published[-1]] == ["先へ進め。"]
+    finally:
+        ocr.release_block.set()
+        controller.close()
+
+
+def test_widespread_hidden_source_requires_matching_same_or_newer_frame_ocr(
+    monkeypatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = AppConfig(
+        translation=TranslationConfig(
+            base_url="http://server.test/v1",
+            model="hy-mt1.5-7b",
+        ),
+        live=LiveConfig(
+            stable_observations=99,
+            dynamic_roi_enabled=True,
+            change_poll_fps=10,
+        ),
+    )
+
+    previous = np.full((900, 1600, 3), 47, dtype=np.uint8)
+    previous[480:, :] = 31
+    for x in (46, 58, 70, 82):
+        previous[32:52, x : x + 4] = 100
+    current = previous.copy()
+    current[32:52, 46:86] = 47
+    current[480:620, :] = 57
+    current[620:760, :] = 97
+    current[760:, :] = 191
+
+    controller = LiveController(
+        config,
+        capture=MutableCapture(previous),
+        ocr=FakeEmptyOcr(),
+        overlay=FakeOverlay(),
+        control=FakeControl(),
+        app=app,
+    )
+    monkeypatch.setattr(live_runtime.time, "monotonic", lambda: 1.1)
+
+    try:
+        line = controller._ocr_line_tracker.observe(
+            (
+                OcrText(
+                    "待って。",
+                    0.99,
+                    ((46, 32), (86, 32), (86, 52), (46, 52)),
+                ),
+            ),
+            now=1.0,
+        ).visible_tracks[0]
+        track = controller._tracker.observe(
+            (
+                OcrText(
+                    "待って。",
+                    0.99,
+                    ((46, 32), (86, 32), (86, 52), (46, 52)),
+                    (line.track_id,),
+                ),
+            ),
+            now=1.0,
+        ).visible_tracks[0]
+        controller._tracker.apply_translations(
+            (TranslationResult(track.source(controller._tracker.zone_id), "旧译文"),)
+        )
+        assert controller._roi_scheduler is not None
+        controller._roi_scheduler.prime(previous, 1.0)
+        controller._roi_scheduler.observe(current, 1.1, dispatch=False)
+        controller._handle_widespread_change_pixels(previous, current)
+
+        hidden = controller._suppressed_ocr_lines[line.track_id]
+        hidden_generation, _, bounds = hidden
+        assert hidden_generation == controller._roi_scheduler.widespread_change_generation
+
+        matching = OcrText(
+            "待って。",
+            0.99,
+            ((46, 32), (86, 32), (86, 52), (46, 52)),
+            (line.track_id,),
+        )
+        controller._restore_widespread_hidden_lines((matching,), hidden_generation - 1)
+        assert line.track_id in controller._suppressed_ocr_lines
+
+        wrong_region = OcrText(
+            "待って。",
+            0.99,
+            ((200, 32), (240, 32), (240, 52), (200, 52)),
+        )
+        controller._restore_widespread_hidden_lines((wrong_region,), hidden_generation)
+        assert line.track_id in controller._suppressed_ocr_lines
+
+        controller._restore_widespread_hidden_lines((matching,), hidden_generation)
+        assert line.track_id not in controller._suppressed_ocr_lines
+
+        controller._suppressed_ocr_lines[line.track_id] = (
+            hidden_generation,
+            line.text,
+            bounds,
+        )
+        controller._reset_capture_geometry()
+        assert not controller._suppressed_ocr_lines
+    finally:
+        controller.close()
+
+
+def test_widespread_mask_releases_same_source_id_after_confirmed_revision(
+    monkeypatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = AppConfig(
+        ocr=OcrConfig(text_merge_enabled=False),
+        translation=TranslationConfig(
+            base_url="http://server.test/v1",
+            model="hy-mt1.5-7b",
+        ),
+        live=LiveConfig(
+            stable_observations=99,
+            dynamic_roi_enabled=True,
+            change_poll_fps=10,
+            clear_after_ms=1000,
+            dynamic_roi_response_target_ms=100,
+        ),
+    )
+
+    def scene(
+        *,
+        first_value: int | None,
+        lower_colors: tuple[int, int, int],
+    ) -> np.ndarray:
+        frame = np.full((900, 1600, 3), 47, dtype=np.uint8)
+        frame[480:620, :] = lower_colors[0]
+        frame[620:760, :] = lower_colors[1]
+        frame[760:, :] = lower_colors[2]
+        if first_value is not None:
+            for x in (46, 58, 70, 82):
+                frame[32:52, x : x + 4] = first_value
+        for x in (396, 408, 420, 432):
+            frame[32:52, x : x + 4] = 150
+        return frame
+
+    class BlockingBlankFallbackOcr(ColorBlockOcr):
+        def __init__(self) -> None:
+            super().__init__()
+            self.call_count = 0
+            self.block_started = threading.Event()
+            self.release_block = threading.Event()
+
+        def recognize_frame(self, frame):
+            self.call_count += 1
+            if self.call_count == 2:
+                self.block_started.set()
+                self.release_block.wait(timeout=3)
+            return super().recognize_frame(frame)
+
+    capture = MutableCapture(
+        scene(first_value=100, lower_colors=(31, 31, 31))
+    )
+    ocr = BlockingBlankFallbackOcr()
+    overlay = FakeOverlay()
+    browser_overlay = FakeBrowserOverlay()
+    controller = LiveController(
+        config,
+        capture=capture,
+        ocr=ocr,
+        overlay=overlay,
+        control=FakeControl(),
+        app=app,
+        browser_overlay=browser_overlay,
+    )
+    clock = [10.0]
+    monkeypatch.setattr(live_runtime.time, "monotonic", lambda: clock[0])
+
+    try:
+        controller._tick()
+        assert controller._ocr_future is not None
+        controller._ocr_future.result(timeout=2)
+        clock[0] = 10.05
+        controller._tick()
+
+        old_translation_track = next(
+            track
+            for track in controller._tracker.visible_tracks
+            if track.text == "待って。"
+        )
+        old_source_line_id = old_translation_track.source_track_ids[0]
+        controller._tracker.apply_translations(
+            (
+                TranslationResult(
+                    old_translation_track.source(controller._tracker.zone_id),
+                    "旧译文",
+                ),
+                TranslationResult(
+                    next(
+                        track
+                        for track in controller._tracker.visible_tracks
+                        if track.text == "先へ進め。"
+                    ).source(controller._tracker.zone_id),
+                    "邻条译文",
+                ),
+            )
+        )
+
+        capture.frame = scene(
+            first_value=None,
+            lower_colors=(57, 97, 191),
+        )
+        clock[0] = 10.27
+        controller._tick()
+        assert old_source_line_id in controller._suppressed_ocr_lines
+        assert [track.text for track in overlay.last_tracks] == ["先へ進め。"]
+
+        clock[0] = 10.4
+        controller._tick()
+        blank_ocr = controller._ocr_future
+        assert blank_ocr is not None
+        assert controller._active_roi_job is not None
+        assert controller._active_roi_plan is not None
+        assert controller._active_roi_plan.fallback_full_frame
+        assert ocr.block_started.wait(timeout=2)
+
+        capture.frame = scene(
+            first_value=220,
+            lower_colors=(77, 117, 211),
+        )
+        clock[0] = 10.45
+        controller._tick()
+        assert not blank_ocr.done()
+
+        ocr.release_block.set()
+        blank_ocr.result(timeout=2)
+        for _ in range(16):
+            clock[0] += 0.1
+            controller._tick()
+            future = controller._ocr_future
+            if future is not None:
+                future.result(timeout=2)
+            if any(
+                track.text == "止まれ。"
+                and track.source_track_ids == (old_source_line_id,)
+                and not controller._tracker.has_pending_revisions
+                for track in controller._tracker.visible_tracks
+            ):
+                break
+
+        visible = controller._tracker.visible_tracks
+        visible_debug = tuple(
+            (
+                track.text,
+                track.source_track_ids,
+                track.revision,
+                track.missing_since,
+                track.translation_suppressed,
+            )
+            for track in visible
+        )
+        line_debug = tuple(
+            (line.text, line.track_id, line.source_track_ids, line.missing_since)
+            for line in controller._ocr_line_tracker.visible_tracks
+        )
+        assert any(
+            track.source_track_ids == (old_source_line_id,) for track in visible
+        ), f"visible={visible_debug}, lines={line_debug}"
+        revised = next(
+            track
+            for track in visible
+            if track.source_track_ids == (old_source_line_id,)
+        )
+        assert revised.text == "止まれ。"
+        assert revised.revision > old_translation_track.revision
+        assert revised.translated_text is None
+        assert revised.retained_translation is None
+
+        controller._tracker.apply_translations(
+            (TranslationResult(revised.source(controller._tracker.zone_id), "新译文"),)
+        )
+        controller._publish_scene(capture.frame, controller._tracker.visible_tracks)
+
+        assert any(track.text == "止まれ。" for track in overlay.last_tracks)
+        assert any(track.text == "止まれ。" for track in browser_overlay.published[-1])
+    finally:
+        ocr.release_block.set()
+        controller.close()
+
+
+def test_new_text_needs_main_track_revision_before_hidden_id_is_released() -> None:
+    app = QApplication.instance() or QApplication([])
+    config = AppConfig(
+        translation=TranslationConfig(
+            base_url="http://server.test/v1",
+            model="hy-mt1.5-7b",
+        ),
+        live=LiveConfig(stable_observations=99, dynamic_roi_enabled=True),
+    )
+    controller = LiveController(
+        config,
+        capture=FakeCapture(),
+        ocr=FakeEmptyOcr(),
+        overlay=FakeOverlay(),
+        control=FakeControl(),
+        app=app,
+    )
+    bounds = (46, 32, 86, 52)
+    polygon = ((46, 32), (86, 32), (86, 52), (46, 52))
+
+    try:
+        line = controller._ocr_line_tracker.observe(
+            (OcrText("待って。", 0.99, polygon),),
+            now=1.0,
+        ).visible_tracks[0]
+        track = controller._tracker.observe(
+            (OcrText("待って。", 0.99, polygon, (line.track_id,)),),
+            now=1.0,
+        ).visible_tracks[0]
+        controller._tracker.apply_translations(
+            (TranslationResult(track.source(controller._tracker.zone_id), "旧译文"),)
+        )
+        controller._suppressed_ocr_lines[line.track_id] = (
+            2,
+            line.text,
+            bounds,
+        )
+
+        changed = OcrText("止まれ。", 0.99, polygon)
+        revised_line = controller._ocr_line_tracker.observe(
+            (changed,),
+            now=1.1,
+        ).visible_tracks[0]
+        assert revised_line.track_id == line.track_id
+        controller._restore_widespread_hidden_lines((changed,), 2)
+        assert line.track_id in controller._suppressed_ocr_lines
+
+        controller._tracker.observe(
+            (OcrText("止まれ。", 0.99, polygon, (line.track_id,)),),
+            now=1.1,
+        )
+        staged = controller._tracker.visible_tracks[0]
+        assert staged.translation_suppressed
+        assert staged.display_translation is None
+        controller._restore_widespread_hidden_lines((changed,), 2)
+        assert line.track_id not in controller._suppressed_ocr_lines
+
+        controller._tracker.observe(
+            (OcrText("止まれ。", 0.99, polygon, (line.track_id,)),),
+            now=1.2,
+        )
+        confirmed = controller._tracker.visible_tracks[0]
+        assert confirmed.text == "止まれ。"
+        assert confirmed.translated_text is None
+        assert confirmed.retained_translation is None
+    finally:
+        controller.close()
+
+
 def test_dynamic_roi_full_frame_confirmation_reconciles_latest_saved_frame(
     monkeypatch,
 ) -> None:

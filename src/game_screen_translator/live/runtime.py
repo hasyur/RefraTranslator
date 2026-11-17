@@ -82,6 +82,9 @@ from game_screen_translator.ocr.grouping import (
     build_translation_groups,
 )
 from game_screen_translator.ocr.paddle import PaddleOcrEngine
+from game_screen_translator.ocr.pixel_evidence import (
+    confidently_blank_after_change,
+)
 from game_screen_translator.ocr.roi import OcrRoi, recognize_ocr_rois
 from game_screen_translator.ocr.roi_scheduler import (
     LatestFrameRoiScheduler,
@@ -893,6 +896,7 @@ class LiveController:
         self._ocr_future: Future[_OcrTaskResult] | None = None
         self._active_ocr_epoch: int | None = None
         self._active_ocr_frame: np.ndarray | None = None
+        self._active_ocr_frame_generation: int | None = None
         self._active_roi_job: ScheduledRoiScan | None = None
         self._active_roi_plan: ContextualRoiPlan | None = None
         self._active_roi_anchors: tuple[TrackedText, ...] = ()
@@ -931,6 +935,10 @@ class LiveController:
         self._pending_ocr_triggered_at: float | None = None
         self._pending_ocr_change_started_at: float | None = None
         self._latest_frame: np.ndarray | None = None
+        self._handled_widespread_change_generation = 0
+        self._suppressed_ocr_lines: dict[
+            str, tuple[int, str, Bounds]
+        ] = {}
         self._last_effective_entries: tuple[SnapshotEntry, ...] = ()
         self._last_effective_canvas_size: tuple[int, int] | None = None
         self._source_latency_origins: dict[
@@ -1212,6 +1220,7 @@ class LiveController:
             self._tick_dynamic_roi_without_frame(now)
             return
 
+        previous_frame = None if self._capture_stalled else self._latest_frame
         self._mark_capture_resumed(now)
         self._latest_frame = frame
         self._advance_processing_transaction()
@@ -1226,7 +1235,11 @@ class LiveController:
             self._publish_scene(frame, self._tracker.visible_tracks)
             return
         if self._roi_scheduler is not None:
-            self._tick_dynamic_roi(frame, now)
+            self._tick_dynamic_roi(
+                frame,
+                now,
+                previous_frame=previous_frame,
+            )
         else:
             self._tick_legacy_ocr(frame, now)
 
@@ -1310,6 +1323,7 @@ class LiveController:
         self._capture_wait_started_at = None
         self._capture_stalled = False
         self._latest_frame = None
+        self._clear_widespread_hidden_lines()
         self._source_latency_origins.clear()
         self._translation_exhausted_keys.clear()
 
@@ -1328,6 +1342,7 @@ class LiveController:
         if ocr_future is None:
             self._active_ocr_frame = None
             self._active_ocr_epoch = None
+            self._active_ocr_frame_generation = None
             self._active_roi_job = None
             self._active_roi_plan = None
             self._active_roi_anchors = ()
@@ -1339,6 +1354,7 @@ class LiveController:
             self._ocr_future = None
             self._active_ocr_frame = None
             self._active_ocr_epoch = None
+            self._active_ocr_frame_generation = None
             self._active_roi_job = None
             self._active_roi_plan = None
             self._active_roi_anchors = ()
@@ -1645,6 +1661,7 @@ class LiveController:
         self._session_epoch += 1
         self._tracker.clear()
         self._ocr_line_tracker.clear()
+        self._clear_widespread_hidden_lines()
         self._layout_stabilizer.reset()
         self._revisions = RevisionRegistry()
         self._context.clear()
@@ -1677,6 +1694,7 @@ class LiveController:
         self._session_epoch += 1
         self._tracker.clear()
         self._ocr_line_tracker.clear()
+        self._clear_widespread_hidden_lines()
         self._layout_stabilizer.reset()
         self._revisions = RevisionRegistry()
         self._context.clear()
@@ -1699,6 +1717,7 @@ class LiveController:
         self._roi_planner = (
             ContextualRoiPlanner() if self._roi_scheduler is not None else None
         )
+        self._clear_widespread_hidden_lines()
         self._dwell_published_items_key = None
 
     def _snapshot_has_pending_work(self) -> bool:
@@ -1794,6 +1813,7 @@ class LiveController:
             stable_seconds=0,
             clear_after_seconds=self._config.live.clear_after_ms / 1000,
         )
+        self._clear_widespread_hidden_lines()
         self._layout_stabilizer = TranslationGroupStabilizer(confirmations=2)
         self._revisions = RevisionRegistry()
         self._context.clear()
@@ -1835,7 +1855,13 @@ class LiveController:
         self._control.set_latency(self._latency_stats.render_hud())
         self._overlay.set_scene(None, ())
 
-    def _tick_dynamic_roi(self, frame: np.ndarray, now: float) -> None:
+    def _tick_dynamic_roi(
+        self,
+        frame: np.ndarray,
+        now: float,
+        *,
+        previous_frame: np.ndarray | None = None,
+    ) -> None:
         scheduler = self._roi_scheduler
         assert scheduler is not None
         if not scheduler.primed:
@@ -1844,12 +1870,20 @@ class LiveController:
             return
 
         # A full-frame OCR task is outside the ROI scheduler's in-flight
-        # slot. Do not let observe dispatch an unowned ROI job while it
-        # occupies the controller's single OCR future.
+        # slot. Keep observing real captures so a widespread-change signal
+        # and its pixels are not lost, while leaving dispatch to the occupied
+        # full-frame OCR slot.
         if self._ocr_future is not None and self._active_roi_job is None:
+            if not scheduler.busy:
+                scheduler.observe(frame, now, dispatch=False)
+                self._handle_widespread_change_pixels(
+                    previous_frame,
+                    frame,
+                )
             return
 
         job = scheduler.observe(frame, now)
+        self._handle_widespread_change_pixels(previous_frame, frame)
         if job is not None:
             self._submit_roi_ocr(job)
         elif (
@@ -1862,7 +1896,12 @@ class LiveController:
             # even when Latest Wins drops its pixel work at the accepted baseline.
             self._submit_ocr(frame, triggered_at=now)
 
-    def _observe_latest_dynamic_roi_frame(self, now: float) -> None:
+    def _observe_latest_dynamic_roi_frame(
+        self,
+        now: float,
+        *,
+        evidence_frame: np.ndarray | None = None,
+    ) -> None:
         scheduler = self._roi_scheduler
         frame = self._latest_frame
         if (
@@ -1877,6 +1916,7 @@ class LiveController:
         ):
             return
         job = scheduler.observe(frame, now)
+        self._handle_widespread_change_pixels(evidence_frame, frame)
         if job is not None:
             self._submit_roi_ocr(job)
 
@@ -1909,6 +1949,141 @@ class LiveController:
             job = scheduler.poll(now)
             if job is not None:
                 self._submit_roi_ocr(job)
+
+    def _clear_widespread_hidden_lines(self) -> None:
+        self._suppressed_ocr_lines.clear()
+        scheduler = self._roi_scheduler
+        self._handled_widespread_change_generation = (
+            scheduler.latest_generation if scheduler is not None else 0
+        )
+
+    def _handle_widespread_change_pixels(
+        self,
+        previous_frame: np.ndarray | None,
+        current_frame: np.ndarray,
+    ) -> None:
+        scheduler = self._roi_scheduler
+        if scheduler is None:
+            return
+        generation = scheduler.widespread_change_generation
+        if (
+            generation is None
+            or generation <= self._handled_widespread_change_generation
+        ):
+            return
+        self._handled_widespread_change_generation = generation
+        if previous_frame is None:
+            return
+
+        line_tracks = {
+            track.track_id: track
+            for track in self._ocr_line_tracker.visible_tracks
+        }
+        for translation in self._tracker.visible_tracks:
+            if (
+                translation.display_translation is None
+                or not translation.source_track_ids
+            ):
+                continue
+            for source_track_id in translation.source_track_ids:
+                line = line_tracks.get(source_track_id)
+                if line is None:
+                    continue
+                if confidently_blank_after_change(
+                    previous_frame,
+                    current_frame,
+                    line.bounds,
+                ):
+                    self._suppressed_ocr_lines[source_track_id] = (
+                        generation,
+                        line.text,
+                        line.bounds,
+                    )
+
+    def _restore_widespread_hidden_lines(
+        self,
+        observations: Sequence[OcrText],
+        frame_generation: int | None,
+    ) -> None:
+        if frame_generation is None or not self._suppressed_ocr_lines:
+            return
+        line_tracks = {
+            track.track_id: track
+            for track in self._ocr_line_tracker.visible_tracks
+        }
+        for source_track_id, (hidden_generation, text, bounds) in tuple(
+            self._suppressed_ocr_lines.items()
+        ):
+            if frame_generation < hidden_generation:
+                continue
+            region_observations = tuple(
+                observation
+                for observation in observations
+                if source_track_id in observation.source_track_ids
+                or self._observation_overlaps_source_region(
+                    bounds,
+                    observation.bounds,
+                )
+            )
+            if any(
+                normalize_text(observation.text) == text
+                for observation in region_observations
+            ):
+                self._suppressed_ocr_lines.pop(source_track_id, None)
+                continue
+
+            line = line_tracks.get(source_track_id)
+            if (
+                line is None
+                or line.text == text
+                or not any(
+                    normalize_text(observation.text) == line.text
+                    for observation in region_observations
+                )
+            ):
+                continue
+            # A different string at the old coordinates is not enough. Wait
+            # until this atomic source ID also changes the main translated
+            # track through its normal revision/suppression path.
+            accepted_revision = any(
+                source_track_id in track.source_track_ids
+                and track.display_translation is None
+                for track in self._tracker.visible_tracks
+            )
+            if accepted_revision:
+                self._suppressed_ocr_lines.pop(source_track_id, None)
+
+    def _prune_widespread_hidden_lines(self) -> None:
+        if not self._suppressed_ocr_lines:
+            return
+        visible_source_ids = {
+            source_track_id
+            for track in self._tracker.visible_tracks
+            for source_track_id in track.source_track_ids
+        }
+        for source_track_id in tuple(self._suppressed_ocr_lines):
+            if source_track_id not in visible_source_ids:
+                self._suppressed_ocr_lines.pop(source_track_id, None)
+
+    @staticmethod
+    def _observation_overlaps_source_region(
+        expected: Bounds,
+        observed: Bounds,
+    ) -> bool:
+        left = max(expected[0], observed[0])
+        top = max(expected[1], observed[1])
+        right = min(expected[2], observed[2])
+        bottom = min(expected[3], observed[3])
+        intersection = max(0, right - left) * max(0, bottom - top)
+        expected_area = max(1, expected[2] - expected[0]) * max(
+            1,
+            expected[3] - expected[1],
+        )
+        observed_area = max(1, observed[2] - observed[0]) * max(
+            1,
+            observed[3] - observed[1],
+        )
+        return intersection / min(expected_area, observed_area) >= 0.25
 
     def _tick_legacy_ocr(self, frame: np.ndarray, now: float) -> None:
         changed = self._detector.changed(frame)
@@ -1990,6 +2165,12 @@ class LiveController:
         change_start = trigger if change_started_at is None else change_started_at
         self._active_ocr_frame = frame
         self._active_ocr_epoch = self._session_epoch
+        scheduler = self._roi_scheduler
+        self._active_ocr_frame_generation = (
+            scheduler.latest_generation
+            if scheduler is not None and scheduler.primed
+            else None
+        )
         self._active_roi_job = None
         self._active_roi_plan = None
         self._active_roi_anchors = ()
@@ -2080,6 +2261,7 @@ class LiveController:
         self._pending_roi_empty_retry = False
         self._active_ocr_frame = job.frame
         self._active_ocr_epoch = self._session_epoch
+        self._active_ocr_frame_generation = job.generation
         self._active_roi_job = job
         self._active_roi_plan = plan
         self._active_roi_anchors = anchors
@@ -2310,6 +2492,7 @@ class LiveController:
             return
         active_frame = self._active_ocr_frame
         active_epoch = self._active_ocr_epoch
+        active_ocr_frame_generation = self._active_ocr_frame_generation
         roi_job = self._active_roi_job
         scheduler_was_primed = (
             not self._snapshot_mode
@@ -2324,6 +2507,7 @@ class LiveController:
         self._ocr_future = None
         self._active_ocr_frame = None
         self._active_ocr_epoch = None
+        self._active_ocr_frame_generation = None
         self._active_roi_job = None
         self._active_roi_plan = None
         self._active_roi_anchors = ()
@@ -2387,7 +2571,10 @@ class LiveController:
                 and scheduler_was_primed
                 and not self._finalizing
             ):
-                self._observe_latest_dynamic_roi_frame(now)
+                self._observe_latest_dynamic_roi_frame(
+                    now,
+                    evidence_frame=active_frame,
+                )
             return
 
         if self._snapshot_mode and self._snapshot_is_current is not None:
@@ -2446,16 +2633,19 @@ class LiveController:
         elif roi_empty_retry and raw_count > 0:
             self._roi_empty_retry_recovered_count += 1
 
+        line_tracker_observations: Sequence[OcrText]
         if (
             contextual_update is not None
             and not roi_plan.fallback_full_frame
         ):
+            line_tracker_observations = contextual_update.observations
             self._ocr_line_tracker.observe_partial(
-                contextual_update.observations,
+                line_tracker_observations,
                 now,
                 replace_track_ids=contextual_update.replace_track_ids,
             )
         elif contextual_update is None or roi_plan.fallback_full_frame:
+            line_tracker_observations = line_observations
             self._ocr_line_tracker.observe(line_observations, now)
 
         active_lines = self._active_ocr_lines()
@@ -2507,6 +2697,10 @@ class LiveController:
                 first_recognized_at=task_result.completed_at,
             ),
             advance_processing=advance_processing,
+        )
+        self._restore_widespread_hidden_lines(
+            line_tracker_observations,
+            active_ocr_frame_generation,
         )
 
         scheduler = None if self._snapshot_mode else self._roi_scheduler
@@ -2604,7 +2798,10 @@ class LiveController:
             and scheduler_was_primed
             and not self._finalizing
         ):
-            self._observe_latest_dynamic_roi_frame(now)
+            self._observe_latest_dynamic_roi_frame(
+                now,
+                evidence_frame=active_frame,
+            )
 
     def _observe_translation_layout(
         self,
@@ -3353,6 +3550,7 @@ class LiveController:
     def _expire_missing_tracks(self, now: float) -> None:
         self._ocr_line_tracker.expire_missing(now)
         expired = self._tracker.expire_missing(now)
+        self._prune_widespread_hidden_lines()
         if not expired.removed_track_ids:
             return
         current_keys = {
@@ -3758,16 +3956,22 @@ class LiveController:
         frame: np.ndarray | None,
         tracks: Sequence[TrackedText],
     ) -> None:
-        entries = self._entries_from_tracks(tracks)
+        hidden_source_ids = set(self._suppressed_ocr_lines)
+        visible_tracks = tuple(
+            track
+            for track in tracks
+            if not hidden_source_ids.intersection(track.source_track_ids)
+        )
+        entries = self._entries_from_tracks(visible_tracks)
         if entries:
             self._last_effective_entries = entries
             if frame is not None and frame.ndim >= 2:
                 height, width = frame.shape[:2]
                 if width > 0 and height > 0:
                     self._last_effective_canvas_size = int(width), int(height)
-        self._overlay.set_scene(frame, tracks)
+        self._overlay.set_scene(frame, visible_tracks)
         if self._browser_overlay is not None:
-            self._browser_overlay.publish(tracks)
+            self._browser_overlay.publish(visible_tracks)
 
     def _fatal(self, message: str) -> None:
         self._fatal_error = True

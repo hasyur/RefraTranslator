@@ -150,6 +150,32 @@ def test_full_frame_fallback_stays_sticky_until_successful_ocr() -> None:
     assert job.proposal.candidate_region_count == 1
 
 
+def test_widespread_change_signal_survives_dispatch_block_and_clears_on_scan() -> None:
+    base = _blank()
+    widespread = base.copy()
+    widespread[:, :160] = 255
+    scheduler = LatestFrameRoiScheduler(
+        _detector(),
+        min_ocr_interval_s=0.3,
+        settle_interval_s=0.15,
+        max_coalesce_s=0.3,
+    )
+    scheduler.prime(base, 0.0)
+
+    assert scheduler.observe(widespread, 0.1, dispatch=False) is None
+    signal_generation = scheduler.widespread_change_generation
+    assert signal_generation == 1
+    assert scheduler.observe(widespread.copy(), 0.2, dispatch=False) is None
+    assert scheduler.widespread_change_generation == signal_generation
+
+    job = scheduler.poll(0.4)
+    assert job is not None
+    assert job.generation >= signal_generation
+    assert job.proposal.reason == "widespread-change"
+    assert scheduler.complete(job, accepted=True, completed_at_s=0.4) is None
+    assert scheduler.widespread_change_generation is None
+
+
 def test_successful_ocr_advances_baseline_before_one_semantic_confirmation() -> None:
     base = _blank()
     changed = base.copy()
