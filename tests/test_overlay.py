@@ -1,4 +1,6 @@
 import os
+from dataclasses import replace
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -10,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 from game_screen_translator.branding import PRODUCT_NAME
 from game_screen_translator.live.tracker import TrackedText
 from game_screen_translator.overlay.window import (
+    QT,
     OverlayStyle,
     RoiDebugSnapshot,
     TranslationOverlay,
@@ -526,7 +529,7 @@ def test_multiline_source_uses_source_line_height_as_font_cap() -> None:
     app.processEvents()
 
 
-def test_long_translation_is_clipped_to_its_own_text_region() -> None:
+def test_long_translation_uses_ellipsis_inside_its_own_text_region(monkeypatch) -> None:
     app = QApplication.instance() or QApplication([])
     overlay = TranslationOverlay(
         geometry=(0, 0, 160, 100),
@@ -544,13 +547,18 @@ def test_long_translation_is_clipped_to_its_own_text_region() -> None:
         True,
         "这是一段远远放不进原文字框的译文",
     )
-    overlay.set_scene(None, (track,))
-    target = QImage(160, 100, QImage.Format.Format_ARGB32)
-    target.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(target)
-    overlay.render(painter, QPoint())
-    painter.end()
+    drawn_lines = []
+    draw_text = overlay._draw_text_line
 
+    def observe_line(painter, x, baseline, text):
+        drawn_lines.append(text)
+        draw_text(painter, x, baseline, text)
+
+    monkeypatch.setattr(overlay, "_draw_text_line", observe_line)
+    overlay.set_scene(None, (track,))
+    target = _render_overlay(overlay)
+
+    assert drawn_lines == ["…"]
     assert any(
         target.pixelColor(x, y).alpha() > 0
         for y in range(40, 52)
@@ -562,6 +570,57 @@ def test_long_translation_is_clipped_to_its_own_text_region() -> None:
         for x in range(160)
         if not (50 <= x < 70 and 40 <= y < 52)
     )
+    app.processEvents()
+
+
+def test_hover_tip_shows_full_overflow_text_without_covering_adjacent_source(monkeypatch) -> None:
+    app = QApplication.instance() or QApplication([])
+    overlay = TranslationOverlay(
+        geometry=(125, 75, 160, 130),
+        style=OverlayStyle(blur_radius=0),
+    )
+    translation = "这里是超出原来的文字框但应该在悬浮提示中完整显示的译文" * 2
+    track = TrackedText(
+        "tiny", 1, "原文", 0.99, (40, 30, 60, 42), 0, 1, 1, True, translation,
+    )
+    neighbor = replace(
+        track, track_id="adjacent", bounds=(35, 49, 145, 72), translated_text=None,
+    )
+    pointer = overlay.mapToGlobal(QPoint(50, 35))
+    monkeypatch.setitem(QT, "QCursor", SimpleNamespace(pos=lambda: pointer))
+    overlay.show()
+    overlay.set_scene(None, (track, neighbor))
+    _render_overlay(overlay)
+
+    assert overlay._overflow_timer.isActive()
+    overlay._refresh_overflow_tip()
+    tip = overlay._overflow_tip
+    assert tip is not None
+    assert tip.isVisible()
+    assert tip.text().replace("\n", "") == translation
+    assert tip.textFormat() == Qt.TextFormat.PlainText
+    assert tip.windowFlags() & Qt.WindowType.WindowTransparentForInput
+    assert tip.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
+    neighbor_rect = overlay._track_layout(neighbor)
+    neighbor_area = QRect(overlay.mapToGlobal(neighbor_rect.topLeft()), neighbor_rect.size())
+    assert not tip.geometry().intersects(neighbor_area)
+    assert overlay.screen().availableGeometry().contains(tip.geometry())
+
+    pointer = overlay.mapToGlobal(QPoint(100, 100))
+    overlay._refresh_overflow_tip()
+    assert not tip.isVisible()
+
+    pointer = overlay.mapToGlobal(QPoint(50, 35))
+    overlay._refresh_overflow_tip()
+    assert tip.isVisible()
+    overlay.set_scene(None, (replace(track, revision=2, translated_text=None), neighbor))
+    assert not tip.isVisible()
+    overlay._refresh_overflow_tip()
+    assert not tip.isVisible()
+    _render_overlay(overlay)
+    assert not overlay._overflow_timer.isActive()
+
+    overlay.close()
     app.processEvents()
 
 
