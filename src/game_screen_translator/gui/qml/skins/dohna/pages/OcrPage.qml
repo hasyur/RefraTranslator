@@ -157,6 +157,7 @@ Item {
 
                 ColumnLayout {
                     id: form
+                    readonly property int filterToggleHeight: 34
                     width: parent.width - ocrBar.contentInset
                     spacing: 7
 
@@ -263,6 +264,7 @@ Item {
                         text: "启用文本过滤"
                         settingDescription: "启用后按源语言规则跳过纯数字、符号和不符合翻译条件的文字。"
                         settingKey: "ocr-filter"
+                        Layout.preferredHeight: form.filterToggleHeight
                         checked: root.workbench.ocrFilterEnabled
                         Layout.fillWidth: true
                         onToggled: {
@@ -276,6 +278,7 @@ Item {
                         text: "翻译仅含汉字的日文"
                         settingDescription: "也翻译没有假名的日文，如装备名和地名。可能误翻画面上原有的中文。仅在启用文本过滤时生效。"
                         settingKey: "ocr-han-only"
+                        Layout.preferredHeight: form.filterToggleHeight
                         checked: root.workbench.ocrTranslateHanOnly
                         visible: root.workbench.ocrIsJapanese
                         enabled: root.workbench.ocrFilterEnabled
@@ -291,6 +294,7 @@ Item {
                         text: root.workbench.textMergeAllowed ? "合并相邻文本块" : "合并文本块（当前质量不可用）"
                         settingDescription: "启用后合并相邻的识别文字块。"
                         settingKey: "ocr-merge"
+                        Layout.preferredHeight: form.filterToggleHeight
                         checked: root.workbench.ocrMergeEnabled
                         enabled: root.workbench.textMergeAllowed
                         Layout.fillWidth: true
