@@ -263,14 +263,18 @@ class TranslationCache:
         source_text: str,
         environment: CacheEnvironment,
         context: Sequence[ContextPair],
+        *,
+        expected_translation: str | None = None,
     ) -> bool:
         cache_key, _ = environment.automatic_key(source_text, context)
+        statement = "DELETE FROM automatic_translations WHERE cache_key = ?"
+        values = (cache_key,)
+        if expected_translation is not None:
+            statement += " AND translated_text = ?"
+            values += (expected_translation,)
         try:
             with self._connection() as connection:
-                cursor = connection.execute(
-                    "DELETE FROM automatic_translations WHERE cache_key = ?",
-                    (cache_key,),
-                )
+                cursor = connection.execute(statement, values)
                 return cursor.rowcount > 0
         except sqlite3.Error as exc:
             raise TranslationCacheError(f"删除自动翻译缓存失败：{exc}") from exc

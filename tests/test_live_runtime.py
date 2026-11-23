@@ -3798,6 +3798,76 @@ def test_initial_success_publishes_while_failed_item_continues_quality_retries(
         controller.close()
 
 
+def test_live_withholds_an_incorrect_stat_until_the_model_keeps_its_value(
+    monkeypatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = AppConfig(
+        translation=TranslationConfig(
+            base_url="http://server.test/v1",
+            model="hy-mt1.5-7b",
+        ),
+        live=LiveConfig(stable_observations=1, stable_ms=0),
+    )
+    overlay = FakeOverlay()
+    controller = LiveController(
+        config,
+        capture=FakeCapture(),
+        ocr=FakeOcr(),
+        overlay=overlay,
+        control=FakeControl(),
+        app=app,
+    )
+    prompts: list[str] = []
+
+    class FakeTransport:
+        completion_durations = ()
+
+        def __init__(self, _config: TranslationConfig) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_error) -> None:
+            pass
+
+        async def complete(self, prompt: str) -> str:
+            prompts.append(prompt)
+            translation = "对夜行兽的效果 +12%" if len(prompts) == 2 else "对夜行兽的效果 +1%"
+            return f'<target><sn id="1">{translation}</sn></target>'
+
+    monkeypatch.setattr(live_runtime, "OpenAICompatibleTransport", FakeTransport)
+    update = controller._tracker.observe(
+        (
+            OcrText(
+                "夜行獣への効果 +12%",
+                0.99,
+                ((10, 10), (250, 10), (250, 40), (10, 40)),
+            ),
+        ),
+        now=1.0,
+    )
+    controller._latest_frame = np.zeros((120, 320, 3), dtype=np.uint8)
+
+    try:
+        controller._submit_translations(update.stable_sources)
+        next(iter(controller._translation_futures)).result(timeout=2)
+        controller._collect_translations()
+        assert controller._tracker.visible_tracks[0].display_translation is None
+        assert overlay.scenes == 0
+        assert not controller._context
+
+        next(iter(controller._translation_futures)).result(timeout=2)
+        controller._collect_translations()
+        assert overlay.last_tracks[0].display_translation == "对夜行兽的效果 +12%"
+        assert [pair.target for pair in controller._context] == ["对夜行兽的效果 +12%"]
+        assert len(prompts) == 2
+        assert "第1次纠正" in prompts[1]
+    finally:
+        controller.close()
+
+
 def test_quality_correction_updates_only_tracks_still_on_the_current_scene(
     monkeypatch,
 ) -> None:

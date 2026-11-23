@@ -7,6 +7,7 @@ from game_screen_translator.translation.hy_mt import HyMtPromptBuilder
 from game_screen_translator.translation.service import (
     TranslationService,
     is_suspected_untranslated,
+    needs_translation_correction,
 )
 
 
@@ -102,6 +103,39 @@ def test_suspected_untranslated_detection_uses_kana_and_latin_exemptions(
     assert is_suspected_untranslated(source, translated) is suspected
 
 
+@pytest.mark.parametrize(
+    ("source", "translated", "needs_retry"),
+    [
+        ("夜行獣への効果 +12%", "对夜行兽的效果 +1%", True),
+        ("耐性 -2.5%", "耐性 +2.5%", True),
+        ("耐性 -2.5%", "耐性降低", True),
+        ("速度 +12%", "速度增加 12%", False),
+        ("耐性 -2.5%", "耐性降低了2.50%", False),
+        ("速度 +12%", "速度增加 1%", True),
+        ("速度 +12%", "速度减少 12%", True),
+        ("速度 +12%", "速度提高到12%", True),
+        ("速度 +12%", "速度没有增加12%", True),
+        ("速度 +12%", "速度增加12%，也许只增加了1%", True),
+        ("威力 +5%、速度 +5%", "威力和速度均 +5%", True),
+        ("威力 +5%", "威力 +5%、速度 +10%", True),
+        ("速度 ＋１２．０ ％", "速度 +12%", False),
+        ("加速 ＋１，０００％", "加速 +1000%", False),
+        ("誤差 ±2.5%", "误差 +/-2.50%", False),
+        ("速度 +12%、攻撃 −5%", "攻击 -5%、速度 +12.0%", False),
+        ("速度 +12%\n−5%", "速度 +12%\n-1%", True),
+        ("確率は 10 - 12% です。", "概率约为一成。", False),
+        ("半分、つまり 50% です。", "占一半。", False),
+        ("距離は 1 km です。", "距离为 1000 米。", False),
+    ],
+)
+def test_signed_stat_percentages_require_matching_signs_and_values(
+    source: str,
+    translated: str,
+    needs_retry: bool,
+) -> None:
+    assert needs_translation_correction(source, translated) is needs_retry
+
+
 @pytest.mark.asyncio
 async def test_only_failed_items_receive_semantic_correction_retry() -> None:
     english = SourceText("dialogue", "english", 1, "Please wait.")
@@ -122,6 +156,29 @@ async def test_only_failed_items_receive_semantic_correction_retry() -> None:
     assert "第2次纠正" not in transport.prompts[1]
     assert "Please wait." in transport.prompts[1]
     assert "急げ。" not in transport.prompts[1]
+
+
+@pytest.mark.asyncio
+async def test_incorrect_stat_is_retried_with_percentage_guidance() -> None:
+    stat = SourceText("equipment", "bonus", 1, "夜行獣への効果 +12%")
+    other = SourceText("equipment", "description", 1, "装備を選んでください")
+    transport = ScriptedTransport(
+        '<target><sn id="1">对夜行兽的效果 +1%</sn><sn id="2">请选择装备</sn></target>',
+        '<target><sn id="1">对夜行兽的效果 +12%</sn></target>',
+    )
+    service = TranslationService(transport, prompt_builder=HyMtPromptBuilder())
+
+    outcome = await service.translate(TranslationBatch((stat, other)))
+
+    assert [result.translated_text for result in outcome.results] == [
+        "对夜行兽的效果 +12%",
+        "请选择装备",
+    ]
+    assert outcome.suspected_untranslated == ()
+    assert len(transport.prompts) == 2
+    assert "保留原文中带符号的百分比数值和符号" in transport.prompts[1]
+    assert stat.text in transport.prompts[1]
+    assert other.text not in transport.prompts[1]
 
 
 @pytest.mark.asyncio
