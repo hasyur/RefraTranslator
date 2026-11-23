@@ -68,8 +68,8 @@ class _CachedBackground:
 def _load_qt():
     try:
         from PySide6.QtCore import QPoint, QRect, QTimer, Qt
-        from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter, QPen, QPixmap
-        from PySide6.QtWidgets import QApplication, QWidget
+        from PySide6.QtGui import QColor, QCursor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter, QPen, QPixmap
+        from PySide6.QtWidgets import QApplication, QLabel, QWidget
     except ImportError as exc:
         raise RuntimeError("尚未安装 GUI 依赖。请运行：.\\bootstrap.ps1 -WithGui") from exc
     return {
@@ -78,6 +78,8 @@ def _load_qt():
         "QTimer": QTimer,
         "Qt": Qt,
         "QColor": QColor,
+        "QCursor": QCursor,
+        "QLabel": QLabel,
         "QFont": QFont,
         "QFontDatabase": QFontDatabase,
         "QFontMetrics": QFontMetrics,
@@ -153,7 +155,16 @@ class TranslationOverlay(QWidget):
         self.setGeometry(*geometry)
         self._style = style
         self._debug_border = debug_border
+        self._scene_tracks: tuple[TrackedText, ...] = ()
         self._tracks: tuple[TrackedText, ...] = ()
+        self._overflow_hits: list[tuple[TrackedText, QT["QRect"]]] = []
+        self._overflow_tip: QT["QLabel"] | None = None
+        self._overflow_tip_source: tuple[TrackedText, QT["QRect"]] | None = None
+        self._overflow_tip_layout = None
+        self._overflow_tip_capture_safe = True
+        self._overflow_timer = QT["QTimer"](self)
+        self._overflow_timer.setInterval(100)
+        self._overflow_timer.timeout.connect(self._refresh_overflow_tip)
         self._frame: np.ndarray | None = None
         self._background_pixmaps: dict[tuple[str, int], _CachedBackground] = {}
         self._font_family = self._install_font(style.font_path)
@@ -167,13 +178,23 @@ class TranslationOverlay(QWidget):
         if os.name == "nt":
             self._apply_windows_capture_exclusion()
 
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt callback name
+        self._overflow_timer.stop()
+        self._hide_overflow_tip()
+        super().hideEvent(event)
+
     def set_scene(self, frame: np.ndarray | None, tracks: Sequence[TrackedText]) -> None:
         previous_tracks = self._tracks
         previous_backgrounds = self._background_pixmaps
         visible_tracks = tuple(tracks)
+        self._scene_tracks = visible_tracks
         self._tracks = tuple(
             track for track in visible_tracks if track.display_translation
         )
+        if self._overflow_tip_source is not None:
+            track, _ = self._overflow_tip_source
+            if not self._is_current_overflow_track(track):
+                self._hide_overflow_tip()
         active_backgrounds = {
             self._background_key(track) for track in visible_tracks
         }
@@ -275,7 +296,9 @@ class TranslationOverlay(QWidget):
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt callback name
         debug_snapshot = self._roi_debug_snapshot
+        self._overflow_hits.clear()
         if not self._tracks and debug_snapshot is None:
+            self._sync_overflow_timer()
             return
         painter = QT["QPainter"](self)
         painter.setRenderHint(QT["QPainter"].RenderHint.Antialiasing, True)
@@ -299,6 +322,7 @@ class TranslationOverlay(QWidget):
         if debug_snapshot is not None:
             self._paint_roi_debug_snapshot(painter, debug_snapshot)
         painter.end()
+        self._sync_overflow_timer()
 
     def _track_layout(self, track: TrackedText):
         frame_height, frame_width = (
@@ -500,6 +524,7 @@ class TranslationOverlay(QWidget):
         # subtitle lines paint over one another.
         text_rect = rect.adjusted(4, 4, -4, -4)
         if text_rect.isEmpty():
+            self._overflow_hits.append((track, rect))
             return
         translation = track.display_translation or ""
         font = self._fit_font(
@@ -511,6 +536,21 @@ class TranslationOverlay(QWidget):
         metrics = QT["QFontMetrics"](font)
         lines = self._wrap(translation, metrics, text_rect.width())
         line_height = metrics.lineSpacing()
+        max_lines = text_rect.height() // line_height
+        too_wide = any(
+            metrics.horizontalAdvance(line) > text_rect.width() for line in lines
+        )
+        if too_wide or len(lines) > max_lines:
+            self._overflow_hits.append((track, text_rect))
+            if too_wide or not max_lines:
+                self._paint_overflow_marker(painter, text_rect, metrics)
+                return
+            lines = lines[:max_lines]
+            lines[-1] = metrics.elidedText(
+                lines[-1] + "…",
+                Qt.TextElideMode.ElideRight,
+                text_rect.width(),
+            )
         y = text_rect.top() + max(0, (text_rect.height() - line_height * len(lines)) // 2)
         painter.save()
         painter.setClipRect(text_rect)
@@ -521,6 +561,160 @@ class TranslationOverlay(QWidget):
             self._draw_text_line(painter, x, baseline, line)
             y += line_height
         painter.restore()
+
+    def _paint_overflow_marker(self, painter, rect, metrics) -> None:
+        marker = metrics.tightBoundingRect("…")
+        if marker.width() > rect.width() or marker.height() > rect.height():
+            return
+        painter.save()
+        painter.setClipRect(rect)
+        self._draw_text_line(
+            painter,
+            rect.center().x() - marker.center().x(),
+            rect.center().y() - marker.center().y(),
+            "…",
+        )
+        painter.restore()
+
+    def _sync_overflow_timer(self) -> None:
+        if self._overflow_hits and self._overflow_tip_capture_safe and self.isVisible():
+            if not self._overflow_timer.isActive():
+                self._overflow_timer.start()
+        else:
+            self._overflow_timer.stop()
+            self._hide_overflow_tip()
+
+    def _is_current_overflow_track(self, track: TrackedText) -> bool:
+        return any(
+            self._background_key(candidate) == self._background_key(track)
+            and candidate.bounds == track.bounds
+            and candidate.display_translation == track.display_translation
+            for candidate in self._tracks
+        )
+
+    def _refresh_overflow_tip(self) -> None:
+        if not self._overflow_tip_capture_safe:
+            return
+        # The native overlay stays click-through, so it cannot receive hover events.
+        position = self.mapFromGlobal(QT["QCursor"].pos())
+        hit = min(
+            (
+                (track, rect)
+                for track, rect in self._overflow_hits
+                if rect.contains(position) and self._is_current_overflow_track(track)
+            ),
+            key=lambda item: item[1].width() * item[1].height(),
+            default=None,
+        )
+        if hit is None:
+            self._hide_overflow_tip()
+            return
+        track, rect = hit
+        anchor = QT["QRect"](self.mapToGlobal(rect.topLeft()), rect.size())
+        # OCR can discover more text while the pointer and its target stay put.
+        layout = (
+            self.size(),
+            None if self._frame is None else self._frame.shape[:2],
+            tuple(candidate.bounds for candidate in self._scene_tracks),
+        )
+        if self._overflow_tip_source is not None:
+            displayed, displayed_anchor = self._overflow_tip_source
+            if (
+                self._background_key(displayed) == self._background_key(track)
+                and displayed.display_translation == track.display_translation
+                and displayed_anchor == anchor
+                and self._overflow_tip_layout == layout
+            ):
+                return
+        self._show_overflow_tip(track, anchor, layout)
+
+    def _hide_overflow_tip(self) -> None:
+        self._overflow_tip_source = None
+        self._overflow_tip_layout = None
+        if self._overflow_tip is not None:
+            self._overflow_tip.hide()
+
+    def _show_overflow_tip(self, track: TrackedText, anchor, layout) -> None:
+        screen = self.screen()
+        if screen is None:
+            return
+        available = screen.availableGeometry()
+        padding = 10
+        max_width = min(480, available.width() - 2 * padding)
+        font = self._make_font(16)
+        metrics = QT["QFontMetrics"](font)
+        max_lines = (available.height() - 2 * padding) // metrics.lineSpacing()
+        if max_width <= 0 or max_lines < 2:
+            return
+        translation = track.display_translation or ""
+        lines = self._wrap(translation, metrics, max_width)
+        if len(lines) > max_lines and max_width < available.width() - 2 * padding:
+            lines = self._wrap(translation, metrics, available.width() - 2 * padding)
+        if len(lines) > max_lines:
+            lines = lines[: max_lines - 1] + ["…"]
+        if self._overflow_tip is None:
+            tip = self._overflow_tip = QT["QLabel"](self, self.windowFlags())
+            tip.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+            tip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            tip.setTextFormat(Qt.TextFormat.PlainText)
+            tip.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            tip.setMargin(padding)
+            tip.setStyleSheet("background-color: #18222e; color: white;")
+            if (
+                os.name == "nt"
+                and QT["QApplication"].platformName() == "windows"
+                and not exclude_window_from_capture(int(tip.winId()), click_through=True)
+            ):
+                # A captured tip can itself become an OCR target.
+                self._overflow_tip_capture_safe = False
+                self._overflow_timer.stop()
+                return
+        tip = self._overflow_tip
+        tip.setFont(font)
+        tip.setText("\n".join(lines))
+        tip.resize(tip.sizeHint().boundedTo(available.size()))
+        tip.move(self._overflow_tip_geometry(anchor, available, tip.size()).topLeft())
+        tip.show()
+        self._overflow_tip_source = (track, anchor)
+        self._overflow_tip_layout = layout
+
+    def _overflow_tip_geometry(self, anchor, available, size):
+        width, height = size.width(), size.height()
+        gap = 8
+        right = available.right() - width + 1
+        bottom = available.bottom() - height + 1
+        candidates = (
+            (anchor.left(), anchor.bottom() + 1 + gap),
+            (anchor.left(), anchor.top() - height - gap),
+            (anchor.right() + 1 + gap, anchor.top()),
+            (anchor.left() - width - gap, anchor.top()),
+        )
+        nearby = tuple(
+            QT["QRect"](self.mapToGlobal(rect.topLeft()), rect.size())
+            for track in self._scene_tracks
+            if (rect := self._track_layout(track)) is not None
+        )
+
+        def overlap(first, second):
+            intersection = first.intersected(second)
+            return max(0, intersection.width()) * max(0, intersection.height())
+
+        rectangles = (
+            QT["QRect"](
+                max(available.left(), min(x, right)),
+                max(available.top(), min(y, bottom)),
+                width,
+                height,
+            )
+            for x, y in candidates
+        )
+        return min(
+            rectangles,
+            key=lambda rect: (
+                overlap(rect, anchor),
+                sum(overlap(rect, neighbor) for neighbor in nearby),
+            ),
+        )
 
     @staticmethod
     def _draw_text_line(painter, x: int, baseline: int, text: str) -> None:
@@ -578,7 +772,9 @@ class TranslationOverlay(QWidget):
             font = self._make_font(size)
             metrics = QT["QFontMetrics"](font)
             lines = self._wrap(text, metrics, rect.width())
-            if metrics.lineSpacing() * len(lines) <= rect.height():
+            if metrics.lineSpacing() * len(lines) <= rect.height() and all(
+                metrics.horizontalAdvance(line) <= rect.width() for line in lines
+            ):
                 return font
         return self._make_font(10)
 
