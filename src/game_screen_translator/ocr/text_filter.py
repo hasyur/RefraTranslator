@@ -58,6 +58,10 @@ _TOP_EDGE_NOISE_MAX_PX = 2
 _TOP_EDGE_NOISE_MAX_CONFIDENCE = 0.70
 
 
+def is_japanese_ocr_language(source_language: str) -> bool:
+    return source_language.strip().lower() in _JAPANESE_LANGUAGES
+
+
 @dataclass(frozen=True, slots=True)
 class RejectedOcrText:
     observation: OcrText
@@ -129,7 +133,7 @@ class OcrTextFilter:
             recoverable_fragment = merge_enabled and (
                 (
                     reason == "纯汉字/中文"
-                    and self.source_language in _JAPANESE_LANGUAGES
+                    and is_japanese_ocr_language(self.source_language)
                 )
                 or reason == "按键/短标签"
             )
@@ -156,7 +160,7 @@ class OcrTextFilter:
         has_hangul = any(_is_hangul(character) for character in letters)
         has_latin = any(_is_latin(character) for character in letters)
 
-        if self.source_language in _JAPANESE_LANGUAGES:
+        if is_japanese_ocr_language(self.source_language):
             if has_kana:
                 return None
             if has_han:

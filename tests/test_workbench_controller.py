@@ -1139,6 +1139,42 @@ def test_trigger_modes_and_mouse_wait_are_saved_per_profile(tmp_path: Path) -> N
         restored.shutdown()
 
 
+def test_han_only_ocr_is_saved_and_restored_per_profile(tmp_path: Path) -> None:
+    controller, config_path = _controller_with_profile(tmp_path)
+    machine = load_config(config_path)
+    machine_bytes = config_path.read_bytes()
+    second = create_game_profile(config_path, machine, "second", display_name="另一游戏")
+    save_profile_runtime_settings(
+        second, replace(machine, ocr=replace(machine.ocr, language="en"))
+    )
+    controller.refreshProfiles()
+
+    assert controller.ocrIsJapanese is True
+    assert controller.ocrTranslateHanOnly is False
+    controller.setOcrTranslateHanOnly(True)
+    assert controller.settingsDirty is True
+    assert controller.saveRuntimeSettings() is True
+    saved_profile = load_game_profile(config_path, machine, "game")
+    effective_ocr = apply_profile_runtime_settings(machine, saved_profile).ocr
+    assert effective_ocr.translate_han_only is True
+    assert effective_ocr.text_filter_enabled is True
+    assert config_path.read_bytes() == machine_bytes
+    controller.shutdown()
+
+    restored = WorkbenchController(config_path, probe_ocr_devices=False)
+    try:
+        assert restored.currentProfileId == "game"
+        assert restored.ocrTranslateHanOnly is True
+        restored.selectProfile(restored.profileIds.index("second"))
+        assert restored.ocrIsJapanese is False
+        assert restored.ocrTranslateHanOnly is False
+        restored.selectProfile(restored.profileIds.index("game"))
+        assert restored.ocrIsJapanese is True
+        assert restored.ocrTranslateHanOnly is True
+    finally:
+        restored.shutdown()
+
+
 def test_detection_quality_scaling_alignment_and_merge_guard(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

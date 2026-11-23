@@ -271,6 +271,21 @@ Item {
                         }
                     }
                     PrismToggle {
+                        objectName: root.theme.active ? "translateHanOnlyToggle" : ""
+                        theme: root.theme
+                        text: "翻译仅含汉字的日文"
+                        settingDescription: "也翻译没有假名的日文，如装备名和地名。可能误翻画面上原有的中文。仅在启用文本过滤时生效。"
+                        settingKey: "ocr-han-only"
+                        checked: root.workbench.ocrTranslateHanOnly
+                        visible: root.workbench.ocrIsJapanese
+                        enabled: root.workbench.ocrFilterEnabled
+                        Layout.fillWidth: true
+                        onToggled: {
+                            root.workbench.setOcrTranslateHanOnly(checked)
+                            root.visualAction("focus")
+                        }
+                    }
+                    PrismToggle {
                         objectName: root.theme.active ? ("textMergeToggle") : ""
                         theme: root.theme
                         text: root.workbench.textMergeAllowed ? "合并相邻文本块" : "合并文本块（当前质量不可用）"

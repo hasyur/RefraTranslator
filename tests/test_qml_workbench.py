@@ -5566,6 +5566,51 @@ def test_real_overlay_slider_updates_draft_and_profile_apply_persists_it(
     host.shutdown()
 
 
+@pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
+def test_han_only_ocr_toggle_keeps_the_main_filter_enabled(
+    tmp_path: Path,
+    skin: str,
+) -> None:
+    app = _application()
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    create_game_profile(config_path, load_config(config_path), "game")
+    controller = WorkbenchController(config_path, probe_ocr_devices=False)
+    controller.setSkin(skin)
+    controller.setReducedMotion(True)
+    controller.setPage("OCR")
+    host = QmlWorkbenchHost(controller, application=app)
+    try:
+        host.show()
+        app.processEvents()
+        window = host.window
+        assert window is not None
+        toggle = _find_quick_item(window, "translateHanOnlyToggle")
+        scroll = _find_quick_item(window, "ocrSettingsScroll")
+        assert toggle is not None and scroll is not None
+        assert toggle.isVisible() and toggle.isEnabled()
+        assert toggle.property("checked") is False
+        assert "可能误翻画面上原有的中文" in toggle.property("settingDescription")
+        _scroll_control_into_view(window, scroll, toggle, app)
+        center = toggle.mapToScene(
+            QPointF(toggle.width() / 2, toggle.height() / 2),
+        ).toPoint()
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
+        app.processEvents()
+
+        assert toggle.property("checked") is True
+        assert controller.ocrTranslateHanOnly is True
+        assert controller.ocrFilterEnabled is True
+        controller.setOcrFilterEnabled(False)
+        assert toggle.isEnabled() is False
+        assert toggle.property("checked") is True
+        controller.setOcrFilterEnabled(True)
+        assert toggle.isEnabled() is True
+        assert toggle.property("checked") is True
+    finally:
+        host.shutdown()
+
+
 def test_real_ocr_quality_slider_snaps_three_presets_and_keeps_merge_guard(
     tmp_path: Path,
 ) -> None:

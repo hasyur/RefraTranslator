@@ -47,6 +47,7 @@ from game_screen_translator.config import (
     load_config,
 )
 from game_screen_translator.domain import GlossaryEntry
+from game_screen_translator.ocr.text_filter import is_japanese_ocr_language
 from game_screen_translator.profiles import (
     GameProfile,
     ProfileCaptureSettings,
@@ -438,6 +439,7 @@ class WorkbenchController(QObject):
 
         self._ocr_device = self._config.ocr.device
         self._ocr_filter_enabled = self._config.ocr.text_filter_enabled
+        self._ocr_translate_han_only = self._config.ocr.translate_han_only
         self._ocr_merge_enabled = self._config.ocr.text_merge_enabled
 
         self._backend = self._config.translation.backend
@@ -855,6 +857,14 @@ class WorkbenchController(QObject):
         return self._ocr_filter_enabled
 
     @Property(bool, notify=stateChanged)
+    def ocrIsJapanese(self) -> bool:
+        return is_japanese_ocr_language(self._config.ocr.language)
+
+    @Property(bool, notify=stateChanged)
+    def ocrTranslateHanOnly(self) -> bool:
+        return self._ocr_translate_han_only
+
+    @Property(bool, notify=stateChanged)
     def ocrMergeEnabled(self) -> bool:
         return self._ocr_merge_enabled
 
@@ -1263,6 +1273,7 @@ class WorkbenchController(QObject):
         self._max_concurrency = translation.max_concurrency
         self._ocr_device = ocr.device
         self._ocr_filter_enabled = ocr.text_filter_enabled
+        self._ocr_translate_han_only = ocr.translate_han_only
         self._ocr_merge_enabled = ocr.text_merge_enabled
         self._overlay_opacity = self._config.preview.overlay_opacity
         self._browser_overlay_enabled = self._config.recording.browser_overlay_enabled
@@ -1410,6 +1421,7 @@ class WorkbenchController(QObject):
         self._max_concurrency = translation.max_concurrency
         self._ocr_device = ocr.device
         self._ocr_filter_enabled = ocr.text_filter_enabled
+        self._ocr_translate_han_only = ocr.translate_han_only
         self._ocr_merge_enabled = ocr.text_merge_enabled
         self._overlay_opacity = self._config.preview.overlay_opacity
         self._browser_overlay_enabled = self._config.recording.browser_overlay_enabled
@@ -1871,6 +1883,14 @@ class WorkbenchController(QObject):
         self._mark_runtime_dirty()
 
     @Slot(bool)
+    def setOcrTranslateHanOnly(self, value: bool) -> None:
+        value = bool(value)
+        if value == self._ocr_translate_han_only:
+            return
+        self._ocr_translate_han_only = value
+        self._mark_runtime_dirty()
+
+    @Slot(bool)
     def setOcrMergeEnabled(self, value: bool) -> None:
         value = bool(value) and self._text_merge_allowed()
         if value == self._ocr_merge_enabled:
@@ -2128,6 +2148,7 @@ class WorkbenchController(QObject):
             device=self._ocr_device,
             detection_max_side=_detection_max_side_for_display(self._selected_display_long_side(), scale),
             text_filter_enabled=self._ocr_filter_enabled,
+            translate_han_only=self._ocr_translate_han_only,
             text_merge_enabled=self._ocr_merge_enabled and self._text_merge_allowed(),
         )
 
@@ -2201,6 +2222,7 @@ class WorkbenchController(QObject):
         self._max_concurrency = translation.max_concurrency
         self._ocr_device = ocr.device
         self._ocr_filter_enabled = ocr.text_filter_enabled
+        self._ocr_translate_han_only = ocr.translate_han_only
         self._ocr_merge_enabled = ocr.text_merge_enabled
         self._overlay_opacity = self._config.preview.overlay_opacity
         self._browser_overlay_enabled = (
