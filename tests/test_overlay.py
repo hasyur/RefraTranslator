@@ -573,7 +573,7 @@ def test_long_translation_uses_ellipsis_inside_its_own_text_region(monkeypatch) 
     app.processEvents()
 
 
-def test_hover_tip_shows_full_overflow_text_without_covering_adjacent_source(monkeypatch) -> None:
+def test_hover_tip_repositions_when_an_adjacent_source_appears(monkeypatch) -> None:
     app = QApplication.instance() or QApplication([])
     overlay = TranslationOverlay(
         geometry=(125, 75, 160, 130),
@@ -589,7 +589,7 @@ def test_hover_tip_shows_full_overflow_text_without_covering_adjacent_source(mon
     pointer = overlay.mapToGlobal(QPoint(50, 35))
     monkeypatch.setitem(QT, "QCursor", SimpleNamespace(pos=lambda: pointer))
     overlay.show()
-    overlay.set_scene(None, (track, neighbor))
+    overlay.set_scene(None, (track,))
     _render_overlay(overlay)
 
     assert overlay._overflow_timer.isActive()
@@ -603,6 +603,11 @@ def test_hover_tip_shows_full_overflow_text_without_covering_adjacent_source(mon
     assert tip.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
     neighbor_rect = overlay._track_layout(neighbor)
     neighbor_area = QRect(overlay.mapToGlobal(neighbor_rect.topLeft()), neighbor_rect.size())
+    assert tip.geometry().intersects(neighbor_area)
+
+    overlay.set_scene(None, (track, neighbor))
+    overlay._refresh_overflow_tip()
+    assert tip.isVisible()
     assert not tip.geometry().intersects(neighbor_area)
     assert overlay.screen().availableGeometry().contains(tip.geometry())
 

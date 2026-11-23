@@ -160,6 +160,7 @@ class TranslationOverlay(QWidget):
         self._overflow_hits: list[tuple[TrackedText, QT["QRect"]]] = []
         self._overflow_tip: QT["QLabel"] | None = None
         self._overflow_tip_source: tuple[TrackedText, QT["QRect"]] | None = None
+        self._overflow_tip_layout = None
         self._overflow_tip_capture_safe = True
         self._overflow_timer = QT["QTimer"](self)
         self._overflow_timer.setInterval(100)
@@ -610,22 +611,30 @@ class TranslationOverlay(QWidget):
             return
         track, rect = hit
         anchor = QT["QRect"](self.mapToGlobal(rect.topLeft()), rect.size())
+        # OCR can discover more text while the pointer and its target stay put.
+        layout = (
+            self.size(),
+            None if self._frame is None else self._frame.shape[:2],
+            tuple(candidate.bounds for candidate in self._scene_tracks),
+        )
         if self._overflow_tip_source is not None:
             displayed, displayed_anchor = self._overflow_tip_source
             if (
                 self._background_key(displayed) == self._background_key(track)
                 and displayed.display_translation == track.display_translation
                 and displayed_anchor == anchor
+                and self._overflow_tip_layout == layout
             ):
                 return
-        self._show_overflow_tip(track, anchor)
+        self._show_overflow_tip(track, anchor, layout)
 
     def _hide_overflow_tip(self) -> None:
         self._overflow_tip_source = None
+        self._overflow_tip_layout = None
         if self._overflow_tip is not None:
             self._overflow_tip.hide()
 
-    def _show_overflow_tip(self, track: TrackedText, anchor) -> None:
+    def _show_overflow_tip(self, track: TrackedText, anchor, layout) -> None:
         screen = self.screen()
         if screen is None:
             return
@@ -667,6 +676,7 @@ class TranslationOverlay(QWidget):
         tip.move(self._overflow_tip_geometry(anchor, available, tip.size()).topLeft())
         tip.show()
         self._overflow_tip_source = (track, anchor)
+        self._overflow_tip_layout = layout
 
     def _overflow_tip_geometry(self, anchor, available, size):
         width, height = size.width(), size.height()
