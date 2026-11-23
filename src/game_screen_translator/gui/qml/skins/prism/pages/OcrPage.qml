@@ -362,17 +362,6 @@ Item {
                             onEdited: value => root.workbench.setMouseDwellMs(value)
                         }
                     }
-
-                    Item { Layout.fillHeight: true; Layout.minimumHeight: 6 }
-
-                    Text {
-                        text: "参数修改后由顶部“应用更改”统一校验并写入运行配置。"
-                        color: root.theme.textDim
-                        font.family: root.theme.uiFontFor(text)
-                        font.pixelSize: 13
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
                 }
             }
         }

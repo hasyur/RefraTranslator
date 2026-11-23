@@ -3284,6 +3284,7 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         "ocr-device": {"label", "control"},
         "ocr-quality": {"label", "control"},
         "ocr-filter": {"control"},
+        "ocr-han-only": {"control"},
         "ocr-merge": {"control"},
         "ocr-trigger-method": {"label", "control"},
         "ocr-mouse-dwell": {"label", "control"},
@@ -6209,6 +6210,10 @@ def test_nearly_fitting_pages_compact_spacing_before_requiring_scroll(
         _wait_for_page_layout(window, ocr_panel, app)
         assert ocr_scroll.property("contentHeight") <= ocr_scroll.height()
         assert ocr_scroll.property("contentY") == 0
+        han_toggle = _find_quick_item(window, "translateHanOnlyToggle")
+        assert han_toggle is not None and han_toggle.isVisible()
+        han_top = han_toggle.mapToItem(ocr_scroll, QPointF(0, 0)).y()
+        assert 0 <= han_top < han_top + han_toggle.height() <= ocr_scroll.height()
         for quality_index in range(len(controller.detectionQualityNames)):
             controller.setDetectionQualityIndex(quality_index)
             app.processEvents()
