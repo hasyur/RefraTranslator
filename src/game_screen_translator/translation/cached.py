@@ -20,7 +20,7 @@ from game_screen_translator.translation.cache import (
 from game_screen_translator.translation.service import (
     TranslationOutcome,
     TranslationService,
-    is_suspected_untranslated,
+    needs_translation_correction,
 )
 
 
@@ -97,12 +97,17 @@ class CachedTranslationService:
             if (
                 hit is not None
                 and hit.origin == "automatic"
-                and is_suspected_untranslated(
+                and needs_translation_correction(
                     source.text,
                     hit.translated_text,
                 )
             ):
-                profile.cache.delete_automatic(source.text, environment, context)
+                profile.cache.delete_automatic(
+                    source.text,
+                    environment,
+                    context,
+                    expected_translation=hit.translated_text,
+                )
                 return None
             return hit
 
@@ -201,7 +206,7 @@ class CachedTranslationService:
                     shared_translations,
                     strict=True,
                 ):
-                    hit = profile.cache.lookup(source.text, environment, context)
+                    hit = lookup_cache(source)
                     if hit is None:
                         if transient_translation is None:
                             raise TranslationCacheError(

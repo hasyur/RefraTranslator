@@ -85,6 +85,31 @@ def test_automatic_cache_key_ignores_context_and_tracks_translation_contract(
     ) is None
 
 
+def test_invalid_cache_cleanup_does_not_remove_a_concurrent_replacement(
+    tmp_path: Path,
+) -> None:
+    cache = TranslationCache(tmp_path / "translations.sqlite3")
+    environment = _environment()
+    source = "加速 +12%"
+    invalid = "提速 +1%"
+    corrected = "提速 +12%"
+    cache.store_automatic(source, invalid, environment, ())
+    stale = cache.lookup(source, environment, ())
+    assert stale is not None
+    cache.store_automatic(source, corrected, environment, ())
+
+    assert not cache.delete_automatic(
+        source, environment, (), expected_translation=stale.translated_text,
+    )
+    replacement = cache.lookup(source, environment, ())
+    assert replacement is not None
+    assert replacement.translated_text == corrected
+    assert cache.delete_automatic(
+        source, environment, (), expected_translation=corrected,
+    )
+    assert cache.lookup(source, environment, ()) is None
+
+
 def test_manual_correction_has_priority_over_all_model_cache_dimensions(tmp_path: Path) -> None:
     cache = TranslationCache(tmp_path / "translations.sqlite3")
     environment = _environment()

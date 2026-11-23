@@ -97,16 +97,19 @@ class HyMtPromptBuilder:
             )
         elif retry_count == 1:
             instruction = (
-                f"第1次纠正：上次结果有内容未翻译或被遗漏。"
+                "第1次纠正：上次结果未完整、准确地保留原文。"
                 f"只把下面各项完整意译成{self.target_language}，使用自然含义或常用译名；"
                 "不得复制原文、保留日文假名或省略任何片段。"
             )
         else:
             instruction = (
-                f"第2次纠正：上次意译仍有内容未翻译或被遗漏。"
+                "第2次纠正：上次意译仍未完整、准确地保留原文。"
                 f"把无法意译的内容全部按原文读音音译成{self.target_language}；"
                 "不得保留日文假名、可翻译英文或省略任何片段。"
             )
+
+        if retry_count:
+            instruction += "保留原文中带符号的百分比数值和符号。"
 
         output_contract = (
             "保留每个 <sn> 标签及其 id 属性和原有顺序，只翻译标签内的文字；"

@@ -585,9 +585,19 @@ async def test_staged_quality_retry_caches_only_the_accepted_result(
     assert len(transport.prompts) == 2
 
 
+@pytest.mark.parametrize(
+    ("source", "stale_translation", "corrected_translation"),
+    [
+        ("Please wait.", "Please wait.", "请稍等。"),
+        ("夜行獣への効果 +12%", "对夜行兽的效果 +1%", "对夜行兽的效果 +12%"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_existing_source_equal_cache_is_removed_without_invalidating_good_cache(
+async def test_existing_invalid_cache_is_removed_without_invalidating_good_cache(
     tmp_path: Path,
+    source: str,
+    stale_translation: str,
+    corrected_translation: str,
 ) -> None:
     config_path = tmp_path / "config.toml"
     profile = create_game_profile(config_path, _config(), "game")
@@ -601,8 +611,8 @@ async def test_existing_source_equal_cache_is_removed_without_invalidating_good_
         glossary_revision=profile.glossary_revision,
     )
     profile.cache.store_automatic(
-        "Please wait.",
-        "Please wait.",
+        source,
+        stale_translation,
         environment,
         (),
     )
@@ -613,23 +623,46 @@ async def test_existing_source_equal_cache_is_removed_without_invalidating_good_
         (),
     )
     transport = ScriptedTransport(
-        '<target><sn id="1">请稍等。</sn></target>',
+        f'<target><sn id="1">{corrected_translation}</sn></target>',
     )
     service = _service(transport, profile)
 
     repaired = await service.translate(
-        TranslationBatch((SourceText("z", "first", 1, "Please wait."),))
+        TranslationBatch((SourceText("z", "first", 1, source),))
     )
     preserved = await service.translate(
         TranslationBatch((SourceText("z", "second", 1, "Restart"),))
     )
 
-    assert [item.translated_text for item in repaired.outcome.results] == ["请稍等。"]
+    assert [item.translated_text for item in repaired.outcome.results] == [corrected_translation]
     assert [item.translated_text for item in preserved.outcome.results] == ["重新开始"]
     assert repaired.origins == ("model",)
     assert preserved.origins == ("automatic",)
     assert len(transport.prompts) == 1
     assert profile.cache.stats().automatic_entries == 2
+
+
+@pytest.mark.asyncio
+async def test_manually_corrected_stat_keeps_precedence_over_automatic_checks(
+    tmp_path: Path,
+) -> None:
+    profile = create_game_profile(tmp_path / "config.toml", _config(), "game")
+    source = SourceText("equipment", "bonus", 1, "夜行獣への効果 +12%")
+    profile.cache.set_manual_correction(
+        source.text,
+        "对夜行兽的效果增加百分之十二",
+        source_language="japan",
+        target_language="简体中文",
+    )
+    transport = ScriptedTransport()
+    outcome = await _service(transport, profile).translate(TranslationBatch((source,)))
+
+    assert [result.translated_text for result in outcome.outcome.results] == [
+        "对夜行兽的效果增加百分之十二",
+    ]
+    assert outcome.origins == ("manual",)
+    assert outcome.outcome.suspected_untranslated == ()
+    assert not transport.prompts
 
 
 @pytest.mark.asyncio
