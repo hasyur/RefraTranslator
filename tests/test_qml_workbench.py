@@ -3284,6 +3284,7 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         "ocr-device": {"label", "control"},
         "ocr-quality": {"label", "control"},
         "ocr-filter": {"control"},
+        "ocr-han-only": {"control"},
         "ocr-merge": {"control"},
         "ocr-trigger-method": {"label", "control"},
         "ocr-mouse-dwell": {"label", "control"},
