@@ -132,6 +132,7 @@ class ProfileDrafts:
         self.profiles: tuple[GameProfile, ...] = ()
         self.current_profile_index = -1
         self.profile_revision = 0
+        self.selection_revision = 0
         self.last_run_snapshot: LastRunSnapshot | None = None
         self.cache_stats = CacheStats(0, 0, 0, 0)
         self.monitor_index = machine_config.live.monitor_index
@@ -264,6 +265,8 @@ class ProfileDrafts:
         return True
 
     def clear(self) -> None:
+        if self.profile is not None:
+            self.selection_revision += 1
         self.profiles = ()
         self.current_profile_index = -1
         self.profile = None
@@ -318,6 +321,8 @@ class ProfileDrafts:
         except (ProfileError, OSError, RuntimeError, ValueError) as exc:
             self._show_error("加载配置失败", exc)
             return False
+        if self.profile is None or self.profile.profile_id != profile.profile_id:
+            self.selection_revision += 1
         self.profile = profile
         self.config = effective_config
         self.reload_snapshot()

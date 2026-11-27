@@ -120,6 +120,141 @@ def test_start_live_blocks_queued_reentry_and_allows_retry(
     assert controller._live_process is child
 
 
+@pytest.mark.parametrize(
+    "change",
+    ["switch", "switch-back", "delete-fallback", "delete-last", "create-refresh-fails"],
+)
+def test_start_live_cancels_after_queued_profile_change(controller, monkeypatch, change):
+    original_id = controller.currentProfileId
+    if change in {"switch", "switch-back", "delete-fallback"}:
+        controller.createProfile("other")
+        other_id = controller.currentProfileId
+        controller.selectProfile(controller.profileIds.index(original_id))
+    controller.setBackend("external")
+    controller._ocr_device = "gpu:0"
+    probes = []
+    saves = []
+    launches = []
+    notices = []
+    child = SimpleNamespace(pid=1234, poll=lambda: None)
+    save_all = controller.saveAll
+    controller.noticeRaised.connect(notices.append)
+
+    def save():
+        saves.append(controller.currentProfileId)
+        return save_all()
+
+    def validate(device):
+        probes.append(device)
+        if device == "gpu:0":
+            raise RuntimeError("original OCR device is unavailable")
+        return "OCR ready"
+
+    def change_profile():
+        if change.startswith("delete"):
+            controller.deleteProfile(original_id)
+        elif change == "create-refresh-fails":
+            with monkeypatch.context() as patch:
+                patch.setattr(controller._drafts, "refresh", lambda *_: False)
+                controller.createProfile("unloaded")
+        else:
+            controller.selectProfile(controller.profileIds.index(other_id))
+            if change == "switch-back":
+                controller.selectProfile(controller.profileIds.index(original_id))
+        if controller.currentProfileId:
+            controller.setBackend("external")
+            controller.setModel("unsaved-after-profile-change")
+            controller._ocr_device = "gpu:1"
+
+    monkeypatch.setattr(controller, "saveAll", save)
+    monkeypatch.setattr(
+        workbench_controller,
+        "_validate_ocr_device_isolated",
+        validate,
+    )
+    monkeypatch.setattr(
+        workbench_controller.subprocess,
+        "Popen",
+        lambda arguments, **kwargs: launches.append(arguments) or child,
+    )
+
+    QTimer.singleShot(0, change_profile)
+    controller.startLive()
+
+    if change in {"delete-last", "create-refresh-fails"}:
+        expected_id = ""
+    elif change == "switch-back":
+        expected_id = original_id
+    else:
+        expected_id = other_id
+    assert controller.currentProfileId == expected_id
+    assert not probes
+    assert not (saves or launches), {"saves": saves, "launches": launches}
+    assert controller._live_process is None
+    assert "Profile" in notices[-1] and "重新点击开始" in notices[-1]
+    if expected_id:
+        assert controller.model == "unsaved-after-profile-change"
+        assert controller.settingsDirty
+        assert controller._drafts.config.translation.model != controller.model
+    else:
+        controller.createProfile("replacement")
+        controller.setBackend("external")
+        controller._ocr_device = "gpu:1"
+
+    # The cancelled attempt must release the guard for a fresh explicit start.
+    controller.startLive()
+
+    assert probes == ["gpu:1"]
+    assert saves == [controller.currentProfileId]
+    assert len(launches) == 1
+    assert launches[0][launches[0].index("--profile") + 1] == controller.currentProfileId
+    assert controller._live_process is child
+
+
+@pytest.mark.parametrize("action", ["refresh", "save-glossary", "save-corrections"])
+def test_start_live_allows_queued_update_of_same_profile(controller, monkeypatch, action):
+    controller.setBackend("external")
+    assert controller.saveAll()
+    original_id = controller.currentProfileId
+    probes = []
+    launches = []
+    errors = []
+    notices = []
+    child = SimpleNamespace(pid=1234, poll=lambda: None)
+    controller.errorRaised.connect(lambda *error: errors.append(error))
+    controller.noticeRaised.connect(notices.append)
+
+    def update_profile():
+        if action == "refresh":
+            controller.refreshProfiles()
+        elif action == "save-glossary":
+            controller.saveGlossary([{"source": "name", "target": "名字"}])
+        else:
+            controller.saveCorrections([{"source": "name", "target": "名字"}])
+
+    monkeypatch.setattr(
+        workbench_controller,
+        "_validate_ocr_device_isolated",
+        lambda device: probes.append(device) or "OCR ready",
+    )
+    monkeypatch.setattr(
+        workbench_controller.subprocess,
+        "Popen",
+        lambda arguments, **kwargs: launches.append(arguments) or child,
+    )
+
+    QTimer.singleShot(0, update_profile)
+    controller.startLive()
+
+    assert controller.currentProfileId == original_id
+    assert len(probes) == 1
+    assert len(launches) == 1
+    assert launches[0][launches[0].index("--profile") + 1] == original_id
+    assert controller._live_process is child
+    assert not errors
+    assert not any("启动已取消" in notice for notice in notices)
+
+
 def test_live_process_reads_ready_log_then_preserves_snapshot_on_force_stop(
     tmp_path,
     owner,

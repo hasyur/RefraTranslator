@@ -1373,12 +1373,19 @@ class WorkbenchController(QObject):
             return
         self._live_start_in_progress = True
         try:
+            selection_revision = self._drafts.selection_revision
             model = get_builtin_model(self._drafts.builtin_model)
             if self._drafts.backend == "builtin" and not local_backend_is_ready(local_backend_root(self._config_path), model.model_id):
                 raise LocalBackendError("请先下载并校验内置模型")
             selected_device = self._ocr_candidate().device
             self._set_status(f"正在检查 OCR 设备 {selected_device}……", "neutral")
             QApplication.processEvents()
+            if (
+                self._drafts.profile is None
+                or self._drafts.selection_revision != selection_revision
+            ):
+                self._notice("当前 Profile 已改变，本次启动已取消；请重新点击开始。", "warning")
+                return
             runtime_description = _validate_ocr_device_isolated(selected_device)
             if not self.saveAll():
                 return
