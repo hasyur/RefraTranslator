@@ -1,8 +1,10 @@
 import os
 import threading
+from concurrent.futures import wait
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -16,6 +18,7 @@ from game_screen_translator.config import (
     OcrConfig,
     TranslationConfig,
 )
+from game_screen_translator.live import launch
 from game_screen_translator.live import runtime as live_runtime
 from game_screen_translator.live.runtime import LiveController
 from game_screen_translator.ocr.types import OcrText
@@ -149,6 +152,60 @@ def test_run_live_initializes_cuda_ocr_before_managed_local_model(
         "runtime",
         "backend-exit",
     ]
+
+
+def test_live_ready_assembles_components_through_runtime_hooks(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    assert live_runtime.prefer_game_process_priority is launch.prefer_game_process_priority
+    assert live_runtime._overlay_geometry is launch._overlay_geometry
+
+    events = Mock()
+    app = events.app
+    capture = events.capture
+    overlay = events.overlay
+    control = events.control
+    controller = events.controller
+    app.exec.return_value = 7
+    screen = object()
+    geometry = (10, 20, 320, 120)
+    config = AppConfig(
+        translation=TranslationConfig(base_url="http://server.test/v1", model="test"),
+    )
+    config_path = tmp_path / "config.toml"
+    ocr = FakeOcr()
+    capture_factory = Mock(return_value=capture)
+    overlay_factory = Mock(return_value=overlay)
+    control_factory = Mock(return_value=control)
+    controller_factory = Mock(return_value=controller)
+    position = Mock()
+    theme = Mock(return_value="light")
+    monkeypatch.setattr(live_runtime, "DxcamCapture", capture_factory)
+    monkeypatch.setattr(live_runtime, "_overlay_geometry", lambda *_: (screen, geometry))
+    monkeypatch.setattr(live_runtime, "TranslationOverlay", overlay_factory)
+    monkeypatch.setattr(live_runtime, "_read_live_theme", theme)
+    monkeypatch.setattr(live_runtime, "LiveControlWindow", control_factory)
+    monkeypatch.setattr(live_runtime, "_position_live_control", position)
+    monkeypatch.setattr(live_runtime, "LiveController", controller_factory)
+
+    assert live_runtime._run_live_ready(config, config_path, app=app, ocr=ocr) == 7
+    assert capture_factory.call_args.kwargs["target_fps"] == config.live.capture_fps
+    assert overlay_factory.call_args.kwargs["geometry"] == geometry
+    assert control_factory.call_args.kwargs["theme"] == "light"
+    theme.assert_called_once_with(config_path, app)
+    position.assert_called_once_with(control, screen)
+    assert controller_factory.call_args.kwargs["capture"] is capture
+    assert controller_factory.call_args.kwargs["ocr"] is ocr
+    assert [event[0] for event in events.mock_calls] == [
+        "capture.start",
+        "app.aboutToQuit.connect",
+        "overlay.show",
+        "control.show",
+        "controller.start",
+        "app.exec",
+    ]
+    app.aboutToQuit.connect.assert_called_once_with(controller.close)
 
 
 class FakeEmptyOcr:
@@ -634,29 +691,26 @@ def test_live_controller_collects_completed_work_on_independent_timer(
         control=FakeControl(),
         app=app,
     )
-    collected: list[str] = []
-    monkeypatch.setattr(
-        controller,
-        "_collect_ocr",
-        lambda **_kwargs: collected.append("ocr"),
-    )
-    monkeypatch.setattr(
-        controller,
-        "_collect_layout_arbitrations",
-        lambda **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        controller,
-        "_collect_translations",
-        lambda **_kwargs: collected.append("translation"),
-    )
+    stages = Mock()
+    monkeypatch.setattr(controller, "_collect_ocr", stages.ocr)
+    monkeypatch.setattr(controller, "_collect_layout_arbitrations", stages.layout)
+    monkeypatch.setattr(controller, "_collect_translations", stages.translation)
+    monkeypatch.setattr(controller, "_dispatch_translation_work", stages.dispatch)
+    monkeypatch.setattr(controller, "_queue_untranslated_visible_sources", stages.refill)
 
     assert controller._timer.interval() == 200
     assert controller._completion_timer.interval() == 25
 
     controller._completion_timer.timeout.emit()
 
-    assert collected == ["ocr", "translation"]
+    assert [(entry[0], entry.kwargs) for entry in stages.mock_calls] == [
+        ("ocr", {"advance_processing": False}),
+        ("layout", {"advance_processing": False}),
+        ("translation", {"advance_processing": False}),
+        ("dispatch", {}),
+        ("refill", {"dispatch": False}),
+        ("dispatch", {}),
+    ]
     controller.close()
 
 
@@ -688,6 +742,46 @@ def test_completion_timer_collects_finished_ocr_without_change_tick() -> None:
     assert controller._ocr_scan_count == 1
     assert [track.text for track in controller._tracker.visible_tracks] == ["待って。"]
     controller.close()
+
+
+@pytest.mark.parametrize("ocr_factory", [FakeOcr, FakeFailingOcr])
+def test_capture_reset_drains_previous_epoch_ocr_without_updating_pipeline(
+    ocr_factory,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    capture = FakeCapture()
+    control = FakeControl()
+    controller = LiveController(
+        AppConfig(
+            translation=TranslationConfig(base_url="http://server.test/v1", model="test"),
+            live=LiveConfig(dynamic_roi_enabled=True),
+        ),
+        capture=capture,
+        ocr=ocr_factory(),
+        overlay=FakeOverlay(),
+        control=control,
+        app=app,
+    )
+
+    try:
+        controller._submit_ocr(capture.latest_frame())
+        future = controller._ocr_future
+        assert future is not None
+        assert wait((future,), timeout=2).done == {future}
+
+        capture.region = (0, 0, 300, 120)
+        controller._completion_timer.timeout.emit()
+
+        assert controller._ocr_future is None
+        assert controller._active_ocr_frame is None
+        assert controller._ocr_scan_count == 0
+        assert controller._next_ocr_allowed == 0
+        assert controller._tracker.visible_tracks == ()
+        assert not controller._roi_scheduler.primed
+        assert control.status == ""
+        assert control.cost_status == ""
+    finally:
+        controller.close()
 
 
 def test_live_controller_starts_and_stops_both_runtime_timers() -> None:
@@ -1624,6 +1718,9 @@ def test_dynamic_roi_runtime_uses_local_ocr_and_preserves_outside_tracks(
         "先へ進め。",
     ]
 
+    recognize_rois = Mock(wraps=live_runtime.recognize_ocr_rois)
+    monkeypatch.setattr(live_runtime, "recognize_ocr_rois", recognize_rois)
+    monkeypatch.setattr(live_runtime, "_ROI_INTERNAL_EDGE_MARGIN", 13)
     capture.frame = _dynamic_roi_frame(changed=True)
     clock[0] = 10.2
     controller._tick()
@@ -1646,6 +1743,12 @@ def test_dynamic_roi_runtime_uses_local_ocr_and_preserves_outside_tracks(
     )
     assert not debug_snapshot.fallback_full_frame
     controller._ocr_future.result(timeout=2)
+    recognize_rois.assert_called_once()
+    engine, roi_frame, rois = recognize_rois.call_args.args
+    assert engine is ocr
+    assert roi_frame is controller._active_ocr_frame
+    assert rois == debug_snapshot.executed_rois
+    assert recognize_rois.call_args.kwargs == {"edge_margin": 13}
 
     clock[0] = 10.5
     controller._tick()
@@ -3237,6 +3340,8 @@ def test_dynamic_roi_empty_plan_recovers_with_a_full_scan(monkeypatch) -> None:
     )
     capture = MutableCapture(_dynamic_roi_frame())
     control = FakeControl()
+    create_scheduler = Mock(wraps=live_runtime._create_roi_scheduler)
+    monkeypatch.setattr(live_runtime, "_create_roi_scheduler", create_scheduler)
     controller = LiveController(
         config,
         capture=capture,
@@ -3245,6 +3350,7 @@ def test_dynamic_roi_empty_plan_recovers_with_a_full_scan(monkeypatch) -> None:
         control=control,
         app=app,
     )
+    create_scheduler.assert_called_once_with(config)
     clock = [10.0]
     monkeypatch.setattr(live_runtime.time, "monotonic", lambda: clock[0])
 
@@ -3276,6 +3382,8 @@ def test_dynamic_roi_empty_plan_recovers_with_a_full_scan(monkeypatch) -> None:
 
     assert controller._ocr_future is None
     assert controller._force_full_scan
+    assert create_scheduler.call_count == 2
+    create_scheduler.assert_called_with(config)
     assert controller._roi_scheduler is not original_scheduler
     assert controller._roi_scheduler is not None
     assert not controller._roi_scheduler.busy
@@ -4062,7 +4170,16 @@ def test_close_drain_drops_prior_retry_barrier_but_publishes_later_completed_bat
         TranslationOutcome((TranslationResult(later, "后批译文"),), ()),
         ("model",),
     )
+    controller._completed_translations[(0, (1,))] = live_runtime._CompletedTranslation(
+        completed_submission,
+        completed,
+    )
+    assert controller._next_publishable_translation_key() == (0, (1,))
+
     controller._pending_translations.append(pending_submission)
+    assert controller._next_publishable_translation_key() is None
+    controller._pending_translations.clear()
+
     controller._translation_retries.append(
         live_runtime._PendingTranslationRetry(
             pending_submission.batch,
@@ -4076,10 +4193,8 @@ def test_close_drain_drops_prior_retry_barrier_but_publishes_later_completed_bat
             2,
         )
     )
-    controller._completed_translations[(0, (1,))] = live_runtime._CompletedTranslation(
-        completed_submission,
-        completed,
-    )
+    assert controller._next_publishable_translation_key() is None
+    controller._pending_translations.append(pending_submission)
     controller._save_last_run_snapshot = lambda: None
 
     controller.close()
@@ -4379,6 +4494,7 @@ def test_concurrent_batches_publish_in_top_to_bottom_order(monkeypatch) -> None:
         )
         assert tuple(controller._context) == ()
         assert [pair.source for pair in controller._context_snapshot()] == ["下方。"]
+        assert len(controller._completed_translations) == 1
 
         follow_up_update = controller._tracker.observe(
             (
@@ -4410,6 +4526,7 @@ def test_concurrent_batches_publish_in_top_to_bottom_order(monkeypatch) -> None:
             "后续。",
         ]
         assert controller._early_context == {}
+        assert controller._completed_translations == {}
     finally:
         release_top.set()
         controller.close()
@@ -4531,6 +4648,54 @@ def test_split_retries_share_the_configured_concurrency_limit(monkeypatch) -> No
         for track in controller._tracker.visible_tracks
     )
     controller.close()
+
+
+@pytest.mark.parametrize("max_attempts", [1, 2])
+def test_translation_retry_reads_runtime_policy(monkeypatch, max_attempts) -> None:
+    app = QApplication.instance() or QApplication([])
+    config = AppConfig(
+        translation=TranslationConfig(base_url="http://server.test/v1", model="test"),
+        live=LiveConfig(stable_observations=1, stable_ms=0),
+    )
+    control = FakeControl()
+    controller = LiveController(
+        config,
+        capture=FakeCapture(),
+        ocr=FakeOcr(),
+        overlay=FakeOverlay(),
+        control=control,
+        app=app,
+    )
+    clock = [200.0]
+    error = TranslationTransportError("HTTP 503")
+    translate = Mock(side_effect=error)
+    monkeypatch.setattr(live_runtime.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(live_runtime, "_MAX_TRANSLATION_ATTEMPTS", max_attempts)
+    monkeypatch.setattr(live_runtime, "_TRANSLATION_RETRY_BASE_SECONDS", 2.0)
+    monkeypatch.setattr(controller, "_translate_blocking_timed", translate)
+
+    try:
+        source, _ = _two_visible_sources(controller)
+        controller._submit_translations((source,))
+        assert next(iter(controller._translation_futures)).exception(timeout=2) is error
+        controller._collect_translations()
+
+        if max_attempts == 2:
+            clock[0] = 201.0
+            controller._dispatch_translation_work()
+            assert not controller._translation_futures
+            clock[0] = 202.0
+            controller._dispatch_translation_work()
+            assert next(iter(controller._translation_futures)).exception(timeout=2) is error
+            controller._collect_translations()
+
+        assert translate.call_count == max_attempts
+        assert controller._translation_retry_count == max_attempts - 1
+        assert controller._translation_failure_count == 1
+        assert controller._translation_retries == []
+        assert control.status == "翻译服务异常，屏幕保留原文"
+    finally:
+        controller.close()
 
 
 def test_http_500_retries_same_batch_once_then_splits(monkeypatch) -> None:

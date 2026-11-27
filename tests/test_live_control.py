@@ -9,6 +9,7 @@ from PySide6.QtGui import QFontDatabase, QFontMetrics
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from game_screen_translator.branding import PRODUCT_NAME
+from game_screen_translator.live import control_window
 from game_screen_translator.live import runtime as live_runtime
 from game_screen_translator.live.runtime import LiveControlWindow
 
@@ -22,6 +23,7 @@ def _load_hud_metric_font() -> int | None:
 
 
 def test_live_control_is_a_prism_top_hud_and_is_mouse_transparent(monkeypatch) -> None:
+    assert issubclass(LiveControlWindow, control_window.LiveControlWindow)
     app = QApplication.instance() or QApplication([])
     stopped: list[bool] = []
     exclusion_calls: list[tuple[int, bool]] = []
@@ -419,7 +421,9 @@ def test_live_control_expands_plain_text_error_detail_and_collapses_on_recovery(
     app.processEvents()
 
 
-def test_live_control_repositions_on_selected_screen_geometry_and_dpi_signals() -> None:
+def test_live_control_repositions_on_selected_screen_geometry_and_dpi_signals(
+    monkeypatch,
+) -> None:
     app = QApplication.instance() or QApplication([])
     window = LiveControlWindow(lambda: None)
     screen = _ScreenGeometryStub(QRect(-1920, -100, 1920, 600))
@@ -434,6 +438,14 @@ def test_live_control_repositions_on_selected_screen_geometry_and_dpi_signals() 
     assert len(screen.logicalDotsPerInchChanged.slots) == 1
     initial = (window.x(), window.y(), window.width(), window.height())
 
+    resize_calls = []
+    original_resize = live_runtime._resize_live_control
+
+    def resize(control, selected_screen):
+        resize_calls.append((control, selected_screen))
+        original_resize(control, selected_screen)
+
+    monkeypatch.setattr(live_runtime, "_resize_live_control", resize)
     screen._geometry = QRect(-1920, -100, 800, 600)
     window.set_profile_name("文本更新不应触发布局")
     app.processEvents()
@@ -456,6 +468,7 @@ def test_live_control_repositions_on_selected_screen_geometry_and_dpi_signals() 
         768,
         14,
     )
+    assert resize_calls == [(window, screen), (window, screen)]
     window.close()
     app.processEvents()
 
