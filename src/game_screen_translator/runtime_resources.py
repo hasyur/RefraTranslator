@@ -7,7 +7,6 @@ so an installation can be prepared without a system Python installation.
 
 from __future__ import annotations
 
-import hashlib
 import csv
 import io
 import json
@@ -20,14 +19,13 @@ import sys
 import tarfile
 import tempfile
 import threading
-import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Callable
 from urllib.parse import unquote, urlsplit
 
 import httpx
 
+from game_screen_translator import artifact_download
 from game_screen_translator.config import load_config
 from game_screen_translator.download_tls import create_download_ssl_context
 
@@ -61,7 +59,7 @@ MODEL_ARTIFACTS = {
 WHEELHOUSE_RELATIVE_PATH = Path(".cache") / "ocr-wheelhouse"
 DOWNLOAD_RELATIVE_PATH = Path(".cache") / "paddlex" / "downloads"
 PIP_TEMP_RELATIVE_PATH = Path(".cache") / "ocr-install-tmp"
-_CONTENT_RANGE = re.compile(r"^bytes (\d+)-(\d+)/(\d+)$")
+_CONTENT_RANGE = artifact_download.STRICT_CONTENT_RANGE
 
 
 class OcrPreparationError(RuntimeError):
@@ -72,7 +70,7 @@ class OcrPreparationCancelled(OcrPreparationError):
     """Raised when a user cancels first-run resource preparation."""
 
 
-ProgressCallback = Callable[[str, str, int, int], None]
+ProgressCallback = artifact_download.ProgressCallback
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,11 +194,7 @@ def _model_is_ready(config_path: str | Path, model_name: str) -> bool:
 
 
 def _sha256_path(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while chunk := handle.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return artifact_download.sha256_file(path)
 
 
 def _wheel_is_installed(wheel: WheelResource) -> bool:
@@ -401,14 +395,13 @@ def inspect_ocr_resources(
     return OcrResourceInventory(tuple(resources), tuple(errors))
 
 
+def _check_cancelled(cancel: threading.Event) -> None:
+    if cancel.is_set():
+        raise OcrPreparationCancelled("OCR 资源准备已取消")
+
+
 def _sha256_file(path: Path, cancel: threading.Event) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while chunk := handle.read(1024 * 1024):
-            if cancel.is_set():
-                raise OcrPreparationCancelled("OCR 资源准备已取消")
-            digest.update(chunk)
-    return digest.hexdigest()
+    return artifact_download.sha256_file(path, check_cancelled=lambda: _check_cancelled(cancel))
 
 
 def _download_file(
@@ -432,13 +425,7 @@ def _download_file(
         destination.unlink()
 
     partial = destination.with_name(destination.name + ".part")
-    try:
-        offset = partial.stat().st_size
-    except OSError:
-        offset = 0
-    if offset < 0 or offset > expected_size:
-        partial.unlink(missing_ok=True)
-        offset = 0
+    offset = artifact_download.resume_offset(partial, expected_size)
     if offset == expected_size:
         actual_hash = _sha256_file(partial, cancel) if expected_sha256 else None
         if expected_sha256 is None or actual_hash == expected_sha256:
@@ -447,53 +434,38 @@ def _download_file(
             return destination
         partial.unlink(missing_ok=True)
         offset = 0
-    headers = {"Range": f"bytes={offset}-"} if offset else {}
-    try:
-        with client.stream("GET", url, headers=headers) as response:
-            if offset and response.status_code == 206:
-                content_range = _CONTENT_RANGE.fullmatch(
-                    response.headers.get("Content-Range", "")
-                )
-                if content_range is None or tuple(map(int, content_range.groups())) != (
-                    offset,
-                    expected_size - 1,
-                    expected_size,
-                ):
-                    raise OcrPreparationError(f"{label} 续传范围与资源清单不符")
-                mode = "ab"
-            elif response.status_code == 200:
-                offset = 0
-                mode = "wb"
-            else:
-                response.raise_for_status()
-                raise OcrPreparationError(f"{label} 下载源返回了无效续传响应")
-            with partial.open(mode) as handle:
-                completed = offset
-                progress("download", label, completed, expected_size)
-                last_update = 0.0
-                for chunk in response.iter_bytes(chunk_size=1024 * 1024):
-                    if cancel.is_set():
-                        raise OcrPreparationCancelled("OCR 资源准备已取消")
-                    handle.write(chunk)
-                    completed += len(chunk)
-                    if completed > expected_size:
-                        raise OcrPreparationError(f"{label} 下载内容超过清单大小")
-                    now = time.monotonic()
-                    if now - last_update >= 0.1 or completed == expected_size:
-                        progress("download", label, completed, expected_size)
-                        last_update = now
-    except OcrPreparationError:
-        raise
-    except (httpx.HTTPError, OSError) as exc:
-        raise OcrPreparationError(f"下载 {label} 失败：{exc}") from exc
+    artifact_download.download_partial(
+        client,
+        url,
+        partial,
+        expected_size,
+        offset=offset,
+        label=label,
+        progress=progress,
+        check_cancelled=lambda: _check_cancelled(cancel),
+        error=OcrPreparationError,
+        invalid_range=f"{label} 续传范围与资源清单不符",
+        invalid_response=f"{label} 下载源返回了无效续传响应",
+        oversized=f"{label} 下载内容超过清单大小",
+        parse_range=lambda value: artifact_download.parse_content_range(
+            value, strict_pattern=_CONTENT_RANGE,
+        ),
+        report_initial=True,
+    )
 
     if partial.stat().st_size != expected_size:
         raise OcrPreparationError(
             f"{label} 下载不完整：收到 {partial.stat().st_size}，预期 {expected_size} 字节"
         )
     if expected_sha256 is not None:
-        actual_hash = _sha256_file(partial, cancel)
-        if actual_hash != expected_sha256:
+        checksum_mismatch = False
+        try:
+            artifact_download.verify_sha256(
+                partial, expected_sha256, hash_file=lambda path: _sha256_file(path, cancel),
+            )
+        except artifact_download.ChecksumMismatch:
+            checksum_mismatch = True
+        if checksum_mismatch:
             partial.unlink(missing_ok=True)
             raise OcrPreparationError(f"{label} SHA-256 校验失败；请重试下载")
     os.replace(partial, destination)
@@ -717,17 +689,14 @@ def _safe_extract_model(
             with tarfile.open(archive_path, mode="r:*") as archive:
                 members = archive.getmembers()
                 for member in members:
-                    relative = PurePosixPath(member.name)
-                    if (
-                        relative.is_absolute()
-                        or ".." in relative.parts
-                        or any(":" in part for part in relative.parts)
-                        or "\\" in member.name
-                        or not (member.isfile() or member.isdir())
-                    ):
+                    try:
+                        artifact_download.archive_relative_path(member.name)
+                    except artifact_download.UnsafeArchivePath:
                         raise OcrPreparationError(
                             f"OCR 模型包包含不安全路径：{member.name}"
-                        )
+                        ) from None
+                    if not (member.isfile() or member.isdir()):
+                        raise OcrPreparationError(f"OCR 模型包包含不安全路径：{member.name}")
                 archive.extractall(stage, members=members)
         except (OSError, tarfile.TarError) as exc:
             raise OcrPreparationError(f"无法解压 OCR 模型：{exc}") from exc
@@ -982,11 +951,13 @@ def _check_disk_space(
             )
     for path, required, labels in grouped.values():
         try:
-            free = shutil.disk_usage(path).free
+            artifact_download.check_free_space(
+                path,
+                required,
+                insufficient=lambda free: OcrPreparationError(
+                    f"磁盘空间不足（{', '.join(labels)}）：{path} 需要至少 "
+                    f"{required:,} 字节，可用 {free:,} 字节。释放空间后可以重试。"
+                ),
+            )
         except OSError as exc:
             raise OcrPreparationError(f"无法检查磁盘空间 {path}：{exc}") from exc
-        if free < required:
-            raise OcrPreparationError(
-                f"磁盘空间不足（{', '.join(labels)}）：{path} 需要至少 "
-                f"{required:,} 字节，可用 {free:,} 字节。释放空间后可以重试。"
-            )
