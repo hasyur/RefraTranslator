@@ -1173,7 +1173,7 @@ def test_real_page_operations_show_local_feedback_and_settle(tmp_path: Path) -> 
     app.processEvents()
     assert warning_rule.property("visible") is False
 
-    assert custom_action.property("text") == "自定义区域"
+    assert custom_action.property("text") == "重新框选区域"
     assert window.findChild(QObject, "captureRegionSelectAction") is None
     assert not any(
         str(item.property("text")) in {"框选区域", "保存区域"}

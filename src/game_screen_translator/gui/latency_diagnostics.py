@@ -45,6 +45,8 @@ def parse_latency_diagnostics(log_text: str) -> dict[str, str | bool]:
     latest: dict[str, str] = {}
     peaks: dict[str, str] = {}
     recent_ocr: list[str] = []
+    recent_ocr_kind = ""
+    recent_ocr_value = ""
     for section in sections:
         if re.match(r"最近(?:（\d+ 条）)?：", section):
             latest = _values(section.split("：", 1)[1], _METRICS)
@@ -55,6 +57,11 @@ def parse_latency_diagnostics(log_text: str) -> dict[str, str | bool]:
             if match:
                 values = _values(match[2], ("总计", *_PHASES))
                 if values:
+                    if "整帧" in match[1]:
+                        recent_ocr_kind = "整帧"
+                    elif "ROI" in match[1]:
+                        recent_ocr_kind = "局部 ROI"
+                    recent_ocr_value = values.get("OCR", "")
                     recent_ocr = [f"最近扫描 · {match[1]}", f"流程总计：{values.get('总计', '未产生')}", *_phase_lines(values)]
 
     ocr_blocks: list[str] = []
@@ -63,6 +70,7 @@ def parse_latency_diagnostics(log_text: str) -> dict[str, str | bool]:
     elif "OCR" in latest:
         ocr_blocks.append(f"最近 OCR 计算：{latest['OCR']}\n扫描阶段统计未产生。")
     window_blocks: list[str] = []
+    scan_p95: dict[str, str] = {}
     for kind in ("局部 ROI", "整帧"):
         candidates = [line for line in lines if line.startswith(f"{kind}累计 ")]
         if not candidates:
@@ -78,6 +86,7 @@ def parse_latency_diagnostics(log_text: str) -> dict[str, str | bool]:
         phases = _values(match[8], _PHASES)
         if not phases:
             continue
+        scan_p95[kind] = match[5]
         window = f"{'最近 ' if match[2] else ''}{match[3]} 个样本"
         window_blocks.append("\n".join([
             f"{kind} · 累计 {match[1]} 次 / {window}",
@@ -102,6 +111,8 @@ def parse_latency_diagnostics(log_text: str) -> dict[str, str | bool]:
     summary = "\n\n".join([block for block in (summary, *window_blocks) if block])
     if not summary:
         summary = "尚无延迟汇总，等待运行结束后刷新。"
+    # Show one recorded window in the overview. The full report keeps both kinds.
+    p95_kind = recent_ocr_kind if recent_ocr_kind in scan_p95 else next(iter(scan_p95), "")
     return {
         "available": available,
         "scope": _SCOPE,
@@ -109,6 +120,10 @@ def parse_latency_diagnostics(log_text: str) -> dict[str, str | bool]:
         "ocr": "\n\n".join(ocr_blocks) if ocr_blocks else "尚无 OCR 流程统计，等待运行结束后刷新。",
         "translation": translation,
         "summary": summary,
+        "recentOcr": recent_ocr_value or latest.get("OCR", ""),
+        "recentLlm": latest.get("LLM", ""),
+        "scanP95": scan_p95.get(p95_kind, ""),
+        "scanP95Kind": p95_kind,
     }
 
 

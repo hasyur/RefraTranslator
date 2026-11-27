@@ -14,9 +14,15 @@ Item {
     property string settingDescription: ""
     property string settingKey: ""
     property bool initialDirty: false
+    property bool flatRows: false
+    property bool glossaryLayout: false
+    property bool showDirtyNote: true
     property bool dirty: false
     property string errorText: ""
     readonly property int entryCount: rows.count
+    readonly property int cellSpacing: 8
+    readonly property int sourcePadding: glossaryLayout ? 12 : 18
+    readonly property int targetPadding: glossaryLayout ? 12 : 6
     signal draftChanged(var entries)
     signal saveRequested(var entries)
 
@@ -49,6 +55,16 @@ Item {
         root.dirty = true
         root.errorText = ""
         root.draftChanged(root.snapshot())
+    }
+
+    function selectRow(rowIndex) {
+        for (let index = 0; index < rows.count; ++index)
+            rows.setProperty(index, "selected", index === rowIndex)
+    }
+
+    function sourceCellWidth(tableWidth) {
+        const split = root.glossaryLayout ? 0.5 : 0.46
+        return Math.max(0, Math.round((tableWidth - cellSpacing) * split))
     }
 
     function collect() {
@@ -85,42 +101,87 @@ Item {
 
     ListModel { id: rows }
 
+    function save() {
+        const value = root.collect()
+        if (value !== null)
+            root.saveRequested(value)
+    }
+
     ColumnLayout {
         anchors.fill: parent
-        spacing: 10
+        spacing: root.flatRows ? 12 : 10
 
         RowLayout {
+            visible: root.glossaryLayout
             Layout.fillWidth: true
-            spacing: 10
+            Layout.topMargin: 12
+            Layout.bottomMargin: 20
+
             Text {
-                text: root.sourceTitle
-                color: root.theme.textDim
-                font.family: root.theme.monoFontFor(text)
-                font.pixelSize: 12
-                font.letterSpacing: 0.8
+                text: "当前游戏术语"
+                color: root.theme.text
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 17
+                font.bold: true
                 Layout.fillWidth: true
             }
             Text {
-                text: root.targetTitle
-                color: root.theme.textDim
-                font.family: root.theme.monoFontFor(text)
+                text: root.entryCount + " 条"
+                color: root.theme.textSoft
+                font.family: root.theme.uiFontFor(text)
                 font.pixelSize: 12
-                font.letterSpacing: 0.8
-                Layout.fillWidth: true
+            }
+        }
+
+        Item {
+            id: columnLabels
+            Layout.fillWidth: true
+            implicitHeight: Math.max(sourceHeading.implicitHeight, targetHeading.implicitHeight)
+
+            Text {
+                id: sourceHeading
+                x: root.flatRows ? root.sourcePadding : 0
+                width: Math.max(0, targetHeading.x - x - root.cellSpacing)
+                text: root.sourceTitle
+                color: root.flatRows ? root.theme.textSoft : root.theme.textDim
+                font.family: root.theme.monoFontFor(text)
+                font.pixelSize: root.flatRows ? 14 : 12
+                font.bold: root.flatRows
+                font.letterSpacing: root.flatRows ? 0 : 0.8
+                elide: Text.ElideRight
+            }
+            Text {
+                id: targetHeading
+                x: root.flatRows
+                   ? root.sourceCellWidth(columnLabels.width) + root.cellSpacing + root.targetPadding
+                   : (columnLabels.width + 10
+                      + sourceHeading.implicitWidth - implicitWidth) / 2
+                width: Math.max(0, columnLabels.width - x)
+                text: root.targetTitle
+                color: root.flatRows ? root.theme.textSoft : root.theme.textDim
+                font.family: root.theme.monoFontFor(text)
+                font.pixelSize: root.flatRows ? 14 : 12
+                font.bold: root.flatRows
+                font.letterSpacing: root.flatRows ? 0 : 0.8
+                elide: Text.ElideRight
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.preferredHeight: root.glossaryLayout ? rows.count * 60 : -1
+            Layout.maximumHeight: root.glossaryLayout && rows.count > 0
+                                  ? rows.count * 60 : Number.POSITIVE_INFINITY
             color: "transparent"
             border.color: root.theme.line
+            border.width: root.flatRows ? 0 : 1
 
             ListView {
                 id: list
                 anchors.fill: parent
-                anchors.margins: 1
-                clip: true
+                anchors.margins: root.flatRows ? 0 : 1
+                clip: !root.flatRows || contentHeight > height + 1
                 spacing: 1
                 model: rows
                 boundsBehavior: Flickable.StopAtBounds
@@ -133,17 +194,20 @@ Item {
                     required property bool selected
 
                     width: list.width
-                    height: 54
-                    color: selected
+                    height: root.flatRows ? 59 : 54
+                    color: root.flatRows ? "transparent" : selected
                            ? Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.08)
                            : index % 2 ? Qt.rgba(root.theme.text.r, root.theme.text.g, root.theme.text.b, 0.018) : "transparent"
-                    border.color: selected ? root.theme.accent : "transparent"
+                    border.color: !root.flatRows && selected ? root.theme.accent : "transparent"
                     focus: false
                     activeFocusOnTab: true
 
                     Keys.onPressed: event => {
                         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                            rows.setProperty(index, "selected", !selected)
+                            if (root.flatRows)
+                                root.selectRow(index)
+                            else
+                                rows.setProperty(index, "selected", !selected)
                             event.accepted = true
                         }
                     }
@@ -152,16 +216,47 @@ Item {
                         anchors.fill: parent
                         onClicked: {
                             rowItem.forceActiveFocus()
-                            rows.setProperty(rowItem.index, "selected", !rowItem.selected)
+                            if (root.flatRows)
+                                root.selectRow(rowItem.index)
+                            else
+                                rows.setProperty(rowItem.index, "selected", !rowItem.selected)
                         }
                     }
 
-                    RowLayout {
+                    Rectangle {
+                        visible: root.flatRows && rowItem.selected
                         anchors.fill: parent
-                        anchors.margins: 6
-                        spacing: 8
+                        anchors.bottomMargin: 11
+                        color: root.flatRows ? root.theme.actionSurface : "transparent"
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: 3
+                            color: root.theme.accentText
+                        }
+                    }
+
+                    Rectangle {
+                        visible: root.flatRows
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 10
+                        height: 1
+                        color: root.theme.line
+                    }
+
+                    RowLayout {
+                        id: cells
+                        anchors.fill: parent
+                        anchors.margins: root.flatRows ? 0 : 6
+                        anchors.bottomMargin: root.flatRows ? 11 : 6
+                        spacing: root.cellSpacing
 
                         Text {
+                            visible: !root.flatRows
                             text: String(rowItem.index + 1).padStart(2, "0")
                             color: rowItem.selected ? root.theme.accentText : root.theme.textDim
                             font.family: root.theme.monoFontFor(text)
@@ -173,10 +268,19 @@ Item {
                             theme: root.theme
                             settingDescription: root.settingDescription
                             settingKey: root.settingKey + "-source-" + String(rowItem.index)
+                            tableCell: root.flatRows
+                            leftPadding: root.flatRows ? root.sourcePadding : 12
+                            font.pixelSize: root.flatRows ? 17 : 15
                             z: 1
                             text: rowItem.source
                             accessibleName: root.sourceTitle + " " + String(rowItem.index + 1)
-                            Layout.fillWidth: true
+                            Layout.fillWidth: !root.flatRows
+                            Layout.preferredWidth: root.flatRows ? root.sourceCellWidth(cells.width) : -1
+                            Layout.minimumWidth: 0
+                            onActiveFocusChanged: {
+                                if (root.flatRows && activeFocus)
+                                    root.selectRow(rowItem.index)
+                            }
                             onTextEdited: {
                                 rows.setProperty(rowItem.index, "source", text)
                                 root.markDirty()
@@ -187,10 +291,18 @@ Item {
                             theme: root.theme
                             settingDescription: root.settingDescription
                             settingKey: root.settingKey + "-target-" + String(rowItem.index)
+                            tableCell: root.flatRows
+                            leftPadding: root.flatRows ? root.targetPadding : 12
+                            font.pixelSize: root.flatRows ? 17 : 15
                             z: 1
                             text: rowItem.target
                             accessibleName: root.targetTitle + " " + String(rowItem.index + 1)
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            onActiveFocusChanged: {
+                                if (root.flatRows && activeFocus)
+                                    root.selectRow(rowItem.index)
+                            }
                             onTextEdited: {
                                 rows.setProperty(rowItem.index, "target", text)
                                 root.markDirty()
@@ -214,7 +326,7 @@ Item {
         }
 
         Text {
-            visible: root.errorText.length > 0 || root.dirty
+            visible: root.errorText.length > 0 || (root.showDirtyNote && root.dirty)
             text: root.errorText.length > 0 ? root.errorText : "有尚未保存的更改。"
             color: root.errorText.length > 0 ? root.theme.danger : root.theme.amber
             font.family: root.theme.uiFontFor(text)
@@ -229,15 +341,19 @@ Item {
             PrismButton {
                 objectName: root.theme.active ? ("addPairRowButton") : ""
                 theme: root.theme
-                text: "添加一行"
+                text: root.flatRows ? "＋ 添加一行" : "添加一行"
+                quiet: root.flatRows
+                tone: root.flatRows ? "accent" : "neutral"
                 onClicked: {
                     rows.append({"source": "", "target": "", "selected": false})
                     root.markDirty()
                 }
             }
+            Item { Layout.fillWidth: root.glossaryLayout; visible: root.glossaryLayout }
             PrismButton {
                 theme: root.theme
                 text: "删除选中行"
+                quiet: root.flatRows
                 onClicked: {
                     let removed = 0
                     for (let index = rows.count - 1; index >= 0; --index) {
@@ -253,17 +369,33 @@ Item {
                     }
                 }
             }
-            Item { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true; visible: !root.glossaryLayout }
             PrismButton {
+                visible: !root.glossaryLayout
                 theme: root.theme
                 primary: true
+                angular: root.flatRows
+                Layout.preferredWidth: root.flatRows ? 181 : -1
                 text: root.saveText
-                onClicked: {
-                    const value = root.collect()
-                    if (value !== null)
-                        root.saveRequested(value)
-                }
+                onClicked: root.save()
             }
+        }
+
+        Item {
+            visible: root.glossaryLayout
+            Layout.fillHeight: true
+        }
+
+        PrismButton {
+            visible: root.glossaryLayout
+            objectName: root.theme.active && root.glossaryLayout ? "saveGlossaryAction" : ""
+            theme: root.theme
+            text: root.saveText
+            primary: true
+            angular: true
+            Layout.fillWidth: true
+            Layout.preferredHeight: 39
+            onClicked: root.save()
         }
     }
 }

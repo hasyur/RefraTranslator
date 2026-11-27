@@ -9,6 +9,7 @@ CheckBox {
     required property var theme
     property string settingDescription: ""
     property string settingKey: ""
+    property bool trailingIndicator: false
 
     implicitHeight: 42
     spacing: 11

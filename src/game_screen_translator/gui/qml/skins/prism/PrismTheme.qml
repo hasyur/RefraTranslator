@@ -37,6 +37,11 @@ QtObject {
     readonly property color navigationText: text
     readonly property color navigationTextDim: textDim
     readonly property color headerSurface: refraDark ? "#05183f" : "#FFFFFF"
+    readonly property color workspaceSurface: refraDark ? "#0b1c43" : "#F4F7FC"
+    readonly property color workspaceRaised: refraDark ? "#0e2247" : "#EDF3FB"
+    readonly property color controlSurface: refraDark ? "#091a38" : "#FFFFFF"
+    readonly property color actionSurface: refraDark ? "#173969" : "#DCEBFF"
+    readonly property color actionEdge: refraDark ? "#598BB4" : "#5189BD"
     readonly property color inputSurface: refraDark ? "#071c43" : "#F5F8FD"
     readonly property color inputTrack: refraDark ? "#123166" : "#E4ECF8"
     readonly property color previewSurface: refraDark ? "#020d27" : "#F4F8FF"
@@ -45,6 +50,7 @@ QtObject {
     readonly property color buttonPrimaryText: "#ffffff"
 
     readonly property bool wrapUnavailableBadge: true
+    readonly property bool sliderSlanted: true
     readonly property int sliderTrackHeight: 6
     readonly property int sliderTrackBorder: 1
     readonly property int sliderPressedAngle: 0

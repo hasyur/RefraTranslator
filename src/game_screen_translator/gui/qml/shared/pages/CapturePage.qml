@@ -11,6 +11,8 @@ Item {
     required property var theme
     required property var workbench
     required property var appShell
+    readonly property bool prism: !theme.dohna
+    readonly property bool compactForm: prism && height < 540
     property int transitionSerial: 0
     property bool pageMotionEnabled: false
     property bool regionSelectionRequested: false
@@ -65,6 +67,18 @@ Item {
         }
     }
 
+    function selectRegion() {
+        root.regionSelectionRequested = true
+        root.regionSelectionWasHidden = false
+        root.regionSelectionSaved = false
+        root.workbench.selectRegion()
+    }
+
+    function useFullScreen() {
+        root.workbench.useFullScreen()
+        root.visualAction("scan")
+    }
+
     function updateRegion(field, value) {
         let left = root.workbench.captureLeft
         let top = root.workbench.captureTop
@@ -79,7 +93,7 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        spacing: 16
+        spacing: root.prism ? 0 : 16
 
         PrismPanel {
             objectName: root.theme.active ? ("capturePrimaryPanel") : ""
@@ -89,89 +103,26 @@ Item {
             motionEnabled: root.pageMotionEnabled && root.visible
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumWidth: 380
+            Layout.minimumWidth: root.prism ? 328 : 380
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 16
+                spacing: root.prism ? 0 : 16
 
                 SectionHeader {
                     theme: root.theme
-                    title: "捕获几何"
-                    meta: "CONFIGURATION"
+                    title: root.prism ? "捕获范围" : "捕获几何"
+                    englishTitle: root.prism ? "RANGE" : ""
+                    meta: root.prism ? "比例示意" : "CONFIGURATION"
                     Layout.fillWidth: true
                 }
 
-                Rectangle {
-                    objectName: root.theme.active ? ("captureGeometrySurface") : ""
+                Shared.CaptureGeometry {
+                    theme: root.theme
+                    workbench: root.workbench
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    color: root.theme.panel
-                    border.color: root.theme.line
-
-                    Item {
-                        id: geometryStage
-                        objectName: root.theme.active ? ("captureGeometryStage") : ""
-                        anchors.fill: parent
-                        anchors.margins: 28
-
-                        Rectangle {
-                            objectName: root.theme.active ? ("captureDisplayOutline") : ""
-                            anchors.fill: parent
-                            color: "transparent"
-                            border.color: root.theme.line
-                            border.width: 1
-                        }
-
-                        Rectangle {
-                            id: captureRegionPreview
-                            objectName: root.theme.active ? ("captureRegionPreview") : ""
-                            readonly property real scaledWidth: parent.width
-                                                                * root.workbench.captureWidth
-                                                                / Math.max(1, root.workbench.captureDisplayWidth)
-                            readonly property real scaledHeight: parent.height
-                                                                 * root.workbench.captureHeight
-                                                                 / Math.max(1, root.workbench.captureDisplayHeight)
-                            visible: root.workbench.customRegion
-                                     && root.workbench.captureDisplayWidth > 0
-                                     && root.workbench.captureDisplayHeight > 0
-                            width: Math.min(parent.width, Math.max(2, scaledWidth))
-                            height: Math.min(parent.height, Math.max(2, scaledHeight))
-                            x: Math.max(0, Math.min(
-                                parent.width - width,
-                                parent.width * root.workbench.captureLeft
-                                / Math.max(1, root.workbench.captureDisplayWidth)
-                            ))
-                            y: Math.max(0, Math.min(
-                                parent.height - height,
-                                parent.height * root.workbench.captureTop
-                                / Math.max(1, root.workbench.captureDisplayHeight)
-                            ))
-                            color: Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.07)
-                            border.color: root.theme.accent
-                            border.width: 2
-                        }
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.workbench.customRegion ? root.workbench.captureSummary : "整个显示器"
-                            color: root.theme.text
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 14
-                        }
-
-                        Text {
-                            anchors.left: parent.left
-                            anchors.bottom: parent.bottom
-                            anchors.margins: 12
-                            text: "按比例保存，随分辨率换算 · 非实时画面"
-                            color: root.theme.textDim
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: 13
-                        }
-                    }
                 }
-
             }
         }
 
@@ -183,8 +134,9 @@ Item {
             transitionSerial: root.transitionSerial
             motionEnabled: root.pageMotionEnabled && root.visible
             // Two 144px steppers, 12px column gap, 20px scroll lane and padding.
-            Layout.preferredWidth: 364
-            Layout.minimumWidth: 364
+            rightPadding: root.prism ? 9 : padding
+            Layout.preferredWidth: root.prism ? 384 : 364
+            Layout.minimumWidth: root.prism ? 360 : 364
             Layout.fillHeight: true
 
             Flickable {
@@ -207,6 +159,8 @@ Item {
                 }
                 objectName: root.theme.active ? ("captureSettingsScroll") : ""
                 anchors.fill: parent
+                // Use the panel's lower inset for extra viewport space at shorter heights.
+                anchors.bottomMargin: root.prism ? -16 : 0
                 contentWidth: width
                 contentHeight: form.implicitHeight
                 clip: true
@@ -218,16 +172,28 @@ Item {
                 ColumnLayout {
                     id: form
                     width: parent.width - captureBar.contentInset
-                    spacing: 12
+                    spacing: root.compactForm ? 3 : root.prism ? 10 : 12
 
                     SectionHeader {
+                        objectName: root.theme.active ? "captureRegionHeader" : ""
                         theme: root.theme
-                        title: "捕获区域"
-                        meta: root.workbench.settingsDirty ? "UNSAVED" : "SAVED"
+                        title: root.prism ? "区域设置" : "捕获区域"
+                        englishTitle: root.prism ? "REGION" : ""
+                        meta: root.prism ? (root.workbench.captureDirty ? "• 未保存" : "• 已保存")
+                                         : (root.workbench.settingsDirty ? "UNSAVED" : "SAVED")
                         Layout.fillWidth: true
                     }
 
+                    Shared.ReadingFieldLabel {
+                        visible: root.prism
+                        theme: root.theme
+                        title: "目标显示器"
+                        description: "选择要捕获游戏画面的显示器。"
+                        settingKey: "capture-monitor"
+                        Layout.topMargin: root.compactForm ? 6 : 20
+                    }
                     Shared.SettingLabel {
+                        visible: !root.prism
                         theme: root.theme
                         title: "目标显示器"
                         meta: "PHYSICAL DISPLAY"
@@ -235,6 +201,7 @@ Item {
                         settingKey: "capture-monitor"
                     }
                     PrismComboBox {
+                        objectName: root.theme.active ? "captureMonitorSelector" : ""
                         theme: root.theme
                         accessibleName: "目标显示器"
                         settingDescription: "选择要捕获游戏画面的显示器。"
@@ -242,15 +209,49 @@ Item {
                         model: root.workbench.monitorNames
                         currentIndex: root.workbench.monitorIndex
                         enabled: root.workbench.hasProfile && model.length > 0
+                        displayText: root.prism && currentIndex >= 0
+                                     ? "显示器 " + (currentIndex + 1) + "     "
+                                       + root.workbench.captureDisplayWidth + " × " + root.workbench.captureDisplayHeight
+                                     : currentText
                         Layout.fillWidth: true
+                        Layout.preferredHeight: root.compactForm ? 40 : root.prism ? 46 : implicitHeight
                         onActivated: index => root.workbench.setMonitorIndex(index)
                     }
 
+                    Shared.ReadingFieldLabel {
+                        visible: root.prism
+                        theme: root.theme
+                        title: "捕获模式"
+                        Layout.topMargin: root.compactForm ? 7 : 16
+                    }
+                    Shared.ReadingSegmentedControl {
+                        visible: root.prism
+                        theme: root.theme
+                        firstText: "整个显示器"
+                        secondText: "自定义区域"
+                        firstObjectName: root.prism ? "captureScanAction" : ""
+                        secondObjectName: "captureRegionModeAction"
+                        firstDescription: "将捕获范围设为所选显示器的整个画面。"
+                        secondDescription: "框选或编辑像素值来设置区域，按显示器比例保存并随分辨率换算。"
+                        firstSettingKey: "capture-fullscreen"
+                        secondSettingKey: "capture-custom"
+                        outlined: true
+                        currentIndex: root.workbench.customRegion ? 1 : 0
+                        enabled: root.workbench.hasProfile
+                        onActivated: index => {
+                            if (index === 0)
+                                root.useFullScreen()
+                            else if (!root.workbench.customRegion)
+                                root.selectRegion()
+                        }
+                    }
+
                     RowLayout {
+                        visible: !root.prism
                         Layout.fillWidth: true
                         spacing: 8
                         PrismButton {
-                            objectName: root.theme.active ? ("captureScanAction") : ""
+                            objectName: root.theme.active && !root.prism ? "captureScanAction" : ""
                             theme: root.theme
                             text: "整个显示器"
                             settingDescription: "将捕获范围设为所选显示器的整个画面。"
@@ -258,13 +259,10 @@ Item {
                             primary: !root.workbench.customRegion
                             enabled: root.workbench.hasProfile
                             Layout.fillWidth: true
-                            onClicked: {
-                                root.workbench.useFullScreen()
-                                root.visualAction("scan")
-                            }
+                            onClicked: root.useFullScreen()
                         }
                         PrismButton {
-                            objectName: root.theme.active ? ("captureCustomAction") : ""
+                            objectName: root.theme.active && !root.prism ? "captureCustomAction" : ""
                             theme: root.theme
                             text: "自定义区域"
                             settingDescription: "框选或编辑像素值来设置区域，按显示器比例保存并随分辨率换算。"
@@ -272,12 +270,42 @@ Item {
                             primary: root.workbench.customRegion
                             enabled: root.workbench.hasProfile
                             Layout.fillWidth: true
-                            onClicked: {
-                                root.regionSelectionRequested = true
-                                root.regionSelectionWasHidden = false
-                                root.regionSelectionSaved = false
-                                root.workbench.selectRegion()
-                            }
+                            onClicked: root.selectRegion()
+                        }
+                    }
+
+                    Rectangle {
+                        visible: root.prism
+                        color: root.theme.line
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        Layout.topMargin: root.compactForm ? 5 : 20
+                        Layout.bottomMargin: root.compactForm ? 3 : 6
+                    }
+                    RowLayout {
+                        visible: root.prism
+                        Layout.fillWidth: true
+                        Layout.bottomMargin: root.compactForm ? 2 : 5
+                        Shared.ReadingFieldLabel {
+                            theme: root.theme
+                            title: "坐标微调"
+                            Layout.fillWidth: false
+                        }
+                        Text {
+                            text: "分辨率变化时，选区按比例缩放"
+                            color: root.theme.textSoft
+                            font.family: root.theme.uiFontFor(text)
+                            font.pixelSize: 12
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                        }
+                        Text {
+                            text: "px"
+                            color: root.theme.textSoft
+                            font.family: root.theme.monoFont
+                            font.pixelSize: 12
                         }
                     }
 
@@ -286,13 +314,22 @@ Item {
                         Layout.fillWidth: true
                         columns: 2
                         columnSpacing: 12
-                        rowSpacing: 12
+                        rowSpacing: root.compactForm ? 6 : root.prism ? 8 : 12
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: root.compactForm ? 4 : 6
 
+                            Shared.ReadingFieldLabel {
+                                visible: root.prism
+                                small: true
+                                theme: root.theme
+                                title: "左边界  X"
+                                description: "设置自定义捕获区域的左侧位置。"
+                                settingKey: "capture-left"
+                            }
                             Shared.SettingLabel {
+                                visible: !root.prism
                                 theme: root.theme
                                 title: "左边界"
                                 meta: "PIXELS"
@@ -312,15 +349,26 @@ Item {
                                 suffix: "px"
                                 enabled: root.workbench.hasProfile && root.workbench.customRegion
                                 Layout.fillWidth: true
+                                Layout.preferredWidth: root.prism ? -1 : compactWidth
+                                Layout.maximumWidth: root.prism ? Number.POSITIVE_INFINITY : compactWidth
                                 onEdited: value => root.updateRegion("left", value)
                             }
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: root.compactForm ? 4 : 6
 
+                            Shared.ReadingFieldLabel {
+                                visible: root.prism
+                                small: true
+                                theme: root.theme
+                                title: "上边界  Y"
+                                description: "设置自定义捕获区域的上侧位置。"
+                                settingKey: "capture-top"
+                            }
                             Shared.SettingLabel {
+                                visible: !root.prism
                                 theme: root.theme
                                 title: "上边界"
                                 meta: "PIXELS"
@@ -340,15 +388,26 @@ Item {
                                 suffix: "px"
                                 enabled: root.workbench.hasProfile && root.workbench.customRegion
                                 Layout.fillWidth: true
+                                Layout.preferredWidth: root.prism ? -1 : compactWidth
+                                Layout.maximumWidth: root.prism ? Number.POSITIVE_INFINITY : compactWidth
                                 onEdited: value => root.updateRegion("top", value)
                             }
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: root.compactForm ? 4 : 6
 
+                            Shared.ReadingFieldLabel {
+                                visible: root.prism
+                                small: true
+                                theme: root.theme
+                                title: "宽度  W"
+                                description: "设置自定义捕获区域的宽度。"
+                                settingKey: "capture-width"
+                            }
                             Shared.SettingLabel {
+                                visible: !root.prism
                                 theme: root.theme
                                 title: "宽度"
                                 meta: "PIXELS"
@@ -368,15 +427,26 @@ Item {
                                 suffix: "px"
                                 enabled: root.workbench.hasProfile && root.workbench.customRegion
                                 Layout.fillWidth: true
+                                Layout.preferredWidth: root.prism ? -1 : compactWidth
+                                Layout.maximumWidth: root.prism ? Number.POSITIVE_INFINITY : compactWidth
                                 onEdited: value => root.updateRegion("width", value)
                             }
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: root.compactForm ? 4 : 6
 
+                            Shared.ReadingFieldLabel {
+                                visible: root.prism
+                                small: true
+                                theme: root.theme
+                                title: "高度  H"
+                                description: "设置自定义捕获区域的高度。"
+                                settingKey: "capture-height"
+                            }
                             Shared.SettingLabel {
+                                visible: !root.prism
                                 theme: root.theme
                                 title: "高度"
                                 meta: "PIXELS"
@@ -396,11 +466,28 @@ Item {
                                 suffix: "px"
                                 enabled: root.workbench.hasProfile && root.workbench.customRegion
                                 Layout.fillWidth: true
+                                Layout.preferredWidth: root.prism ? -1 : compactWidth
+                                Layout.maximumWidth: root.prism ? Number.POSITIVE_INFINITY : compactWidth
                                 onEdited: value => root.updateRegion("height", value)
                             }
                         }
                     }
 
+                    PrismButton {
+                        objectName: root.theme.active && root.prism ? "captureCustomAction" : ""
+                        visible: root.prism
+                        theme: root.theme
+                        text: root.workbench.customRegion ? "重新框选区域" : "框选自定义区域"
+                        settingDescription: "在所选显示器上拖动以框选捕获区域。"
+                        settingKey: "capture-select"
+                        primary: true
+                        angular: true
+                        enabled: root.workbench.hasProfile && root.workbench.monitorNames.length > 0
+                        Layout.fillWidth: true
+                        Layout.topMargin: root.compactForm ? 3 : 10
+                        Layout.preferredHeight: 43
+                        onClicked: root.selectRegion()
+                    }
                 }
             }
         }

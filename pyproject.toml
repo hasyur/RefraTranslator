@@ -64,6 +64,7 @@ version = {attr = "game_screen_translator._version.__version__"}
   "qml/skins/prism/components/qmldir",
   "qml/skins/prism/pages/qmldir",
   "qml/skins/prism/assets/*.png",
+  "qml/skins/prism/assets/*.jpg",
   "qml/skins/dohna/*.qml",
   "qml/skins/dohna/components/*.qml",
   "qml/skins/dohna/pages/*.qml",

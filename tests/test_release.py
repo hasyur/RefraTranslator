@@ -140,6 +140,7 @@ def test_release_metadata_bundles_the_native_qml_workbench() -> None:
         "qml/skins/prism/components/qmldir",
         "qml/skins/prism/pages/qmldir",
         "qml/skins/prism/assets/*.png",
+        "qml/skins/prism/assets/*.jpg",
         "qml/skins/dohna/*.qml",
         "qml/skins/dohna/components/*.qml",
         "qml/skins/dohna/pages/*.qml",
@@ -149,6 +150,7 @@ def test_release_metadata_bundles_the_native_qml_workbench() -> None:
     manifest = (PROJECT_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
     assert "recursive-include src/game_screen_translator/gui/qml *.qml qmldir" in manifest
     assert "recursive-include src/game_screen_translator/gui/qml/skins/prism/assets *.png" in manifest
+    assert "recursive-include src/game_screen_translator/gui/qml/skins/prism/assets *.jpg" in manifest
     assert "include src/game_screen_translator/gui/assets/*.ico" in manifest
 
 
@@ -200,11 +202,15 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
     expected = {
         path.relative_to(qml_root).as_posix(): path.read_bytes()
         for path in qml_root.rglob("*")
-        if path.is_file() and (path.suffix in {".qml", ".png"} or path.name == "qmldir")
+        if path.is_file() and (path.suffix in {".qml", ".png", ".jpg"} or path.name == "qmldir")
     }
     assert {name for name in expected if name.endswith(".png")} == {
         "skins/prism/assets/refra-hero-dark.png",
         "skins/prism/assets/refra-prism.png",
+    }
+    assert {name for name in expected if name.endswith(".jpg")} == {
+        "skins/prism/assets/overlay-scene.jpg",
+        "skins/prism/assets/overlay-scene-blurred.jpg",
     }
     qml_prefix = "game_screen_translator/gui/qml/"
     icon_suffix = "game_screen_translator/gui/assets/refra-translator.ico"

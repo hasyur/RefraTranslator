@@ -214,21 +214,22 @@ def test_prism_cache_full_width_long_hits_and_collapsed_draft(
             min(64, max(48, width * 0.052)), abs=1,
         )
         assert summary.isVisible() and hit_list.isVisible()
-        assert correction_panel.height() == pytest.approx(92, abs=1)
+        assert correction_panel.height() == pytest.approx(78, abs=1)
         assert editor.isVisible() is False
         assert editor.property("entryCount") == 1 and editor.property("dirty") is True
         assert controller.correctionsDirty is True
 
         values = [_find_quick_item(window, f"cacheMetricValue-{i}") for i in range(4)]
-        assert [value.property("text") for value in values] == ["4649", "10882", "12345678", "0"]
+        assert [value.property("text") for value in values] == ["4,649", "10,882", "12,345,678", "0"]
         refresh = _find_quick_item(window, "cacheRefreshStatsButton")
         assert refresh is not None and refresh.isEnabled()
-        refresh_left = refresh.mapToItem(summary, QPointF(0, 0)).x()
+        refresh_origin = refresh.mapToItem(summary, QPointF(0, 0))
+        assert refresh_origin.y() + refresh.height() < 0
         for value in values:
             origin = value.mapToItem(summary, QPointF(0, 0))
-            assert origin.x() + value.width() < refresh_left
+            assert origin.x() + value.width() <= summary.width()
             assert value.property("truncated") is False
-        assert QColor(values[0].property("color")).name() == (
+        assert QColor(values[1].property("color")).name() == (
             "#075bff" if theme_name == "light" else "#00d9ff"
         )
         screenshot_dir = os.environ.get("REFRA_CACHE_SCREENSHOT_DIR")
@@ -239,17 +240,24 @@ def test_prism_cache_full_width_long_hits_and_collapsed_draft(
             assert window.grabWindow().save(str(screenshot))
 
         observed_lines = []
+        axis_maximum = float(hit_list.property("axisMaximum"))
+        plot_width = float(hit_list.property("plotWidth"))
+        assert axis_maximum >= max(hit_counts)
         for index, expected in enumerate(sources):
             source = _find_quick_item(window, f"cacheHitSource-{index}")
             count = _find_quick_item(window, f"cacheHitCount-{index}")
-            assert source is not None and count is not None
+            bar = _find_quick_item(window, f"cacheHitBar-{index}")
+            assert source is not None and count is not None and bar is not None
             assert source.property("text") == expected
             assert source.property("truncated") is False
-            assert count.property("text") == f"{hit_counts[index]} 次"
-            row = source.parentItem().parentItem()
+            assert count.property("text") == f"{hit_counts[index]:,}"
+            assert bar.width() == pytest.approx(max(1, plot_width * hit_counts[index] / axis_maximum))
+            assert bar.x() == pytest.approx(hit_list.property("plotX"))
+            row = source.parentItem()
             source_x = source.mapToItem(row, QPointF(0, 0)).x()
             count_x = count.mapToItem(row, QPointF(0, 0)).x()
-            assert source_x + source.width() <= count_x
+            assert source_x + source.width() <= bar.x()
+            assert bar.x() + bar.width() < count_x
             assert count_x + count.width() <= row.width()
             assert count.property("contentWidth") <= count.width() + 0.5
             assert float(count.property("paintedWidth")) <= count.width() + 0.5
@@ -529,11 +537,12 @@ def test_cache_page_hides_numeric_metrics_without_a_profile(tmp_path: Path) -> N
         for item in window.findChildren(QObject)
         if item.property("visible") is True and item.property("text") is not None
     }
-    assert "尚未选择 Profile" in visible_text
+    assert "尚未选择游戏配置" in visible_text
+    assert "0 条已保存" not in visible_text
     no_profile = _find_quick_item(window, "cacheNoProfileState")
     assert no_profile is not None and no_profile.isVisible()
-    for label in ("CACHE · UNAVAILABLE", "尚未选择 Profile", "没有真实缓存统计来源；请先在 HOME 创建或选择一个 Profile。"):
-        text_item = _visible_text_items(window, label)[0]
+    for label in ("CACHE", "尚未选择游戏配置", "请先在总览创建或选择游戏配置。"):
+        text_item = _visible_text_items(no_profile, label)[0]
         origin = text_item.mapToItem(no_profile, QPointF(0, 0))
         assert origin.x() >= 0 and origin.y() >= 0
         assert origin.x() + text_item.width() <= no_profile.width() + 0.5

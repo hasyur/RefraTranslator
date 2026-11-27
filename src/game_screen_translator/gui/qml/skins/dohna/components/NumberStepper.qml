@@ -18,6 +18,7 @@ GridLayout {
     property string rowTitle: ""
     property string rowMeta: ""
     property bool compact: false
+    property bool flat: false
     readonly property bool detailed: false
     readonly property bool stackedDetails: false
     readonly property real compactWidth: compact ? 144 : suffix.length > 0 ? 200 : 176

@@ -712,6 +712,13 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
+                    Rectangle {
+                        objectName: prism.active ? "prismWorkspaceSurface" : ""
+                        anchors.fill: parent
+                        visible: !root.fullCanvasHome
+                        color: prism.workspaceSurface
+                    }
+
                     Item {
                         id: pageContentMotion
                         objectName: prism.active ? ("pageContentMotion") : ""
@@ -722,11 +729,15 @@ Item {
                         }
 
                         StackLayout {
+                            readonly property bool readingPage: ["CAPTURE", "OCR", "TRANSLATION"].includes(root.visualPage)
+                            readonly property int defaultInset: root.fullCanvasHome ? 0 : root.width < 1100 ? 10 : 14
                             objectName: prism.active ? ("pageStack") : ""
                             anchors.fill: parent
-                            anchors.margins: root.fullCanvasHome ? 0
-                                              : (root.width < 1100 ? 10 : 14)
-                                              
+                            anchors.margins: defaultInset
+                            anchors.leftMargin: readingPage ? 0 : defaultInset
+                            anchors.rightMargin: readingPage ? 0 : defaultInset
+                            anchors.topMargin: readingPage ? 4 : defaultInset
+
                             currentIndex: root.pageIndex(root.boundWorkbench.currentPage)
 
                             HomePage {
@@ -775,7 +786,7 @@ Item {
                                 pageMotionEnabled: root.pageMotionEnabled
                                 onVisualAction: action => root.pulseVisualAction(action)
                             }
-                            OverlayPage {
+                            PrismOverlayPage {
                                 objectName: prism.active ? ("overlayPage") : ""
                                 theme: prism
                                 appShell: root.appShell

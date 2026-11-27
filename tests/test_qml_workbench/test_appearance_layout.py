@@ -398,6 +398,7 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         "capture-monitor": {"label", "control"},
         "capture-fullscreen": {"control"},
         "capture-custom": {"control"},
+        "capture-select": {"control"},
         "capture-left": {"label", "control"},
         "capture-top": {"label", "control"},
         "capture-width": {"label", "control"},
@@ -426,7 +427,7 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         "settings-stable-rescan": {"control"},
         "settings-idle-rescan": {"control"},
         "settings-ocr-cooldown": {"control"},
-        "settings-browser-overlay": {"label", "control"},
+        "settings-browser-overlay": {"control"},
         "settings-debug-border": {"control"},
     }
 
@@ -455,11 +456,17 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
     assert set(hint_items) == {
         (key, part) for key, parts in expected_parts.items() for part in parts
     }
-    expected_counts = {key_and_part: 1 for key_and_part in hint_items}
-    expected_counts[("translation-backend", "control")] = 2
-    assert {
-        key_and_part: len(items) for key_and_part, items in hint_items.items()
-    } == expected_counts
+    # The reading pages instantiate both skin-specific field labels. Only the
+    # visible label of each setting may compete for a pointer or display a hint.
+    for page in ("CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "SETTINGS"):
+        controller.setPage(page)
+        app.processEvents()
+        for key, items in hint_items.items():
+            visible_count = sum(item.property("target").isVisible() for item in items)
+            limit = 2 if key == ("translation-backend", "control") else 1
+            assert visible_count <= limit, (page, key, visible_count)
+    controller.setPage("HOME")
+    app.processEvents()
     assert all(
         hint.property("description")
         and any(
@@ -509,9 +516,9 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
             item
             for item in editor.findChildren(QObject)
             if item.metaObject().indexOfProperty("settingDescription") >= 0
-            and str(item.property("text")) in action_texts
+            and str(item.property("text")).removeprefix("＋ ") in action_texts
         ]
-        assert {str(action.property("text")) for action in actions} == action_texts
+        assert {str(action.property("text")).removeprefix("＋ ") for action in actions} == action_texts
         for action in actions:
             assert action.property("settingDescription") == ""
             assert action.property("settingKey") == ""
@@ -599,8 +606,9 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         "settingHint-settings-poll-fps-control"
     )
     assert stepper.objectName() == "settingsCalibrationStepper"
-    assert stepper.property("stackedDetails") is True
-    assert float(stepper.property("width")) > float(stepper.property("compactWidth"))
+    assert stepper.property("compact") is True
+    assert stepper.property("flat") is True
+    assert stepper.width() == stepper.property("compactWidth")
     direct_control_names = {
         "numberStepperDecrease",
         "numberStepperEditor",
@@ -1009,36 +1017,32 @@ def test_real_number_steppers_stay_compact_in_wide_panels(tmp_path: Path) -> Non
     assert float(settings_panel.property("width")) > 3 * max(
         float(stepper.property("compactWidth")) for stepper in steppers
     )
-    detailed_steppers = []
     for stepper in steppers:
         width = float(stepper.property("width"))
         compact_width = float(stepper.property("compactWidth"))
-        if str(stepper.property("settingKey")).startswith("capture-"):
+        setting_key = str(stepper.property("settingKey"))
+        if setting_key.startswith("capture-"):
             assert stepper.property("compact") is True
             assert compact_width == 144
+            assert width >= compact_width
+        elif setting_key.startswith("settings-"):
+            assert stepper.property("compact") is True
+            assert stepper.property("flat") is True
+            assert width == compact_width == 144
         else:
             assert stepper.property("compact") is False
             assert compact_width in {176.0, 200.0}
-        if stepper.property("detailed") is True:
-            detailed_steppers.append(stepper)
-            assert width > compact_width
-            parent = stepper.parentItem()
-            assert parent is not None
-            origin = stepper.mapToItem(parent, QPointF(0, 0))
-            assert origin.x() >= -0.5
-            assert origin.x() + width <= parent.width() + 0.5
-            title = stepper.findChild(QObject, "numberStepperRowTitle")
-            assert title is not None
-            assert title.property("text") == stepper.property("rowTitle")
+            if stepper.property("flat") is True:
+                assert width >= compact_width
+            else:
+                assert width == compact_width
+        if stepper.isEnabled():
             value = int(stepper.property("value"))
             assert int(stepper.property("minimum")) <= value <= int(stepper.property("maximum"))
-        else:
-            assert width == compact_width
 
-    assert detailed_steppers
     calibration_stepper = window.findChild(QObject, "settingsCalibrationStepper")
     assert calibration_stepper is not None and calibration_stepper.isVisible()
-    calibration_title = calibration_stepper.findChild(QObject, "numberStepperRowTitle")
+    calibration_title = calibration_stepper.parentItem().findChild(QObject, "prismSettingsScheduleLabel")
     assert calibration_title is not None and calibration_title.isVisible()
     assert calibration_title.property("text") == "画面变化轮询"
     increase = calibration_stepper.findChild(QObject, "numberStepperIncrease")
@@ -1206,7 +1210,7 @@ def test_real_number_steppers_stay_compact_in_wide_panels(tmp_path: Path) -> Non
             - (stepper.property("width") - increase_rect[0] - increase_rect[2])
         ) <= 1.0
 
-        if stepper.property("suffix") and not stepper.property("compact"):
+        if stepper.property("suffix") and (stepper.property("flat") or not stepper.property("compact")):
             assert suffix.property("visible") is True
             assert suffix.parentItem() == editor
             suffix_origin = suffix.mapToItem(editor, QPointF(0, 0))
@@ -1605,6 +1609,14 @@ def test_capture_fields_use_two_rows_and_keep_geometry_clear(
         panel_origin = panel.mapToScene(QPointF(0, 0))
         scroll = _find_quick_item(panel, "captureSettingsScroll")
         assert scroll is not None
+        select_action = _find_quick_item(scroll, "captureCustomAction")
+        assert select_action is not None and select_action.isVisible() and select_action.isEnabled()
+        assert select_action.property("text") == "重新框选区域"
+        assert scroll.property("contentY") == 0
+        for control in (*steppers.values(), select_action):
+            viewport_origin = control.mapToItem(scroll, QPointF(0, 0))
+            assert viewport_origin.y() >= 0
+            assert viewport_origin.y() + control.height() <= scroll.height()
         bar = _find_quick_item(scroll, "prismScrollBar")
         assert bar is not None
         assert bar.isVisible() == (float(scroll.property("contentHeight")) > scroll.height())
@@ -1617,7 +1629,8 @@ def test_capture_fields_use_two_rows_and_keep_geometry_clear(
                 assert origin.x() + child.width() <= lane_left - 7.5
         for key, stepper in steppers.items():
             origin = origins[key]
-            assert stepper.width() == 144
+            assert stepper.width() >= 144
+            assert stepper.width() == pytest.approx(steppers["capture-left"].width(), abs=1)
             assert origin.x() >= panel_origin.x()
             assert origin.y() >= panel_origin.y()
             assert origin.x() + stepper.width() <= panel_origin.x() + panel.width()
@@ -1661,19 +1674,23 @@ def test_capture_fields_use_two_rows_and_keep_geometry_clear(
         theme = window.findChild(QObject, "prismTheme")
         surface = _find_quick_item(window, "captureGeometrySurface")
         outline = _find_quick_item(window, "captureDisplayOutline")
+        dots = _find_quick_item(window, "captureDotGrid")
         preview = _find_quick_item(window, "captureRegionPreview")
-        assert all(item is not None for item in (theme, surface, outline, preview))
-        assert surface.property("color") == theme.property("panel")
-        assert surface.property("color").alphaF() == 1
-        assert QQmlProperty(outline, "border.color").read() == theme.property("line")
-        assert QQmlProperty(preview, "border.color").read() == theme.property("accent")
-        assert QQmlProperty(preview, "border.width").read() == 2
+        readout = _find_quick_item(window, "captureSizeReadout")
+        assert all(item is not None for item in (theme, surface, outline, dots, preview, readout))
+        assert outline.property("color") == theme.property("workspaceRaised")
+        assert QQmlProperty(surface, "border.width").read() == 0
+        assert QQmlProperty(outline, "border.width").read() == 0
+        assert QQmlProperty(preview, "border.width").read() == 0
+        assert dots.isVisible()
+        assert readout.property("text") == "640 × 180"
         assert preview.property("visible") is True
         assert window.findChild(QObject, "opticalStage") is None
 
         controller.useFullScreen()
         app.processEvents()
         assert preview.property("visible") is False
+        assert not readout.isVisible()
         assert all(stepper.property("enabled") is False for stepper in steppers.values())
         controller.setPage("HOME")
         app.processEvents()
@@ -1712,6 +1729,10 @@ def test_real_slider_press_feedback_uses_skin_specific_accent(
     assert theme is not None
     handle = slider.property("handle")
     assert isinstance(handle, QQuickItem)
+    painted_handle = handle
+    if skin == SKIN_PRISM:
+        painted_handle = _find_quick_item(slider, "prismSliderSlantedHandle")
+        assert painted_handle is not None and painted_handle.isVisible()
     point = _slider_scene_point(slider, float(slider.property("visualPosition")))
 
     QTest.mouseMove(window, point)
@@ -1726,7 +1747,8 @@ def test_real_slider_press_feedback_uses_skin_specific_accent(
     expected_pressed = QColor(
         theme.property("violet") if skin == SKIN_DOHNA else theme.property("accent")
     )
-    assert QColor(handle.property("color")) == expected_pressed
+    color_property = "fill" if skin == SKIN_PRISM else "color"
+    assert QColor(painted_handle.property(color_property)) == expected_pressed
 
     QTest.mouseRelease(
         window,
@@ -1736,8 +1758,8 @@ def test_real_slider_press_feedback_uses_skin_specific_accent(
     )
     app.processEvents()
     assert slider.property("pressed") is False
-    assert QColor(handle.property("color")) == QColor(
-        theme.property("inkRaised")
+    assert QColor(painted_handle.property(color_property)) == QColor(
+        theme.property("accentText" if skin == SKIN_PRISM else "inkRaised")
     )
     host.shutdown()
 
@@ -1831,9 +1853,12 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     ocr_list = window.findChild(QObject, "ocrLastRunList")
     assert ocr_list is not None
     assert ocr_list.property("visible") is True
-    ocr_status = _visible_text_items(ocr_list, str(controller.lastRunStatus))
+    ocr_status = _visible_text_items(
+        ocr_list, f"{controller.lastRunStatus} · 3 条识别结果"
+    )
     assert len(ocr_status) == 1
-    assert QColor(ocr_status[0].property("color")) == accent_text
+    assert QColor(ocr_status[0].property("color")) == QColor(theme.property("textSoft"))
+    assert len(_visible_text_items(ocr_list, "置信度")) == 1
     controller.setPage("TRANSLATION")
     app.processEvents()
     translation_list = window.findChild(QObject, "translationLastRunList")
@@ -1841,13 +1866,15 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     assert translation_list.property("visible") is True
     translation_status = _visible_text_items(
         translation_list,
-        str(controller.lastRunStatus),
+        f"{controller.lastRunStatus} · 3 条译文",
     )
     assert len(translation_status) == 1
-    assert QColor(translation_status[0].property("color")) == accent_text
-    connection_label = _visible_text_items(window, "连接状态")
+    assert QColor(translation_status[0].property("color")) == QColor(theme.property("textSoft"))
+    primary = _find_quick_item(window, "translationPrimaryPanel")
+    assert primary is not None
+    connection_label = _visible_text_items(primary, "外部 API")
     assert len(connection_label) == 1
-    assert QColor(connection_label[0].property("color")) == accent_text
+    assert QColor(connection_label[0].property("color")) == QColor(theme.property("text"))
     controller.setPage("OVERLAY")
     app.processEvents()
     controller.setOverlayOpacity(0.1)
@@ -1907,13 +1934,14 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     app.processEvents()
     cache_hits = _find_quick_item(window, "cacheLastRunList")
     cache_summary = _find_quick_item(window, "cacheSummaryStrip")
-    cache_note = _find_quick_item(window, "cacheRunScopeNote")
+    cache_scope = _find_quick_item(window, "cacheRunRankingLabel")
+    cache_total = _find_quick_item(window, "cacheCumulativeLabel")
     assert cache_hits is not None
     assert cache_summary is not None
-    assert cache_note is not None
+    assert cache_scope is not None and cache_scope.property("text") == "上次运行命中"
+    assert cache_total is not None and cache_total.property("text") == "当前游戏累计"
     assert cache_hits.property("visible") is True
     _wait_for_page_layout(window, cache_hits, app)
-    assert cache_note.property("text") == "仅代表最近一次运行，不含 Profile 累计统计。"
     assert cache_summary.mapToItem(cache_hits, QPointF(0, 0)).y() < 0
     unavailable_titles = _find_quick_items(window, "unavailableStateTitle")
     assert not any(
@@ -2572,7 +2600,10 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                         "ocrLastRunUnavailable",
                     )
                     assert last_run_empty is not None and last_run_empty.isVisible()
-                    assert _visible_text_items(window, "尚无上次运行结果")
+                    assert _visible_text_items(
+                        last_run_empty,
+                        "尚无识别结果" if prism_style else "尚无上次运行结果",
+                    )
                 if page == "HOME" and prism_style:
                     assert panel.isEnabled()
                     for name in (
@@ -2725,9 +2756,14 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                         scene_origin = page_panel.mapToScene(QPointF(0, 0))
                         assert scene_origin.x() + page_panel.width() <= window.width() + 0.5
                     primary, secondary = page_panels
+                    if prism_style and page == "OVERLAY":
+                        # The overlay's comparison is placed beside the preview
+                        # within a single full-width panel.
+                        primary = _find_quick_item(window, "overlayLastRunCanvas")
+                        assert primary is not None
                     secondary_origin = secondary.mapToItem(page_item, QPointF(0, 0))
                     primary_right = primary.mapToItem(page_item, QPointF(primary.width(), 0))
-                    panel_gap = 8 if page == "SETTINGS" and skin == SKIN_PRISM else 16
+                    panel_gap = 0 if prism_style and page in {"CAPTURE", "OCR", "TRANSLATION", "SETTINGS"} else 16
                     assert secondary_origin.x() - primary_right.x() >= panel_gap - 0.5, page
 
                 pending = [window.contentItem()]
@@ -2746,17 +2782,16 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                     font_size = item.property("font").pixelSize()
                     minimum_font_size = (
                         10
-                        if prism_style and text in {
-                                "GAME SCREEN TRANSLATOR", "FPS", "50—1000 MS", "100—5000 MS",
-                        }
+                        if prism_style and (
+                            item.objectName() in {"captureAxisTick", "cacheAxisTick"}
+                            or text in {"GAME SCREEN TRANSLATOR", "FPS", "50—1000 MS", "100—5000 MS"}
+                        )
                         else 11
                         if prism_style and (
                             page == "HOME"
                             or text == "当前配置"
                             or page == "CACHE" and (
-                                text == "PROFILE  /  累计统计"
-                                or text == "TOP 5"
-                                or text in {
+                                text in {
                                     "LAST RUN CACHE · EMPTY",
                                     "LAST RUN CACHE · UNAVAILABLE",
                                 }
@@ -2767,7 +2802,8 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                     )
                     assert font_size >= minimum_font_size, (page, text, font_size)
                     if item.inherits("QQuickTextInput"):
-                        assert font_size >= 15, (page, text, font_size)
+                        if not item.property("readOnly"):
+                            assert font_size >= 15, (page, text, font_size)
                         available_height = (
                             item.height()
                             - float(item.property("topPadding"))
@@ -2784,24 +2820,13 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                     )
                     assert unavailable is not None
                     assert unavailable.isVisible()
-                    eyebrow = unavailable.findChild(
-                        QQuickItem,
-                        "unavailableStateEyebrow",
-                    )
-                    assert eyebrow is not None
-                    assert eyebrow.isVisible()
-                    assert eyebrow.property("lineCount") >= 1
-                    assert eyebrow.property("text") == "LAST RUN TRANSLATION · UNAVAILABLE"
-                    theme = window.findChild(QObject, "prismTheme")
-                    assert theme is not None
-                    assert QColor(eyebrow.property("color")) == QColor(
-                        theme.property("accentText"),
-                    )
-                    eyebrow_origin = eyebrow.mapToItem(unavailable, QPointF(0, 0))
-                    assert eyebrow_origin.y() >= 0
-                    assert eyebrow_origin.y() + eyebrow.height() <= unavailable.height()
-                    assert eyebrow.width() <= unavailable.width() - 40 + 0.5
-                    assert float(eyebrow.property("paintedWidth")) <= eyebrow.width() + 0.5
+                    for text in ("尚无翻译结果", "运行并结束一次翻译后，可在这里查看原文和译文。"):
+                        label, = _visible_text_items(unavailable, text)
+                        origin = label.mapToItem(unavailable, QPointF(0, 0))
+                        assert origin.y() >= 0
+                        assert origin.y() + label.height() <= unavailable.height()
+                        assert label.width() <= unavailable.width() + 0.5
+                        assert float(label.property("paintedWidth")) <= label.width() + 0.5
 
             for name in (
                 *(f"navigationButton{index}" for index in range(7)),
@@ -2851,7 +2876,7 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
         config_path,
         load_config(config_path),
         "settings-layout",
-        display_name="高级设置布局验证 " + "长名称用于验证真实 Profile 诊断换行。" * 12,
+        display_name="高级设置布局验证 " + "长名称用于验证真实 Profile 诊断换行。" * 80,
     )
     log_path = tmp_path / "output" / "live.log"
     log_path.parent.mkdir()
@@ -2909,6 +2934,21 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
         summary = item("settingsLatencySummary")
         refresh = item("settingsRefreshDiagnostics")
 
+        def show_diagnostics(tab: str) -> None:
+            if skin != SKIN_PRISM:
+                return
+            target_tab = item(f"prismSettings{tab}Tab")
+            position = target_tab.mapToScene(QPointF(target_tab.width() / 2, target_tab.height() / 2))
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position.toPoint())
+            app.processEvents()
+            details = item("prismSettingsDiagnosticDetails")
+            target_scroll = log_scroll if tab == "Latency" else profile_scroll
+            if not target_scroll.isVisible():
+                position = details.mapToScene(QPointF(details.width() / 2, details.height() / 2))
+                QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position.toPoint())
+                app.processEvents()
+            _wait_for_page_layout(window, target_scroll, app)
+
         def is_descendant(child: QQuickItem, ancestor: QQuickItem) -> bool:
             current = child.parentItem()
             while current is not None and current is not ancestor:
@@ -2926,15 +2966,6 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
         assert item("dynamicRoiSchedule").isVisible() is dynamic_roi
         assert item("fullFrameSchedule").isVisible() is not dynamic_roi
         if skin == SKIN_PRISM:
-            legacy_setting_labels = (
-                "settingsPollLegacyLabel",
-                "settingsClearAfterLegacyLabel",
-                "settingsRoiLegacyLabel",
-                "settingsStableRescanLegacyLabel",
-                "settingsIdleRescanLegacyLabel",
-                "settingsOcrCooldownLegacyLabel",
-            )
-            assert all(_find_quick_item(window, name) is None for name in legacy_setting_labels)
             active_rows = (
                 ("settingsCalibrationStepper", "settingsClearAfterStepper", "settingsRoiResponseStepper")
                 if dynamic_roi else
@@ -2949,33 +2980,15 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
                 row = item(row_name)
                 decrement = _find_quick_item(row, "numberStepperDecrease")
                 increment = _find_quick_item(row, "numberStepperIncrease")
-                title = _find_quick_item(row, "numberStepperRowTitle")
-                meta = _find_quick_item(row, "numberStepperRowMeta")
-                assert all(node is not None for node in (decrement, increment, title, meta))
-                assert title.property("text") in {
-                    "画面变化轮询",
-                    "字幕消失判定",
-                    "ROI 响应目标",
-                    "稳定后复扫",
-                    "空闲复扫",
-                    "OCR 冷却",
-                }
-                if window_size == (980, 700):
-                    assert row.property("stackedDetails") is True
-                    assert title.property("truncated") is False
-                    assert meta.property("truncated") is False
-                    assert increment.isVisible() and increment.isEnabled()
-                    assert decrement.isVisible()
-                if window_size == (1280, 820):
-                    assert row.property("stackedDetails") is False
+                assert decrement is not None and increment is not None
+                assert row.property("flat") is True
+                assert row.property("stackedDetails") is False
+                assert increment.isVisible() and increment.isEnabled()
+                assert decrement.isVisible()
                 decrement_x.append(decrement.mapToItem(form, QPointF(0, 0)).x())
                 increment_right.append(
                     increment.mapToItem(form, QPointF(increment.width(), 0)).x()
                 )
-                title_center = title.mapToItem(form, QPointF(0, title.height() / 2)).y()
-                meta_center = meta.mapToItem(form, QPointF(0, meta.height() / 2)).y()
-                assert abs(title_center - meta_center) <= 1
-        if skin == SKIN_PRISM and window_size == (1280, 820):
             assert max(decrement_x) - min(decrement_x) <= 1
             assert max(increment_right) - min(increment_right) <= 1
 
@@ -3032,8 +3045,6 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
         if dynamic_roi and window_size == (1280, 820):
             assert float(form.property("contentY")) == 0
             assert_contained(debug, form)
-        assert_contained(profile_scroll, secondary)
-        assert_contained(log_scroll, secondary)
         assert_contained(refresh, secondary)
         form_bar = _find_quick_item(form, "prismScrollBar")
         assert form_bar is not None
@@ -3041,10 +3052,12 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
             bar_right = form_bar.mapToScene(QPointF(form_bar.width(), 0)).x()
             divider_left = secondary.mapToScene(QPointF(0, 0)).x()
             assert 8 <= divider_left - bar_right <= 16.5
-        for viewport, texts in (
-            (profile_scroll, (diagnostic,)),
-            (log_scroll, (ocr, translation, summary)),
+        for tab, viewport, texts in (
+            ("Profile", profile_scroll, (diagnostic,)),
+            ("Latency", log_scroll, (ocr, translation, summary)),
         ):
+            show_diagnostics(tab)
+            assert_contained(viewport, secondary)
             bar = _find_quick_item(viewport, "prismScrollBar")
             assert bar is not None
             _assert_scroll_thumb_inside_track(bar)
@@ -3128,12 +3141,13 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
         assert saved.recording.browser_overlay_enabled == controller.browserOverlayEnabled
         capture("output")
 
-        for text_area, expected in (
-            (diagnostic, controller.infoText),
-            (ocr, controller.latencyDiagnostics["ocr"]),
-            (translation, controller.latencyDiagnostics["translation"]),
-            (summary, controller.latencyDiagnostics["summary"]),
+        for tab, text_area, expected in (
+            ("Profile", diagnostic, controller.infoText),
+            ("Latency", ocr, controller.latencyDiagnostics["ocr"]),
+            ("Latency", translation, controller.latencyDiagnostics["translation"]),
+            ("Latency", summary, controller.latencyDiagnostics["summary"]),
         ):
+            show_diagnostics(tab)
             assert text_area.property("text") == expected
             assert text_area.property("readOnly") is True
             assert text_area.property("selectByMouse") is True
@@ -3146,6 +3160,7 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
 
         # Profile diagnostics use the outer ScrollView. Latency blocks are
         # fixed-height selectable TextAreas in the current skin layout.
+        show_diagnostics("Profile")
         for scroll in (profile_scroll,):
             QTest.qWait(100)
             app.processEvents()
@@ -3223,6 +3238,7 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
         assert url.property("text") == controller.browserOverlayUrl
         capture("diagnostic-end")
 
+        show_diagnostics("Latency")
         log_path.write_text("[RefraTranslator Live] ready\n", encoding="utf-8")
         assert ocr.property("text") != controller.latencyDiagnostics["ocr"]
         position = refresh.mapToScene(QPointF(refresh.width() / 2, refresh.height() / 2))

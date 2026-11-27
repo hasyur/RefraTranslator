@@ -51,7 +51,7 @@ Item {
         objectName: root.theme.active ? ("prismPanelSurface") : ""
         anchors.fill: parent
         clip: true
-        color: "transparent"
+        color: root.raised ? root.theme.workspaceRaised : "transparent"
         border.color: root.theme.lineStrong
         border.width: 0
 

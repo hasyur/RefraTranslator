@@ -10,6 +10,8 @@ TextField {
     property string accessibleName: ""
     property string settingDescription: ""
     property string settingKey: ""
+    property bool underline: false
+    property bool tableCell: false
 
     Accessible.name: root.accessibleName.length > 0 ? root.accessibleName : root.placeholderText
 
@@ -26,13 +28,19 @@ TextField {
     background: Rectangle {
         objectName: root.theme.active ? ("prismTextFieldBackground") : ""
         clip: true
-        color: root.theme.inputSurface
+        color: root.tableCell ? "transparent"
+               : root.underline ? root.theme.controlSurface : root.theme.inputSurface
         border.color: root.activeFocus ? root.theme.selectionEdge : root.theme.lineStrong
-        border.width: root.activeFocus ? 2 : 1
+        border.width: root.activeFocus ? 2 : root.underline || root.tableCell ? 0 : 1
 
-
-
-
+        Rectangle {
+            visible: root.underline && !root.activeFocus
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: root.theme.lineStrong
+        }
     }
 
     Shared.SettingHint {

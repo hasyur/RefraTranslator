@@ -49,6 +49,8 @@ def test_projects_existing_runtime_generated_statistics_without_deriving_values(
     assert "局部 ROI · 累计 1 次 / 1 个样本" in result["summary"]
     assert "整帧 · 累计 1 次 / 1 个样本" in result["summary"]
     assert "OCR P50：800ms · P95：800ms" in result["summary"]
+    assert (result["recentOcr"], result["recentLlm"]) == ("800ms", "1.25s")
+    assert (result["scanP95"], result["scanP95Kind"]) == ("932ms", "整帧")
     assert "阶段均值" in result["summary"]
     assert "P50" not in result["ocr"]
     assert "稳定确认：80ms\n翻译排队：2ms\nLLM 请求：1.25s" in result["translation"]
@@ -64,6 +66,7 @@ def test_projects_existing_runtime_generated_statistics_without_deriving_values(
 def test_cached_translation_is_not_reported_as_zero_llm_duration() -> None:
     result = parse_latency_diagnostics(completed_log(cached=True))
     assert "LLM 请求：缓存命中" in result["translation"]
+    assert result["recentLlm"] == "缓存命中"
     assert "LLM：未产生" in result["summary"]
     assert "LLM：0ms" not in result["summary"]
 
@@ -73,6 +76,7 @@ def test_unfinished_missing_or_invalid_statistics_remain_unavailable(text: str) 
     result = parse_latency_diagnostics(text)
     assert result["available"] is False
     assert "尚无" in result["status"]
+    assert all(result[key] == "" for key in ("recentOcr", "recentLlm", "scanP95", "scanP95Kind"))
     assert all("等待运行结束后刷新" in result[key] for key in ("ocr", "translation", "summary"))
 
 
@@ -104,6 +108,7 @@ def test_projects_the_recorded_ocr_window_without_recalculating_percentiles() ->
     result = parse_latency_diagnostics(stats.render_ocr_summary())
     assert "累计 300 次 / 最近 256 个样本" in result["summary"]
     assert "流程 P50：123ms · P95：123ms" in result["summary"]
+    assert (result["scanP95"], result["scanP95Kind"]) == ("123ms", "局部 ROI")
     assert "尚无翻译流程统计" in result["translation"]
 
 

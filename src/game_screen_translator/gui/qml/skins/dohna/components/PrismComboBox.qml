@@ -13,6 +13,7 @@ ComboBox {
     property string accessibleName: ""
     property string settingDescription: ""
     property string settingKey: ""
+    property bool underline: false
 
     Accessible.name: root.accessibleName.length > 0 ? root.accessibleName : root.displayText
 

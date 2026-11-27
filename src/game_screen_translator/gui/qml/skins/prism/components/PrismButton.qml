@@ -12,6 +12,7 @@ Button {
     property string settingDescription: ""
     property string settingKey: ""
     property bool quiet: false
+    property bool angular: false
     property bool navigation: false
     // Hover previews the selected appearance without changing the current page.
     readonly property bool navigationHighlighted: navigation && enabled && (primary || hovered)
@@ -46,7 +47,7 @@ Button {
 
     implicitWidth: Math.max(112, contentItem.implicitWidth + 30)
     implicitHeight: root.navigation ? ( (60 * root.navigationHeroProgress + 66 * (1 - root.navigationHeroProgress))
-                                         ) : 42
+                                         ) : root.angular ? 38 : 42
     verticalPadding: padding
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
@@ -88,12 +89,13 @@ Button {
             text: root.text
             color: !root.enabled ? root.theme.textDim
                   : root.tone === "danger" ? root.theme.danger
+                  : root.tone === "accent" ? root.theme.accentText
                   : root.primary ? ( root.theme.buttonPrimaryText)
                   : root.theme.text
             font.family: root.theme.uiFontFor(text)
             font.pixelSize: root.p3Action
                             ? (root.primary ? 20 : 17)
-                            : 13
+                            : root.angular ? 14 : 13
             font.weight: root.p3Action ? Font.Bold
                          : Font.DemiBold
             font.letterSpacing: 0.2
@@ -275,7 +277,7 @@ Button {
         }
         color: !root.enabled ? "transparent"
               : root.navigation ? "transparent"
-              : root.p3Action ? "transparent"
+              : root.p3Action || root.angular ? "transparent"
               : root.primary ? root.theme.buttonPrimary
               : root.down ? Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.12)
               : root.hovered ? Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.065)
@@ -286,13 +288,42 @@ Button {
                     : root.tone === "danger" ? root.theme.danger
                     : root.primary ? root.theme.accent
                     : root.theme.lineStrong
-        border.width: root.navigation || root.p3Action ? 0
-                      : (root.activeFocus ? 2 : root.primary ? 1.5 : 1)
+        border.width: root.navigation || root.p3Action || root.angular ? 0
+                      : (root.activeFocus ? 2 : root.quiet ? 0 : root.primary ? 1.5 : 1)
         opacity: root.enabled ? 1 : 0.55
 
         Behavior on color { ColorAnimation { duration: root.theme.ui } }
         Behavior on border.color { ColorAnimation { duration: root.theme.ui } }
 
+        Shape {
+            visible: root.angular && !root.navigation && !root.p3Action
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                strokeColor: root.activeFocus ? root.theme.selectionEdge : "transparent"
+                strokeWidth: 1
+                fillColor: !root.enabled ? root.theme.inputTrack
+                         : root.primary ? root.theme.buttonPrimary
+                         : root.hovered ? root.theme.inputTrack : root.theme.actionSurface
+                startX: 11; startY: 0
+                PathLine { x: buttonSurface.width; y: 0 }
+                PathLine { x: Math.max(0, buttonSurface.width - 11); y: buttonSurface.height }
+                PathLine { x: 0; y: buttonSurface.height }
+                PathLine { x: 11; y: 0 }
+            }
+
+            ShapePath {
+                strokeColor: "transparent"
+                fillColor: !root.enabled ? root.theme.textDim
+                         : root.primary ? root.theme.accent : root.theme.actionEdge
+                startX: 11; startY: 0
+                PathLine { x: 17; y: 0 }
+                PathLine { x: 6; y: buttonSurface.height }
+                PathLine { x: 0; y: buttonSurface.height }
+                PathLine { x: 11; y: 0 }
+            }
+        }
 
 
         Shape {
@@ -524,7 +555,7 @@ Button {
 
         Shape {
             objectName: root.theme.active ? ("prismButtonPrimaryFacet") : ""
-            visible: root.primary && root.enabled && !root.navigation
+            visible: root.primary && root.enabled && !root.navigation && !root.angular
                      && !root.p3Action
             anchors.right: parent.right
             anchors.top: parent.top

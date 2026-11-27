@@ -13,6 +13,7 @@ ComboBox {
     property string accessibleName: ""
     property string settingDescription: ""
     property string settingKey: ""
+    property bool underline: false
 
     Accessible.name: root.accessibleName.length > 0 ? root.accessibleName : root.displayText
 
@@ -68,12 +69,18 @@ ComboBox {
     background: Rectangle {
         objectName: root.theme.active ? ("prismComboBoxBackground") : ""
         clip: true
-        color: root.theme.inputSurface
+        color: root.underline ? root.theme.controlSurface : root.theme.inputSurface
         border.color: root.activeFocus ? root.theme.accent : root.theme.lineStrong
-        border.width: root.activeFocus ? 2 : 1
+        border.width: root.activeFocus ? 2 : root.underline ? 0 : 1
 
-
-
+        Rectangle {
+            visible: root.underline && !root.activeFocus
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: root.theme.lineStrong
+        }
     }
 
     delegate: ItemDelegate {

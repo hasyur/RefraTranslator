@@ -64,6 +64,7 @@ from ._support import (
     _setting_hint_for_target,
     _slider_scene_point,
     _theme_for_skin,
+    _visible_text_items,
     _wait_for_page_layout,
     _workbench_save_button_name,
     _workbench_start_button_name,
@@ -793,10 +794,14 @@ def test_real_dohna_skin_switches_from_home_and_keeps_prism_theme_preference(
     host.shutdown()
 
 
+@pytest.mark.parametrize("display_size", [(1920, 1080), (1080, 1920), (5120, 1440)])
 def test_capture_geometry_projects_bottom_right_region_against_full_display(
     tmp_path: Path,
+    _capture_device_size: pytest.MonkeyPatch,
+    display_size: tuple[int, int],
 ) -> None:
     app = _application()
+    _capture_device_size.setattr(WorkbenchController, "_selected_display_size", lambda self: display_size)
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
     create_game_profile(
@@ -806,6 +811,8 @@ def test_capture_geometry_projects_bottom_right_region_against_full_display(
         display_name="测试游戏",
     )
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
+    controller.setSkin(SKIN_PRISM)
+    controller.setReducedMotion(True)
     display_width = controller.captureDisplayWidth
     display_height = controller.captureDisplayHeight
     assert display_width > 0
@@ -846,6 +853,19 @@ def test_capture_geometry_projects_bottom_right_region_against_full_display(
     assert math.isclose(preview_y + preview_height, stage_height, abs_tol=0.5)
     assert preview_x > stage_width * 0.75
     assert preview_y > stage_height * 0.75
+    assert stage_width / stage_height == pytest.approx(display_width / display_height)
+
+    window.resize(980, 700)
+    _wait_for_page_layout(window, stage, app)
+    assert stage.width() / stage.height() == pytest.approx(display_width / display_height)
+    controller.setCaptureRegion(display_width - 1, display_height - 1, 1, 1)
+    app.processEvents()
+    readout = _find_quick_item(window, "captureSizeReadout")
+    assert readout is not None and readout.isVisible()
+    assert readout.property("text") == "1 × 1"
+    assert preview.width() > 0 and preview.height() > 0
+    assert preview.x() + preview.width() == pytest.approx(stage.width())
+    assert preview.y() + preview.height() == pytest.approx(stage.height())
     host.shutdown()
 
 
@@ -1269,7 +1289,20 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
                     line for line in window.findChildren(QObject, "prismDividerLine")
                     if line.property("visible")
                 ]
-                assert len(visible_dividers) >= (2 if prism_style and page == "CACHE" else 3)
+                workspace_headers = {
+                    "CAPTURE": ("RANGE", "REGION"),
+                    "OCR": ("RESULTS", "SCAN"),
+                    "TRANSLATION": ("TEXT", "翻译设置", "术语表"),
+                    "OVERLAY": ("PREVIEW", "字幕局部"),
+                    "CACHE": ("TOTAL", "TOP 5"),
+                    "SETTINGS": ("RUN", "LOG"),
+                }
+                if prism_style and page in workspace_headers:
+                    assert visible_dividers
+                    for heading in workspace_headers[page]:
+                        assert len(_visible_text_items(window, heading)) == 1
+                else:
+                    assert len(visible_dividers) >= 3
                 for line in visible_dividers:
                     assert line.property("height") == 1
                     assert line.property("width") == line.parentItem().width()
@@ -1318,9 +1351,12 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
                     grid_rule = primary_panel.findChild(QObject, "prismPanelGridRule")
                     assert panel_surface is not None
                     assert grid_rule is not None
-                    assert panel_surface.property("color").alpha() == 0
+                    if prism_style and primary_panel.property("raised"):
+                        assert panel_surface.property("color") == theme.property("workspaceRaised")
+                    else:
+                        assert panel_surface.property("color").alpha() == 0
                     assert QQmlProperty(panel_surface, "border.width").read() == 0
-                    assert grid_rule.property("visible") is True
+                    assert grid_rule.property("visible") is (not prism_style or primary_panel.property("raised"))
 
     assert motion_feedback.property("visible") is False
     assert feedback_layer.property("visible") is False
@@ -1358,6 +1394,8 @@ def test_capture_custom_action_preserves_cancel_and_applies_boundary_edits(
         app.processEvents()
         window = host.window
         assert window is not None
+        window.resize(980, 700)
+        app.processEvents()
 
         def click_item(object_name: str) -> QQuickItem:
             item = _find_quick_item(window, object_name)
@@ -1416,6 +1454,12 @@ def test_capture_custom_action_preserves_cancel_and_applies_boundary_edits(
             [0.1, 0.2, 0.3, 0.25], abs=ratio_tolerance
         )
         assert window.isVisible() is True
+        header = _find_quick_item(window, "captureRegionHeader")
+        assert header is not None and header.property("meta") == "• 已保存"
+        assert controller.captureDirty is False
+        controller.setOcrFilterEnabled(not controller.ocrFilterEnabled)
+        assert controller.settingsDirty is True
+        assert header.property("meta") == "• 已保存"
 
         selector = open_region_selector()
         QTest.keyClick(selector, Qt.Key.Key_Escape)
@@ -1461,9 +1505,13 @@ def test_capture_custom_action_preserves_cancel_and_applies_boundary_edits(
             QTest.keyClick(window, Qt.Key.Key_Return)
             app.processEvents()
         assert saved_settings() == saved_profile
+        assert controller.captureDirty is True
+        assert header.property("meta") == "• 未保存"
 
         click_item(_workbench_save_button_name(window))
         applied_region = saved_region()
+        assert controller.captureDirty is False
+        assert header.property("meta") == "• 已保存"
         assert applied_region == pytest.approx(
             [
                 edited_values["捕获区域左边界"] / display_size[0],
@@ -1783,7 +1831,7 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
 ) -> None:
     app, controller, host, window = _real_home_hotkey_host(
         tmp_path,
-        display_name="高级设置滚动继承验证 " + "长名称用于验证诊断换行。" * 36,
+        display_name="高级设置滚动继承验证 " + "长名称用于验证诊断换行。" * 80,
     )
     window.setWidth(980)
     window.setHeight(700)
@@ -1880,9 +1928,17 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
             controller.setSkin(SKIN_PRISM)
             QTest.qWait(20)
             app.processEvents()
+            if scroll_name == "settingsFormScroll":
+                controller.setTriggerMethodIndex(0)
             controller.setPage(page)
             QTest.qWait(20)
             app.processEvents()
+            if scroll_name == "settingsProfileScroll":
+                _click_quick_item(window, "prismSettingsProfileTab")
+                details = _find_quick_item(window, "prismSettingsDiagnosticDetails")
+                assert details is not None
+                if details.property("text") == "查看完整配置详情":
+                    _click_quick_item(window, "prismSettingsDiagnosticDetails")
             prism_scroll = find_flickable(scroll_name)
             _wait_for_page_layout(window, prism_scroll, app)
             source_maximum = max(
@@ -1918,6 +1974,10 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
             QTest.qWait(10)
             app.processEvents()
             source_position = float(prism_scroll.property("contentY"))
+            source_session = window.property("scrollPositions").toVariant()
+            assert source_session[page][source_sync.property("scrollKey")] == pytest.approx(
+                source_position, abs=1.5
+            ), (scroll_name, source_position, source_session)
 
             controller.setPage("HOME")
             controller.setSkin(SKIN_DOHNA)
@@ -1962,12 +2022,6 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
                 latest_position, abs=1.5
             ), (scroll_name, latest_position, switched_session)
             returned_scroll = find_flickable(scroll_name)
-            returned_maximum = max(
-                0.0,
-                float(returned_scroll.property("contentHeight"))
-                - float(returned_scroll.property("height")),
-            )
-            assert returned_maximum > 20, (page, scroll_name, returned_maximum)
             controller.setPage(page)
             QTest.qWait(30)
             app.processEvents()
@@ -1978,6 +2032,7 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
                 float(returned_scroll.property("contentHeight"))
                 - float(returned_scroll.property("height")),
             )
+            assert returned_maximum > 20, (page, scroll_name, returned_maximum)
             assert float(returned_scroll.property("contentY")) == pytest.approx(
                 min(latest_position, returned_maximum), abs=1.5
             ), (

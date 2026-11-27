@@ -11,10 +11,54 @@ Item {
     required property var workbench
     required property var appShell
     readonly property string sideMode: appShell.translationSideMode
+    readonly property bool prism: !theme.dohna
+    readonly property int resultCount: workbench.lastRunTranslationResults.length
+    readonly property bool showResults: workbench.lastRunAvailable && (!prism || resultCount > 0)
+
+    function selectBackend(index) {
+        root.workbench.setBackend(index === 0 ? "builtin" : "external")
+        root.visualAction("trace")
+    }
     property int transitionSerial: 0
     property bool pageMotionEnabled: false
     signal visualAction(string action)
     property alias settingsScroll: translationFormScroll
+
+    component TranslationTab: Button {
+        id: tab
+        required property string mode
+        readonly property bool selected: root.sideMode === mode
+        objectName: root.theme.active && root.prism ? "translationTab-" + mode : ""
+        text: mode === "settings" ? "翻译设置" : "术语表"
+        padding: 0
+        implicitWidth: contentItem.implicitWidth
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Layout.fillHeight: true
+        onClicked: root.appShell.setTranslationSideMode(mode)
+
+        contentItem: Text {
+            text: tab.text
+            font.family: root.theme.uiFontFor(text)
+            font.pixelSize: 20
+            font.weight: Font.Bold
+            color: tab.selected ? root.theme.text : root.theme.textSoft
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            color: "transparent"
+            border.width: tab.visualFocus ? 1 : 0
+            border.color: root.theme.accent
+
+            Rectangle {
+                visible: tab.selected || tab.hovered
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 2
+                color: root.theme.accentText
+            }
+        }
+    }
 
     PrismDialog {
         id: deleteModelDialog
@@ -43,7 +87,7 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        spacing: 16
+        spacing: root.prism ? 0 : 16
 
         PrismPanel {
             objectName: root.theme.active ? ("translationPrimaryPanel") : ""
@@ -53,76 +97,120 @@ Item {
             motionEnabled: root.pageMotionEnabled && root.visible
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumWidth: 360
+            Layout.minimumWidth: root.prism ? 328 : 360
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 16
+                spacing: root.prism ? 18 : 16
 
                 SectionHeader {
                     theme: root.theme
-                    title: "翻译流"
-                    meta: root.workbench.backend === "builtin" ? "LOCAL" : "EXTERNAL"
+                    title: root.prism ? "原文与译文" : "翻译流"
+                    englishTitle: root.prism ? "TEXT" : ""
+                    meta: root.prism ? "上次运行" : (root.workbench.backend === "builtin" ? "LOCAL" : "EXTERNAL")
                     Layout.fillWidth: true
                 }
 
                 UnavailableState {
-                    objectName: root.theme.active ? ("translationLastRunUnavailable") : ""
+                    objectName: root.theme.active && !root.prism ? "translationLastRunUnavailable" : ""
                     theme: root.theme
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    visible: !root.workbench.lastRunAvailable
+                    visible: !root.prism && !root.workbench.lastRunAvailable
                     eyebrow: "LAST RUN TRANSLATION · UNAVAILABLE"
                     title: "尚无上次运行结果"
                     detail: root.workbench.lastRunStatus
                 }
 
+                Shared.ReadingEmptyState {
+                    objectName: root.theme.active && root.prism ? "translationLastRunUnavailable" : ""
+                    visible: root.prism && !root.showResults
+                    theme: root.theme
+                    title: "尚无翻译结果"
+                    detail: root.workbench.hasProfile
+                            ? "运行并结束一次翻译后，可在这里查看原文和译文。"
+                            : root.workbench.lastRunStatus
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                }
+
                 Flickable {
-                    objectName: root.theme.active ? ("translationLastRunList") : ""
-                    visible: root.workbench.lastRunAvailable
+                    id: resultsList
+                    objectName: root.theme.active ? "translationLastRunList" : ""
+                    visible: root.showResults
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     contentWidth: width
                     contentHeight: translationLastRunColumn.implicitHeight
                     clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: Shared.PrismScrollBar { id: resultsBar; theme: root.theme }
+
                     ColumnLayout {
                         id: translationLastRunColumn
-                        width: parent.width
-                        spacing: 8
+                        width: resultsList.width - (root.prism && resultsBar.visible ? resultsBar.contentInset : 0)
+                        spacing: root.prism ? 0 : 8
                         Text {
-                            text: root.workbench.lastRunStatus
-                            color: root.theme.accentText
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 12
+                            text: root.prism
+                                  ? root.workbench.lastRunStatus + " · " + root.resultCount + " 条译文"
+                                  : root.workbench.lastRunStatus
+                            color: root.prism ? root.theme.textSoft : root.theme.accentText
+                            font.family: root.theme.uiFontFor(text)
+                            font.pixelSize: root.prism ? 13 : 12
+                            elide: Text.ElideRight
                             Layout.fillWidth: true
+                            Layout.leftMargin: root.prism ? 6 : 0
+                            Layout.rightMargin: root.prism ? 6 : 0
+                            Layout.topMargin: root.prism ? 12 : 0
                         }
                         Repeater {
                             model: root.workbench.lastRunTranslationResults
                             Rectangle {
+                                id: result
                                 required property var modelData
                                 Layout.fillWidth: true
-                                implicitHeight: Math.max(76, translationText.implicitHeight + 26)
+                                Layout.leftMargin: root.prism ? 6 : 0
+                                Layout.rightMargin: root.prism ? 6 : 0
+                                implicitHeight: root.prism ? Math.max(125, resultContent.implicitHeight + 44)
+                                                           : Math.max(76, translationText.implicitHeight + 26)
                                 color: "transparent"
                                 border.color: root.theme.line
+                                border.width: root.prism ? 0 : 1
+
+                                Rectangle {
+                                    visible: root.prism
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: 1
+                                    color: root.theme.line
+                                }
+
                                 ColumnLayout {
+                                    id: resultContent
                                     anchors.fill: parent
-                                    anchors.margins: 10
-                                    spacing: 3
+                                    anchors.leftMargin: root.prism ? 0 : 10
+                                    anchors.rightMargin: root.prism ? 0 : 10
+                                    anchors.topMargin: root.prism ? 26 : 10
+                                    anchors.bottomMargin: root.prism ? 20 : 10
+                                    spacing: root.prism ? 11 : 3
                                     Text {
-                                        text: modelData.sourceText
-                                        color: root.theme.textDim
+                                        text: result.modelData.sourceText
+                                        color: root.prism ? root.theme.textSoft : root.theme.textDim
                                         font.family: root.theme.uiFontFor(text)
-                                        font.pixelSize: 14
-                                        elide: Text.ElideRight
+                                        font.pixelSize: root.prism ? 15 : 14
+                                        wrapMode: root.prism ? Text.Wrap : Text.NoWrap
+                                        elide: root.prism ? Text.ElideNone : Text.ElideRight
                                         Layout.fillWidth: true
                                     }
                                     Text {
                                         id: translationText
-                                        text: modelData.translatedText
+                                        text: result.modelData.translatedText
                                         color: root.theme.text
                                         font.family: root.theme.uiFontFor(text)
-                                        font.pixelSize: 16
-                                        wrapMode: Text.WordWrap
+                                        font.pixelSize: root.prism ? 25 : 16
+                                        font.weight: root.prism ? Font.Bold : Font.Normal
+                                        wrapMode: root.prism ? Text.Wrap : Text.WordWrap
                                         Layout.fillWidth: true
                                     }
                                 }
@@ -131,7 +219,32 @@ Item {
                     }
                 }
 
+                RowLayout {
+                    visible: root.prism
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 6
+                    Layout.rightMargin: 6
+                    spacing: 28
+                    Text {
+                        text: root.workbench.backend === "builtin" ? "内置本地模型" : "外部 API"
+                        color: root.theme.text
+                        font.family: root.theme.uiFontFor(text)
+                        font.pixelSize: 14
+                        font.weight: Font.Bold
+                    }
+                    Text {
+                        text: root.workbench.backend === "builtin"
+                              ? root.workbench.localModelStatus : root.workbench.connectionState
+                        color: root.theme.textSoft
+                        font.family: root.theme.uiFontFor(text)
+                        font.pixelSize: 13
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                }
+
                 Rectangle {
+                    visible: !root.prism
                     Layout.fillWidth: true
                     implicitHeight: 82
                     color: "transparent"
@@ -170,16 +283,41 @@ Item {
             transitionSerial: root.transitionSerial
             motionEnabled: root.pageMotionEnabled && root.visible
             Layout.fillWidth: true
-            Layout.preferredWidth: 390
-            Layout.maximumWidth: 390
+            Layout.preferredWidth: root.prism ? 384 : 390
+            Layout.maximumWidth: root.prism ? 384 : 390
             Layout.minimumWidth: 350
             Layout.fillHeight: true
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 12
+                spacing: root.prism ? 17 : 12
+
+                Item {
+                    visible: root.prism
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 58
+
+                    RowLayout {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        spacing: 32
+
+                        TranslationTab { mode: "settings" }
+                        TranslationTab { mode: "glossary" }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: 1
+                        color: root.theme.line
+                        z: -1
+                    }
+                }
 
                 RowLayout {
+                    visible: !root.prism
                     Layout.fillWidth: true
                     spacing: 7
                     PrismButton {
@@ -218,8 +356,8 @@ Item {
                             flickable: translationFormScroll
                             pageKey: "TRANSLATION"
                             scrollKey: "settingsForm"
-                    active: root.theme.active && root.visible
-                            && root.workbench.currentPage === "TRANSLATION"
+                            active: root.theme.active && root.visible
+                                    && root.workbench.currentPage === "TRANSLATION"
                         }
                         contentWidth: width
                         contentHeight: settingsForm.implicitHeight
@@ -234,18 +372,40 @@ Item {
                             width: parent.width - translationBar.contentInset
                             spacing: 12
 
+                            Shared.ReadingFieldLabel {
+                                visible: root.prism
+                                theme: root.theme
+                                title: "翻译后端"
+                            }
                             SectionHeader {
+                                visible: !root.prism
                                 theme: root.theme
                                 title: "翻译后端"
                                 meta: root.workbench.backend.toUpperCase()
                                 Layout.fillWidth: true
                             }
 
+                            Shared.ReadingSegmentedControl {
+                                visible: root.prism
+                                theme: root.theme
+                                firstText: "内置本地模型"
+                                secondText: "外部 API"
+                                firstObjectName: root.prism ? "translationTraceAction" : ""
+                                firstDescription: "使用本机模型翻译。"
+                                secondDescription: "使用外部 API 翻译。"
+                                firstSettingKey: "translation-backend"
+                                secondSettingKey: "translation-backend"
+                                currentIndex: root.workbench.backend === "builtin" ? 0 : 1
+                                enabled: !root.workbench.downloading
+                                onActivated: index => root.selectBackend(index)
+                            }
+
                             RowLayout {
+                                visible: !root.prism
                                 Layout.fillWidth: true
                                 spacing: 8
                                 PrismButton {
-                                    objectName: root.theme.active ? ("translationTraceAction") : ""
+                                    objectName: root.theme.active && !root.prism ? "translationTraceAction" : ""
                                     theme: root.theme
                                     text: "内置本地模型"
                                     settingDescription: "选择使用本机模型或外部 API 翻译。"
@@ -253,10 +413,7 @@ Item {
                                     primary: root.workbench.backend === "builtin"
                                     enabled: !root.workbench.downloading
                                     Layout.fillWidth: true
-                                    onClicked: {
-                                        root.workbench.setBackend("builtin")
-                                        root.visualAction("trace")
-                                    }
+                                    onClicked: root.selectBackend(0)
                                 }
                                 PrismButton {
                                     theme: root.theme
@@ -266,10 +423,7 @@ Item {
                                     primary: root.workbench.backend === "external"
                                     enabled: !root.workbench.downloading
                                     Layout.fillWidth: true
-                                    onClicked: {
-                                        root.workbench.setBackend("external")
-                                        root.visualAction("trace")
-                                    }
+                                    onClicked: root.selectBackend(1)
                                 }
                             }
 
@@ -425,18 +579,22 @@ Item {
                                 objectName: root.theme.active ? ("externalSettings") : ""
                                 visible: root.workbench.backend === "external"
                                 Layout.fillWidth: true
-                                spacing: 11
+                                spacing: root.prism ? 8 : 11
+                                Layout.topMargin: root.prism ? 11 : 0
 
-                                Shared.SettingLabel {
+                                Shared.ReadingFieldLabel {
                                     theme: root.theme
                                     title: "API 服务器"
-                                    meta: "BASE URL"
+                                    meta: root.prism ? "" : "BASE URL"
                                     description: "设置外部翻译服务的地址。"
                                     settingKey: "translation-external-url"
                                 }
                                 PrismTextField {
                                     theme: root.theme
                                     accessibleName: "API 服务器"
+                                    underline: root.prism
+                                    font.family: root.prism ? "Consolas" : root.theme.uiFontFor(text)
+                                    Layout.preferredHeight: root.prism ? 38 : implicitHeight
                                     settingDescription: "设置外部翻译服务的地址。"
                                     settingKey: "translation-external-url"
                                     text: root.workbench.baseUrl
@@ -445,17 +603,21 @@ Item {
                                     onTextEdited: root.workbench.setBaseUrl(text)
                                 }
 
-                                Shared.SettingLabel {
+                                Shared.ReadingFieldLabel {
                                     theme: root.theme
                                     title: "API 密钥"
-                                    meta: root.workbench.apiKeyStatusText
-                                    description: "设置访问外部翻译服务所需的密钥。"
+                                    meta: root.prism ? root.workbench.apiKeyStatusText.split(" · ")[0]
+                                                     : root.workbench.apiKeyStatusText
+                                    Layout.topMargin: root.prism ? 9 : 0
+                                    description: "设置访问外部翻译服务所需的密钥。" + (root.prism ? root.workbench.apiKeyStatusText : "")
                                     settingKey: "translation-external-key"
                                 }
                                 PrismTextField {
                                     id: apiKeyDraft
                                     theme: root.theme
                                     accessibleName: "API 密钥"
+                                    underline: root.prism
+                                    Layout.preferredHeight: root.prism ? 38 : implicitHeight
                                     settingDescription: "设置访问外部翻译服务所需的密钥。"
                                     settingKey: "translation-external-key"
                                     text: ""
@@ -471,18 +633,22 @@ Item {
                                     theme: root.theme
                                     text: "清除本地密钥"
                                     tone: "danger"
+                                    quiet: root.prism
+                                    Layout.preferredHeight: root.prism ? 25 : implicitHeight
+                                    Layout.alignment: Qt.AlignRight
                                     enabled: root.workbench.apiKeyOverrideConfigured || apiKeyDraft.text.length > 0
-                                    Layout.fillWidth: true
+                                    Layout.fillWidth: !root.prism
                                     onClicked: {
                                         apiKeyDraft.clear()
                                         root.workbench.clearApiKey()
                                     }
                                 }
 
-                                Shared.SettingLabel {
+                                Shared.ReadingFieldLabel {
                                     theme: root.theme
                                     title: "模型"
-                                    meta: "MODEL ID"
+                                    meta: root.prism ? "" : "MODEL ID"
+                                    Layout.topMargin: root.prism ? 2 : 0
                                     description: "设置外部翻译服务使用的模型名称。"
                                     settingKey: "translation-external-model"
                                 }
@@ -491,6 +657,9 @@ Item {
                                     objectName: root.theme.active ? ("externalModelSelector") : ""
                                     theme: root.theme
                                     accessibleName: "模型 ID"
+                                    underline: root.prism
+                                    font.family: root.prism ? "Consolas" : root.theme.uiFontFor(displayText)
+                                    Layout.preferredHeight: root.prism ? 38 : implicitHeight
                                     settingDescription: "设置外部翻译服务使用的模型名称。"
                                     settingKey: "translation-external-model"
                                     model: root.workbench.modelNames
@@ -519,6 +688,10 @@ Item {
                                 PrismButton {
                                     theme: root.theme
                                     text: "连接并读取模型"
+                                    primary: root.prism
+                                    angular: root.prism
+                                    Layout.preferredHeight: root.prism ? 39 : implicitHeight
+                                    Layout.topMargin: root.prism ? 5 : 0
                                     Layout.fillWidth: true
                                     onClicked: {
                                         root.workbench.testConnection()
@@ -526,23 +699,32 @@ Item {
                                     }
                                 }
 
-                                Shared.SettingLabel {
-                                    theme: root.theme
-                                    title: "最大并发"
-                                    meta: "1—32"
-                                    description: "设置同时提交给外部翻译服务的请求数量。"
-                                    settingKey: "translation-external-concurrency"
-                                }
-                                NumberStepper {
-                                    theme: root.theme
-                                    accessibleName: "最大并发"
-                                    settingDescription: "设置同时提交给外部翻译服务的请求数量。"
-                                    settingKey: "translation-external-concurrency"
-                                    value: root.workbench.maxConcurrency
-                                    minimum: 1
-                                    maximum: 32
+                                GridLayout {
+                                    columns: root.prism ? 2 : 1
+                                    rowSpacing: 11
+                                    columnSpacing: 8
                                     Layout.fillWidth: true
-                                    onEdited: value => root.workbench.setMaxConcurrency(value)
+                                    Layout.topMargin: root.prism ? 8 : 0
+
+                                    Shared.ReadingFieldLabel {
+                                        theme: root.theme
+                                        title: "最大并发"
+                                        meta: root.prism ? "" : "1—32"
+                                        description: "设置同时提交给外部翻译服务的请求数量。"
+                                        settingKey: "translation-external-concurrency"
+                                    }
+                                    NumberStepper {
+                                        theme: root.theme
+                                        accessibleName: "最大并发"
+                                        flat: root.prism
+                                        settingDescription: "设置同时提交给外部翻译服务的请求数量。"
+                                        settingKey: "translation-external-concurrency"
+                                        value: root.workbench.maxConcurrency
+                                        minimum: 1
+                                        maximum: 32
+                                        Layout.fillWidth: true
+                                        onEdited: value => root.workbench.setMaxConcurrency(value)
+                                    }
                                 }
                             }
 
@@ -615,6 +797,9 @@ Item {
                         initialEntries: root.workbench.glossaryEntries
                         initialDirty: root.workbench.glossaryDirty
                         revisionKey: root.workbench.currentProfileId + ":" + root.workbench.profileRevision
+                        flatRows: root.prism
+                        glossaryLayout: root.prism
+                        Layout.rightMargin: root.prism ? 17 : 0
                         sourceTitle: "原文 / 术语"
                         targetTitle: "固定译法"
                         saveText: "保存术语表"

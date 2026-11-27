@@ -12,6 +12,7 @@ Button {
     property string settingDescription: ""
     property string settingKey: ""
     property bool quiet: false
+    property bool angular: false
     property bool navigation: false
     property string tone: "neutral"
     property real dohnaImpact: 0

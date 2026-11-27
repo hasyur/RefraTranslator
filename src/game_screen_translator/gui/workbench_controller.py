@@ -415,6 +415,7 @@ class WorkbenchController(QObject):
 
     monitorIndex = _field_property(int, "_drafts.monitor_index", stateChanged)
     customRegion = _field_property(bool, "_drafts.custom_region", stateChanged)
+    captureDirty = _field_property(bool, "_drafts.capture_dirty", stateChanged)
 
     @Property(int, notify=stateChanged)
     def captureLeft(self) -> int:
@@ -680,18 +681,35 @@ class WorkbenchController(QObject):
             return "暂无真实 Profile 数据。请从 HOME 新建或选择一个配置。"
         capture = self._drafts.profile.capture_settings
         region = ", ".join(f"{value:.2%}" for value in capture.region_ratio)
-        monitor = str(capture.monitor_index) if capture.monitor_index is not None else "未设置"
+        details = self.profileDiagnosticSummary
         return (
-            f"配置：{self._drafts.profile.display_name}\n"
-            f"内部 ID：{self._drafts.profile.profile_id}\n"
+            f"配置：{details['name']}\n"
+            f"内部 ID：{details['id']}\n"
             f"目录：{self._drafts.profile.directory}\n"
-            f"显示器：{monitor}\n"
+            f"显示器：{details['monitor']}\n"
             f"字幕区域比例（左、上、宽、高）：{region}\n"
-            f"配置提示词：{'已设置' if self._drafts.profile.custom_prompt else '未设置'}\n"
+            f"配置提示词：{details['prompt']}\n"
             f"术语：{len(self._drafts.profile.glossary)} 条\n"
             f"模型缓存：{self.automaticEntries} 条，命中 {self.automaticHits} 次\n"
             f"人工修订：{self.manualCorrections} 条，命中 {self.manualHits} 次"
         )
+
+    @Property("QVariantMap", notify=stateChanged)
+    def profileDiagnosticSummary(self) -> dict[str, str]:
+        profile = self._drafts.profile
+        if profile is None:
+            return {}
+        capture = profile.capture_settings
+        return {
+            "name": profile.display_name,
+            "id": profile.profile_id,
+            "monitor": str(capture.monitor_index) if capture.monitor_index is not None else "未设置",
+            "region": (
+                "整个显示器" if capture.region_ratio == FULL_SCREEN_REGION
+                else ", ".join(f"{value:.2%}" for value in capture.region_ratio)
+            ),
+            "prompt": "已设置" if profile.custom_prompt else "未设置",
+        }
 
     @Property(list, notify=stateChanged)
     def glossaryEntries(self) -> list[dict[str, str]]:
