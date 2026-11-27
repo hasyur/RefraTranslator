@@ -22,16 +22,23 @@ from game_screen_translator.gui.qml_workbench import QmlWorkbenchHost, WindowsGl
 from game_screen_translator.gui.theme import SKIN_PRISM
 from game_screen_translator.gui.workbench_controller import WorkbenchController
 from game_screen_translator.live.latency import LiveLatencyStats
+from game_screen_translator.live.snapshot import SnapshotEntry, new_snapshot, save_snapshot
 from game_screen_translator.profiles import create_game_profile
 
 
 @pytest.fixture
-def prism_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def prism_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest):
     monkeypatch.setattr(WindowsGlobalHotkey, "register", lambda *_args: None)
     app = _application()
     config = tmp_path / "config.toml"
     _write_config(config)
-    create_game_profile(config, load_config(config), "preview", display_name="界面验收配置")
+    profile = create_game_profile(config, load_config(config), "preview", display_name="界面验收配置")
+    if hasattr(request, "param") and request.param != "no-run":
+        save_snapshot(profile.directory, new_snapshot(
+            (SnapshotEntry("menu", 0, "Continue", "继续游戏", 0.95, (120, 150, 400, 230)),),
+            (), ocr_peak_seconds=None, llm_peak_seconds=None,
+            canvas_size=request.param,
+        ))
     log = tmp_path / "output" / "live.log"
     log.parent.mkdir()
     latency = LiveLatencyStats()
@@ -90,6 +97,7 @@ def _capture(window: QQuickWindow, name: str) -> QImage:
     QTest.qWait(40)
     frame = window.grabWindow()
     assert not frame.isNull()
+    frame.setDevicePixelRatio(frame.width() / window.width())
     if output := os.environ.get("REFRA_OVERLAY_SETTINGS_EVIDENCE"):
         destination = Path(output)
         destination.mkdir(parents=True, exist_ok=True)
@@ -104,47 +112,66 @@ def _sample(frame: QImage, item: QQuickItem, x: float, y: float) -> tuple[int, i
     return color.red(), color.green(), color.blue()
 
 
+@pytest.mark.parametrize("prism_window", ["no-run", None], indirect=True, ids=["no-run", "missing-canvas"])
+def test_overlay_without_translations_shows_empty_state(prism_window) -> None:
+    app, controller, host, window, _ = prism_window
+    controller.setPage("OVERLAY")
+    controller.setTheme("light")
+    host.show()
+    empty = _item(window, "overlayLastRunUnavailable")
+    _wait_for_page_layout(window, empty, app)
+    assert not _item(window, "overlayLastRunCanvas").isVisible()
+    assert not _item(window, "overlaySecondaryPanel").isVisible()
+    slider = _item(window, "overlayProjectionAction")
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.55))
+    assert controller.overlayOpacity == pytest.approx(0.55, abs=0.005)
+    _capture(window, "overlay-empty")
+
+
+@pytest.mark.parametrize("prism_window", [(800, 600)], indirect=True)
 @pytest.mark.parametrize("size", [(1280, 820), (980, 700)])
 def test_overlay_mask_changes_subtitle_only(prism_window, size: tuple[int, int]) -> None:
     app, controller, host, window, _ = prism_window
     controller.setPage("OVERLAY")
+    controller.setTheme("light")
     window.resize(*size)
     host.show()
     slider = _item(window, "overlayProjectionAction")
     _wait_for_page_layout(window, slider, app)
 
-    scene = _item(window, "prismOverlaySceneImage")
-    assert "overlay-scene.jpg" in scene.property("source").toString()
-    blur_detail = _item(window, "prismOverlayBlurOnly")
-    current_detail = _item(window, "prismOverlayCurrent")
-    blur_mask = _item(blur_detail, "prismOverlayExampleMask")
-    current_mask = _item(current_detail, "prismOverlayExampleMask")
-    scene_mask = _item(_item(window, "overlayLastRunCanvas"), "prismOverlayExampleMask")
-    assert not controller.lastRunAvailable
-    assert current_mask.property("maskOpacity") == blur_mask.property("maskOpacity") == 0
-
+    scene = _item(window, "overlayCanvas")
+    unmasked = _item(window, "prismOverlayUnmasked")
+    current = _item(window, "prismOverlayCurrent")
+    scene_mask = _item(scene, "overlayLastRunEntry")
+    for region in (unmasked, current, scene_mask):
+        assert any(item.property("text") == "继续游戏" for item in region.findChildren(QQuickItem))
+    assert controller.lastRunAvailable
+    assert not _item(window, "overlayLastRunUnavailable").isVisible()
+    assert current.property("maskOpacity") == unmasked.property("maskOpacity") == 0
     at_zero = _capture(window, "overlay-0")
+    left = _sample(at_zero, scene, 0.1, 0.1)
+    right = _sample(at_zero, scene, 0.8, 0.8)
+    assert right[1] > left[1] and left[2] > left[0]
+    assert current.height() <= 66
     original_inside = _sample(at_zero, scene_mask, 0.16, 0.17)
     assert sum(original_inside) > 50
     original_outside = _sample(at_zero, scene, 0.40, 0.62)
-    assert _sample(at_zero, blur_mask, 0.16, 0.17) == pytest.approx(
-        _sample(at_zero, current_mask, 0.16, 0.17), abs=5
-    )
+    assert _sample(at_zero, unmasked, 0.5, 0.5) == _sample(at_zero, current, 0.5, 0.5)
 
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.55))
     app.processEvents()
     assert controller.overlayOpacity == pytest.approx(0.55, abs=0.005)
     assert controller.settingsDirty
     assert _item(window, "overlayOpacityValue").property("text") == "55%"
-    assert current_mask.property("maskOpacity") == controller.overlayOpacity
-    assert blur_mask.property("maskOpacity") == 0
+    assert current.property("maskOpacity") == controller.overlayOpacity
+    assert unmasked.property("maskOpacity") == 0
     at_current = _capture(window, "overlay-55")
     assert _sample(at_current, scene, 0.40, 0.62) == original_outside
     assert _sample(at_current, scene_mask, 0.16, 0.17) == pytest.approx(
         [value * 0.45 for value in original_inside], abs=3
     )
-    assert _sample(at_current, blur_mask, 0.16, 0.17) == _sample(
-        at_zero, blur_mask, 0.16, 0.17
+    assert _sample(at_current, unmasked, 0.5, 0.5) == _sample(
+        at_zero, unmasked, 0.5, 0.5
     )
 
 

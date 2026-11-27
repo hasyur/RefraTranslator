@@ -2580,7 +2580,7 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
             ("CAPTURE", "captureSecondaryPanel"),
             ("OCR", "ocrSecondaryPanel"),
             ("TRANSLATION", "translationSecondaryPanel"),
-            ("OVERLAY", "overlaySecondaryPanel"),
+            ("OVERLAY", "overlayLastRunUnavailable" if prism_style else "overlaySecondaryPanel"),
             ("CACHE", "cachePageScroll" if prism_style else "cacheSecondaryPanel"),
             ("SETTINGS", "settingsPrimaryPanel"),
         )
@@ -2717,6 +2717,10 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                         _find_quick_item(window, page.lower() + role + "Panel")
                         for role in ("Primary", "Secondary")
                     ]
+                if prism_style and page == "OVERLAY":
+                    assert panel.isVisible()
+                    assert panel.width() <= page_item.width()
+                    page_panels = []
                 if prism_style and page == "CACHE":
                     cache_scroll = _find_quick_item(window, "cachePageScroll")
                     assert cache_scroll is not None and cache_scroll.isVisible()
@@ -2756,11 +2760,6 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                         scene_origin = page_panel.mapToScene(QPointF(0, 0))
                         assert scene_origin.x() + page_panel.width() <= window.width() + 0.5
                     primary, secondary = page_panels
-                    if prism_style and page == "OVERLAY":
-                        # The overlay's comparison is placed beside the preview
-                        # within a single full-width panel.
-                        primary = _find_quick_item(window, "overlayLastRunCanvas")
-                        assert primary is not None
                     secondary_origin = secondary.mapToItem(page_item, QPointF(0, 0))
                     primary_right = primary.mapToItem(page_item, QPointF(primary.width(), 0))
                     panel_gap = 0 if prism_style and page in {"CAPTURE", "OCR", "TRANSLATION", "SETTINGS"} else 16

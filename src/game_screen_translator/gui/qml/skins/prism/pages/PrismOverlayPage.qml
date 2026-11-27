@@ -14,14 +14,37 @@ Item {
     required property var appShell
     property int transitionSerial: 0
     property bool pageMotionEnabled: false
-    property bool exampleRequested: false
-    readonly property bool usingLastRun: workbench.lastRunAvailable && !exampleRequested
+    readonly property var entries: workbench.lastRunOverlayResults
+    readonly property bool hasPreview: entries.length > 0 && workbench.lastRunCanvasWidth > 0
+                                       && workbench.lastRunCanvasHeight > 0
     readonly property int percentage: Math.round(workbench.overlayOpacity * 100)
     readonly property bool compact: height < 530
-    readonly property var example: [{
-        left: 353, top: 247, right: 519, bottom: 289, translatedText: "打开旅行记录"
-    }]
     signal visualAction(string action)
+
+    component SubtitleDetail: PrismOverlaySurface {
+        required property real maskOpacity
+        clip: true
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(parent.width * 0.88, subtitle.implicitWidth + 24)
+            height: Math.min(parent.height, subtitle.implicitHeight + 14)
+            color: Qt.rgba(0, 0, 0, parent.maskOpacity)
+
+            Text {
+                id: subtitle
+                anchors.centerIn: parent
+                width: Math.max(0, parent.width - 24)
+                text: root.hasPreview ? root.entries[0].translatedText : ""
+                color: "white"
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: root.compact ? 19 : 24
+                font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+            }
+        }
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -41,26 +64,12 @@ Item {
             anchors.fill: parent
             spacing: root.compact ? 10 : 16
 
-            RowLayout {
+            SectionHeader {
+                theme: root.theme
+                englishTitle: "PREVIEW"
+                title: "覆盖效果"
+                meta: root.hasPreview ? "上次译文位置" : ""
                 Layout.fillWidth: true
-                spacing: 12
-
-                SectionHeader {
-                    theme: root.theme
-                    englishTitle: "PREVIEW"
-                    title: "覆盖效果"
-                    meta: root.usingLastRun ? "示例场景 · 上次译文位置" : "示例场景"
-                    Layout.fillWidth: true
-                }
-
-                PrismButton {
-                    objectName: root.theme.active ? "prismOverlayPreviewMode" : ""
-                    theme: root.theme
-                    visible: root.workbench.lastRunAvailable
-                    quiet: true
-                    text: root.usingLastRun ? "查看示例字幕" : "查看上次译文"
-                    onClicked: root.exampleRequested = !root.exampleRequested
-                }
             }
 
             Item {
@@ -69,7 +78,19 @@ Item {
                 Layout.fillHeight: true
                 clip: true
 
+                Shared.ReadingEmptyState {
+                    objectName: root.theme.active ? "overlayLastRunUnavailable" : ""
+                    anchors.fill: parent
+                    visible: !root.hasPreview
+                    theme: root.theme
+                    title: "暂无字幕预览"
+                    detail: root.workbench.lastRunAvailable
+                            ? "上次运行没有可定位的译文"
+                            : "完成一次翻译后，这里会显示字幕的位置和遮罩效果"
+                }
+
                 RowLayout {
+                    visible: root.hasPreview
                     anchors.fill: parent
                     spacing: root.compact ? 14 : 20
 
@@ -79,10 +100,9 @@ Item {
                         Layout.preferredWidth: stage.width * 0.65
                         Layout.fillHeight: true
                         Layout.alignment: Qt.AlignTop
-                        lastRun: root.usingLastRun
-                        canvasWidth: lastRun ? Math.max(1, root.workbench.lastRunCanvasWidth) : 640
-                        canvasHeight: lastRun ? Math.max(1, root.workbench.lastRunCanvasHeight) : 360
-                        entries: lastRun ? root.workbench.lastRunOverlayResults : root.example
+                        canvasWidth: root.workbench.lastRunCanvasWidth
+                        canvasHeight: root.workbench.lastRunCanvasHeight
+                        entries: root.entries
                         maskOpacity: root.workbench.overlayOpacity
                     }
 
@@ -118,39 +138,33 @@ Item {
                             }
 
                             Text {
-                                text: "仅模糊 · 0%"
+                                text: "无遮罩 · 0%"
                                 color: root.theme.textSoft
                                 font.family: root.theme.uiFontFor(text)
                                 font.pixelSize: 13
                                 Layout.topMargin: root.compact ? 3 : 6
                             }
 
-                            PrismOverlayPreview {
-                                objectName: root.theme.active ? "prismOverlayBlurOnly" : ""
-                                theme: root.theme
-                                detail: true
-                                entries: root.example
+                            SubtitleDetail {
+                                objectName: root.theme.active ? "prismOverlayUnmasked" : ""
                                 maskOpacity: 0
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: Math.min(width * 76 / 200, comparison.cropHeight)
+                                Layout.preferredHeight: Math.min(root.compact ? 50 : 66, comparison.cropHeight)
                             }
 
                             Text {
-                                text: "当前效果 · " + root.percentage + "%"
+                                text: "当前遮罩 · " + root.percentage + "%"
                                 color: root.theme.textSoft
                                 font.family: root.theme.uiFontFor(text)
                                 font.pixelSize: 13
                                 Layout.topMargin: root.compact ? 3 : 8
                             }
 
-                            PrismOverlayPreview {
+                            SubtitleDetail {
                                 objectName: root.theme.active ? "prismOverlayCurrent" : ""
-                                theme: root.theme
-                                detail: true
-                                entries: root.example
                                 maskOpacity: root.workbench.overlayOpacity
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: Math.min(width * 76 / 200, comparison.cropHeight)
+                                Layout.preferredHeight: Math.min(root.compact ? 50 : 66, comparison.cropHeight)
                             }
 
                             Item { Layout.fillHeight: true }

@@ -1172,7 +1172,7 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
         ("CAPTURE", "捕获", "CAPTURE", "捕获", "captureSecondaryPanel"),
         ("OCR", "文字识别", "OCR", "文字识别", "ocrSecondaryPanel"),
         ("TRANSLATION", "翻译", "TRANSLATION", "翻译", "translationSecondaryPanel"),
-        ("OVERLAY", "覆盖层", "OVERLAY", "覆盖层", "overlaySecondaryPanel"),
+        ("OVERLAY", "覆盖层", "OVERLAY", "覆盖层", "overlayPrimaryPanel"),
         ("CACHE", "缓存", "CACHE", "缓存", "cachePageScroll"),
         ("SETTINGS", "设置", "SETTINGS", "设置", "settingsSecondaryPanel"),
     )
@@ -1293,7 +1293,7 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
                     "CAPTURE": ("RANGE", "REGION"),
                     "OCR": ("RESULTS", "SCAN"),
                     "TRANSLATION": ("TEXT", "翻译设置", "术语表"),
-                    "OVERLAY": ("PREVIEW", "字幕局部"),
+                    "OVERLAY": ("PREVIEW", "暂无字幕预览"),
                     "CACHE": ("TOTAL", "TOP 5"),
                     "SETTINGS": ("RUN", "LOG"),
                 }

@@ -140,7 +140,6 @@ def test_release_metadata_bundles_the_native_qml_workbench() -> None:
         "qml/skins/prism/components/qmldir",
         "qml/skins/prism/pages/qmldir",
         "qml/skins/prism/assets/*.png",
-        "qml/skins/prism/assets/*.jpg",
         "qml/skins/dohna/*.qml",
         "qml/skins/dohna/components/*.qml",
         "qml/skins/dohna/pages/*.qml",
@@ -150,7 +149,6 @@ def test_release_metadata_bundles_the_native_qml_workbench() -> None:
     manifest = (PROJECT_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
     assert "recursive-include src/game_screen_translator/gui/qml *.qml qmldir" in manifest
     assert "recursive-include src/game_screen_translator/gui/qml/skins/prism/assets *.png" in manifest
-    assert "recursive-include src/game_screen_translator/gui/qml/skins/prism/assets *.jpg" in manifest
     assert "include src/game_screen_translator/gui/assets/*.ico" in manifest
 
 
@@ -208,10 +206,8 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
         "skins/prism/assets/refra-hero-dark.png",
         "skins/prism/assets/refra-prism.png",
     }
-    assert {name for name in expected if name.endswith(".jpg")} == {
-        "skins/prism/assets/overlay-scene.jpg",
-        "skins/prism/assets/overlay-scene-blurred.jpg",
-    }
+    assert "skins/prism/assets/overlay-scene.jpg" not in expected
+    assert "skins/prism/assets/overlay-scene-blurred.jpg" not in expected
     qml_prefix = "game_screen_translator/gui/qml/"
     icon_suffix = "game_screen_translator/gui/assets/refra-translator.ico"
     icon_data = (gui_root / "assets" / "refra-translator.ico").read_bytes()
