@@ -1380,7 +1380,7 @@ import runpy
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]).resolve().parents[1]))
-tests = runpy.run_module("qml_workbench.test_lifecycle_hotkeys")
+tests = runpy.run_module("test_qml_workbench.test_lifecycle_hotkeys")
 tests["_recall_native_workbench_from_second_launcher"](sys.argv[2], Path(sys.argv[3]))
 """
     result = subprocess.run(
