@@ -89,6 +89,7 @@ class _ProcessingTransaction:
             raise RuntimeError("当前冻结帧处理尚未结束")
         if frame is None or getattr(frame, "ndim", 0) < 2:
             raise ValueError("冻结帧必须是二维或三维图像")
+        self._track_expiry_timer.stop()
         self._snapshot_mode = True
         self._snapshot_running = True
         self._snapshot_request_id = request_id
@@ -445,6 +446,7 @@ class _ProcessingTransaction:
             raise RuntimeError("处理工作仍在运行，不能重置本次尝试")
 
         self._session_epoch += 1
+        self._track_expiry_timer.stop()
         self._tracker = StableTextTracker(
             "live-zone-1",
             stable_observations=self._config.live.stable_observations,

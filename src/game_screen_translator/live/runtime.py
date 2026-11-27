@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio as asyncio
 import ctypes as ctypes
+import math
 import os as os
 import re as re
 import sys
@@ -64,6 +65,7 @@ from game_screen_translator.live.tracker import (
     Bounds,
     StableTextTracker,
     TrackedText,
+    TrackerUpdate,
     normalize_text as normalize_text,
 )
 from game_screen_translator.ocr.arbitration import (
@@ -513,6 +515,10 @@ class LiveController(
         self._completion_timer = QTimer()
         self._completion_timer.setInterval(_DEFERRED_PROCESSING_INTERVAL_MS)
         self._completion_timer.timeout.connect(self._collect_completed_work)
+        self._track_expiry_timer = QTimer()
+        self._track_expiry_timer.setSingleShot(True)
+        self._track_expiry_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._track_expiry_timer.timeout.connect(self._on_track_expiry)
         set_coverage_count = getattr(self._control, "set_coverage_count", None)
         if callable(set_coverage_count):
             set_coverage_count(0)
@@ -593,6 +599,7 @@ class LiveController(
             return
         self._timer.stop()
         self._completion_timer.stop()
+        self._track_expiry_timer.stop()
         self._finalizing = True
         # Queued/retry work cannot be started after shutdown.  Remove those
         # ordering barriers before draining futures that are already complete,
@@ -702,6 +709,7 @@ class LiveController(
 
     def _reset_capture_geometry(self) -> None:
         self._session_epoch += 1
+        self._track_expiry_timer.stop()
         self._tracker.clear()
         self._ocr_line_tracker.clear()
         self._layout_stabilizer.reset()
@@ -824,12 +832,12 @@ class LiveController(
         )
         _live_message(detail)
 
-    def _expire_missing_tracks(self, now: float) -> None:
+    def _expire_missing_tracks(self, now: float) -> TrackerUpdate:
         self._ocr_line_tracker.expire_missing(now)
         expired = self._tracker.expire_missing(now)
         self._prune_widespread_hidden_lines()
         if not expired.removed_track_ids:
-            return
+            return expired
         current_keys = {
             (track.track_id, track.revision) for track in expired.visible_tracks
         }
@@ -838,6 +846,44 @@ class LiveController(
             for key, origin in self._source_latency_origins.items()
             if key in current_keys
         }
+        return expired
+
+    def _on_track_expiry(self) -> None:
+        expired = self._expire_missing_tracks(time.monotonic())
+        self._update_continuous_track_expiry(expired, publish_removal=True)
+
+    def _update_continuous_track_expiry(
+        self, update: TrackerUpdate, *, publish_removal: bool = False
+    ) -> None:
+        if (
+            self._mouse_dwell_gate is not None
+            or self._snapshot_mode
+            or self._finalizing
+            or self._fatal_error
+        ):
+            return
+
+        if publish_removal and update.removed_track_ids:
+            self._publish_scene(self._latest_frame, update.visible_tracks)
+
+        # Missing text keeps its OCR grace period, independently of capture ticks.
+        oldest_missing = min(
+            (
+                track.missing_since
+                for track in update.visible_tracks
+                if track.missing_since is not None
+            ),
+            default=None,
+        )
+        if oldest_missing is None:
+            self._track_expiry_timer.stop()
+            return
+
+        remaining_ms = (
+            self._tracker.clear_after_seconds - (time.monotonic() - oldest_missing)
+        ) * 1000
+        # QTimer accepts a signed 32-bit millisecond interval.
+        self._track_expiry_timer.start(max(1, math.ceil(min(remaining_ms, 2**31 - 1))))
 
     def _refresh_latency_display(self) -> None:
         self._control.set_latency(self._latency_stats.render_hud())
@@ -952,6 +998,7 @@ class LiveController(
         self._control.set_status("实时翻译已停止", message)
         self._timer.stop()
         self._completion_timer.stop()
+        self._track_expiry_timer.stop()
         if self._browser_overlay is not None:
             self._browser_overlay.close()
         self._capture.close()

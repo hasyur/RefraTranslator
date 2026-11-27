@@ -1,5 +1,6 @@
 import os
 import threading
+import time
 from concurrent.futures import wait
 from contextlib import contextmanager
 from dataclasses import replace
@@ -865,6 +866,91 @@ def test_stale_retry_releases_buffered_translation_without_capture_tick(
         assert not controller._completion_timer.isActive()
     finally:
         timeout.stop()
+        controller.close()
+
+
+@pytest.mark.parametrize(
+    ("clear_after_ms", "recovers"), [(0, False), (80, False), (250, True)]
+)
+def test_missing_subtitle_clears_at_grace_deadline_without_capture_tick(
+    monkeypatch, clear_after_ms, recovers
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    capture = FakeCapture()
+    overlay = FakeOverlay()
+    browser_overlay = FakeBrowserOverlay()
+    ocr = FakeOcr()
+    controller = LiveController(
+        AppConfig(
+            translation=TranslationConfig(base_url="http://server.test/v1", model="test"),
+            live=LiveConfig(
+                stable_observations=99,
+                dynamic_roi_enabled=False,
+                change_poll_fps=1,
+                clear_after_ms=clear_after_ms,
+            ),
+        ),
+        capture=capture,
+        ocr=ocr,
+        overlay=overlay,
+        control=FakeControl(),
+        app=app,
+        browser_overlay=browser_overlay,
+    )
+    frame = capture.latest_frame()
+    observations = ocr.recognize_frame(frame)
+    loop = QEventLoop()
+    watchdog = QTimer()
+    watchdog.setSingleShot(True)
+    watchdog.timeout.connect(loop.quit)
+
+    def set_scene(frame, tracks):
+        FakeOverlay.set_scene(overlay, frame, tracks)
+        if not tracks:
+            loop.quit()
+
+    def apply_scan(result):
+        monkeypatch.setattr(ocr, "recognize_frame", lambda _frame: result)
+        controller._submit_ocr(frame)
+        controller._ocr_future.result(timeout=2)
+        controller._collect_completed_work()
+
+    try:
+        controller._latest_frame = frame
+        apply_scan(observations)
+        (original,) = controller._tracker.visible_tracks
+        controller._tracker.apply_translations(
+            (TranslationResult(original.source(controller._tracker.zone_id), "译文"),)
+        )
+        controller._publish_scene(frame, controller._tracker.visible_tracks)
+        monkeypatch.setattr(overlay, "set_scene", set_scene)
+
+        apply_scan(())
+        if clear_after_ms:
+            (missing,) = controller._tracker.visible_tracks
+            assert missing.missing_since is not None
+            assert overlay.last_tracks[0].display_translation == "译文"
+            if recovers:
+                apply_scan(observations)
+                assert controller._tracker.visible_tracks[0].missing_since is None
+                assert not controller._track_expiry_timer.isActive()
+            watchdog.start(clear_after_ms + 50 if recovers else 1000)
+            loop.exec()
+            if not recovers:
+                assert watchdog.isActive(), "the overlay waited for another capture tick"
+                assert time.monotonic() - missing.missing_since >= clear_after_ms / 1000
+
+        if recovers:
+            (restored,) = overlay.last_tracks
+            assert restored.track_id == original.track_id
+            assert restored.display_translation == "译文"
+        else:
+            assert overlay.last_tracks == ()
+        assert browser_overlay.published[-1] == overlay.last_tracks
+        assert capture.latest_frame_calls == 1
+        assert not controller._timer.isActive()
+    finally:
+        watchdog.stop()
         controller.close()
 
 

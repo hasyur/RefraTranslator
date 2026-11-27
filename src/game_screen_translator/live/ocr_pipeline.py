@@ -18,7 +18,7 @@ from game_screen_translator.live.models import (
     _OcrTaskResult,
     _SourceLatencyOrigin,
 )
-from game_screen_translator.live.tracker import TrackedText
+from game_screen_translator.live.tracker import TrackedText, TrackerUpdate
 from game_screen_translator.ocr.arbitration import (
     LayoutArbitrationKey,
     LayoutArbitrationRequest,
@@ -319,7 +319,7 @@ class _OcrPipeline:
         self._ocr_scan_count += 1
         # Lines outside a local ROI stay in the tracker, so this layout covers
         # the whole scene after both local and full-frame scans.
-        self._observe_translation_layout(
+        update = self._observe_translation_layout(
             layout_result,
             now,
             default_origin=_SourceLatencyOrigin(
@@ -333,6 +333,7 @@ class _OcrPipeline:
             advance_processing=advance_processing,
         )
         self._restore_widespread_hidden_lines(line_observations, scan.frame_generation)
+        self._update_continuous_track_expiry(update, publish_removal=True)
         return roi_target_count, empty_roi_retry_requested
 
     def _record_roi_scan_scope(
@@ -529,7 +530,7 @@ class _OcrPipeline:
         *,
         default_origin: _SourceLatencyOrigin,
         advance_processing: bool = True,
-    ) -> None:
+    ) -> TrackerUpdate:
         previous_keys = {
             (track.track_id, track.revision) for track in self._tracker.visible_tracks
         }
@@ -558,6 +559,7 @@ class _OcrPipeline:
             self._submit_translations(translatable_sources)
         if not self._finalizing and advance_processing:
             self._dispatch_translation_work()
+        return update
 
     def _queue_layout_arbitration(self, request: LayoutArbitrationRequest) -> None:
         key = request.key
@@ -630,7 +632,7 @@ class _OcrPipeline:
             active_lines,
             accept_arbitrated=True,
         )
-        self._observe_translation_layout(
+        update = self._observe_translation_layout(
             layout_result,
             time.monotonic(),
             default_origin=_SourceLatencyOrigin(
@@ -639,6 +641,7 @@ class _OcrPipeline:
             ),
             advance_processing=advance_processing,
         )
+        self._update_continuous_track_expiry(update)
         # If the arbiter kept (or fell back to) the rule topology, those tracks
         # were already stable before the request and will not emit stable_sources
         # a second time.  Queue them explicitly now that the block is unblocked.
