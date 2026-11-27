@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import platform
@@ -13,7 +12,7 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -21,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from game_screen_translator import artifact_download
 from game_screen_translator.config import (
     AppConfig,
     BUILTIN_CONTEXT_PER_SLOT,
@@ -133,7 +133,7 @@ BUILTIN_MODELS = (
 _MODELS_BY_ID = {model.model_id: model for model in BUILTIN_MODELS}
 
 
-ProgressCallback = Callable[[str, str, int, int], None]
+ProgressCallback = artifact_download.ProgressCallback
 
 
 def get_builtin_model(model_id: str) -> BuiltinModel:
@@ -274,13 +274,15 @@ def _format_gib(size_bytes: int) -> str:
 
 def _check_free_space(root: Path, required_bytes: int) -> None:
     root.mkdir(parents=True, exist_ok=True)
-    free = shutil.disk_usage(root).free
-    if free < required_bytes:
-        raise LocalBackendError(
+    artifact_download.check_free_space(
+        root,
+        required_bytes,
+        insufficient=lambda free: LocalBackendError(
             "磁盘空间不足："
             f"至少还需要 {_format_gib(required_bytes)}，"
             f"当前可用 {_format_gib(free)}"
-        )
+        ),
+    )
 
 
 def _write_verification_marker(path: Path, artifact: DownloadArtifact) -> None:
@@ -302,22 +304,23 @@ def _write_verification_marker(path: Path, artifact: DownloadArtifact) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _check_cancelled(cancel: threading.Event) -> None:
+    if cancel.is_set():
+        raise LocalBackendDownloadCancelled("下载已取消")
+
+
 def _sha256_file(
     path: Path,
     artifact: DownloadArtifact,
     progress: ProgressCallback,
     cancel: threading.Event,
 ) -> str:
-    digest = hashlib.sha256()
-    completed = 0
-    with path.open("rb") as handle:
-        while chunk := handle.read(4 * 1024 * 1024):
-            if cancel.is_set():
-                raise LocalBackendDownloadCancelled("下载已取消")
-            digest.update(chunk)
-            completed += len(chunk)
-            progress("verify", artifact.label, completed, artifact.size_bytes)
-    return digest.hexdigest()
+    return artifact_download.sha256_file(
+        path,
+        chunk_size=4 * 1024 * 1024,
+        check_cancelled=lambda: _check_cancelled(cancel),
+        progress=lambda completed: progress("verify", artifact.label, completed, artifact.size_bytes),
+    )
 
 
 def _verify_downloaded_file(
@@ -335,8 +338,16 @@ def _verify_downloaded_file(
             f"{artifact.label} 文件大小不符："
             f"预期 {artifact.size_bytes}，实际 {actual_size}"
         )
-    actual_hash = _sha256_file(path, artifact, progress, cancel)
-    if actual_hash != artifact.sha256:
+    checksum_mismatch = False
+    try:
+        artifact_download.verify_sha256(
+            path,
+            artifact.sha256,
+            hash_file=lambda candidate: _sha256_file(candidate, artifact, progress, cancel),
+        )
+    except artifact_download.ChecksumMismatch:
+        checksum_mismatch = True
+    if checksum_mismatch:
         raise LocalBackendError(
             f"{artifact.label} SHA-256 校验失败；已拒绝使用该文件"
         )
@@ -373,15 +384,7 @@ def _verify_existing_artifact(
 
 
 def _parse_content_range(value: str) -> tuple[int, int, int] | None:
-    # Expected form: bytes START-END/TOTAL
-    if not value.startswith("bytes ") or "/" not in value or "-" not in value:
-        return None
-    try:
-        interval, total = value[6:].split("/", 1)
-        start, end = interval.split("-", 1)
-        return int(start), int(end), int(total)
-    except ValueError:
-        return None
+    return artifact_download.parse_content_range(value)
 
 
 def _download_artifact(
@@ -397,64 +400,24 @@ def _download_artifact(
         return destination
 
     partial = directory / f"{artifact.filename}.part"
-    try:
-        offset = partial.stat().st_size
-    except OSError:
-        offset = 0
-    if offset < 0 or offset > artifact.size_bytes:
-        partial.unlink(missing_ok=True)
-        offset = 0
+    offset = artifact_download.resume_offset(partial, artifact.size_bytes)
 
     if offset < artifact.size_bytes:
-        headers = {"Range": f"bytes={offset}-"} if offset else {}
-        try:
-            with client.stream("GET", artifact.url, headers=headers) as response:
-                if offset and response.status_code == 206:
-                    content_range = _parse_content_range(
-                        response.headers.get("Content-Range", "")
-                    )
-                    if content_range is None or content_range != (
-                        offset,
-                        artifact.size_bytes - 1,
-                        artifact.size_bytes,
-                    ):
-                        raise LocalBackendError(
-                            f"{artifact.label} 下载服务器返回了无效的续传范围"
-                        )
-                    mode = "ab"
-                elif response.status_code == 200:
-                    offset = 0
-                    mode = "wb"
-                else:
-                    response.raise_for_status()
-                    raise LocalBackendError(
-                        f"{artifact.label} 下载服务器不支持预期的续传响应"
-                    )
-                with partial.open(mode) as handle:
-                    completed = offset
-                    last_reported = 0.0
-                    for chunk in response.iter_bytes(chunk_size=1024 * 1024):
-                        if cancel.is_set():
-                            raise LocalBackendDownloadCancelled("下载已取消")
-                        handle.write(chunk)
-                        completed += len(chunk)
-                        if completed > artifact.size_bytes:
-                            raise LocalBackendError(
-                                f"{artifact.label} 下载内容超过预期大小"
-                            )
-                        now = time.monotonic()
-                        if now - last_reported >= 0.1 or completed == artifact.size_bytes:
-                            progress(
-                                "download",
-                                artifact.label,
-                                completed,
-                                artifact.size_bytes,
-                            )
-                            last_reported = now
-        except LocalBackendError:
-            raise
-        except (httpx.HTTPError, OSError) as exc:
-            raise LocalBackendError(f"下载 {artifact.label} 失败：{exc}") from exc
+        artifact_download.download_partial(
+            client,
+            artifact.url,
+            partial,
+            artifact.size_bytes,
+            offset=offset,
+            label=artifact.label,
+            progress=progress,
+            check_cancelled=lambda: _check_cancelled(cancel),
+            error=LocalBackendError,
+            invalid_range=f"{artifact.label} 下载服务器返回了无效的续传范围",
+            invalid_response=f"{artifact.label} 下载服务器不支持预期的续传响应",
+            oversized=f"{artifact.label} 下载内容超过预期大小",
+            parse_range=_parse_content_range,
+        )
 
     try:
         _verify_downloaded_file(partial, artifact, progress, cancel)
@@ -472,14 +435,13 @@ def _download_artifact(
 def _safe_zip_members(archive: zipfile.ZipFile, destination: Path) -> Iterator[zipfile.ZipInfo]:
     destination = destination.resolve()
     for member in archive.infolist():
-        relative = PurePosixPath(member.filename)
-        if (
-            relative.is_absolute()
-            or ".." in relative.parts
-            or any(":" in part for part in relative.parts)
-        ):
-            raise LocalBackendError(f"运行时压缩包包含不安全路径：{member.filename}")
-        target = (destination / Path(*relative.parts)).resolve()
+        try:
+            relative = artifact_download.archive_relative_path(
+                member.filename, reject_backslash=False,
+            )
+        except artifact_download.UnsafeArchivePath:
+            raise LocalBackendError(f"运行时压缩包包含不安全路径：{member.filename}") from None
+        target = (destination / relative).resolve()
         try:
             target.relative_to(destination)
         except ValueError as exc:
