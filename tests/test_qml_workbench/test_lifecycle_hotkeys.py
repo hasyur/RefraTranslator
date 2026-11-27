@@ -1300,6 +1300,15 @@ def _recall_native_workbench_from_second_launcher(
     tray = _TrayRecorder()
     host = None
     process = None
+
+    def wait_for_launcher_exit(timeout_seconds: float) -> bool:
+        assert process is not None
+        deadline = time.monotonic() + timeout_seconds
+        while process.poll() is None and time.monotonic() < deadline:
+            app.processEvents()
+            QTest.qWait(1)
+        return process.poll() is not None
+
     try:
         assert guard.acquire()
         host, _engine = _host(controller, tray_factory=lambda _app: tray)
@@ -1331,10 +1340,12 @@ raise SystemExit(gui_entry.run())
             encoding="utf-8",
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
-        deadline = time.monotonic() + 5.0
-        while process.poll() is None and time.monotonic() < deadline:
-            app.processEvents()
-            QTest.qWait(1)
+        # Python/Qt startup is outside the production activation lookup's
+        # budget. Keep delivering native activation events until child exit.
+        assert wait_for_launcher_exit(15.0), (
+            f"Second launcher did not exit within 15 seconds: "
+            f"initial_state={initial_state}, pid={process.pid}"
+        )
         output, _ = process.communicate(timeout=1.0)
         assert process.returncode == 0, output
         app.processEvents()
@@ -1351,14 +1362,21 @@ raise SystemExit(gui_entry.run())
         assert host.window.isVisible()
         assert tray.visible is False
     finally:
-        if process is not None and process.poll() is None:
-            process.terminate()
-            process.wait(timeout=5.0)
-        if host is not None:
-            host.shutdown()
-        guard.release()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        app.processEvents()
+        try:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                if not wait_for_launcher_exit(2.0):
+                    process.kill()
+                    assert wait_for_launcher_exit(2.0), (
+                        f"Second launcher did not exit after kill: "
+                        f"initial_state={initial_state}, pid={process.pid}"
+                    )
+        finally:
+            if host is not None:
+                host.shutdown()
+            guard.release()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            app.processEvents()
 
 
 
@@ -1392,7 +1410,7 @@ tests["_recall_native_workbench_from_second_launcher"](sys.argv[2], Path(sys.arg
         text=True,
         encoding="utf-8",
         creationflags=subprocess.CREATE_NO_WINDOW,
-        timeout=15.0,
+        timeout=40.0,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
