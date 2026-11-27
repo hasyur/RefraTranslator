@@ -1,4 +1,5 @@
 import os
+import weakref
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,34 @@ def test_ready_first_run_cleans_successful_download_cache_without_opening_a_wind
     monkeypatch.setattr(first_run, "OcrResourcesWindow", lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("ready resources must not open preparation window")))
     assert first_run.main(["--config", str(config)]) == 0
     assert cleaned == [config]
+
+
+def test_first_run_keeps_its_application_alive_during_the_dialog(tmp_path, monkeypatch):
+    from PySide6 import QtWidgets
+
+    class Application:
+        instance = staticmethod(lambda: None)
+
+        def __init__(self, argv):
+            nonlocal app_ref
+            app_ref = weakref.ref(self)
+
+    class PreparationWindow:
+        inventory = _inventory()
+        preparation_complete = False
+
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def exec(self):
+            assert app_ref is not None and app_ref() is not None
+
+    app_ref = None
+    monkeypatch.setattr(QtWidgets, "QApplication", Application)
+    monkeypatch.setattr(first_run, "inspect_ocr_resources", lambda _path: PreparationWindow.inventory)
+    monkeypatch.setattr(first_run, "OcrResourcesWindow", PreparationWindow)
+
+    assert first_run.main(["--config", str(tmp_path / "config.toml")]) == 0
 
 
 @pytest.fixture

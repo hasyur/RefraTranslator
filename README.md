@@ -259,7 +259,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\bootstrap.ps1 -WithGui
 
 ### GUI 皮肤维护
 
-`src/game_screen_translator/gui/qml/Main.qml` 是中性工作台宿主，整个窗口只创建一个业务控制器；`qml/skins/prism/` 和 `qml/skins/dohna/` 各自维护皮肤的工作台布局、页面、控件、主题、动效和资源。只改其中一套皮肤时，在对应目录内调整，不从另一套皮肤导入视觉组件。新增图片等资源也放在对应皮肤的 `assets/` 中；`pyproject.toml` 与 `MANIFEST.in` 负责把 QML 和资源纳入安装包。
+`src/game_screen_translator/gui/qml/Main.qml` 是中性工作台宿主，整个窗口只创建一个业务控制器。`qml/shared/` 保存通用控件、共用页面和复合组件。工作台按各皮肤的 `qmldir` 声明加载共用源码，并在对应皮肤的目录作用域内解析控件。`qml/skins/prism/` 和 `qml/skins/dohna/` 各自维护工作台布局、专属页面、控件、主题、动效和资源。新增皮肤专属资源时，放入对应皮肤的 `assets/` 目录。`pyproject.toml` 与 `MANIFEST.in` 负责把 QML、`qmldir` 和资源纳入安装包。
 
 换肤时由宿主保留业务控制器，并通过 `qml/shared/ScrollPositionSync.qml` 同步跨皮肤需要延续的临时界面状态；页面和操作仍调用同一控制器。相关隔离、换肤状态和 QML 行为检查位于 `tests/test_qml_workbench.py`，发布包内容检查位于 `tests/test_release.py`。运行完整非集成测试可使用上面的 pytest 命令；需要验证 Dohna 菜单斜切命中区域时，须在 Windows 原生窗口平台运行对应 GUI 测试，软件渲染的像素尺寸不作替代。
 

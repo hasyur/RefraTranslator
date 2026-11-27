@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
+import "../../../shared" as Shared
 
 Item {
     id: root
@@ -109,7 +110,7 @@ Item {
                     contentHeight: cacheLastRunHitsColumn.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: PrismScrollBar { id: cacheBar; theme: root.theme }
+                    ScrollBar.vertical: Shared.PrismScrollBar { id: cacheBar; theme: root.theme }
                     ColumnLayout {
                         id: cacheLastRunHitsColumn
                         width: parent.width - cacheBar.contentInset

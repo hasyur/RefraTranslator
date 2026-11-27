@@ -211,9 +211,9 @@ Item {
                 contentHeight: form.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: PrismScrollBar { id: captureBar; theme: root.theme }
+                ScrollBar.vertical: Shared.PrismScrollBar { id: captureBar; theme: root.theme }
 
-                FocusScrollGuard { flickable: captureFormScroll }
+                Shared.FocusScrollGuard { flickable: captureFormScroll }
 
                 ColumnLayout {
                     id: form
@@ -227,7 +227,7 @@ Item {
                         Layout.fillWidth: true
                     }
 
-                    SettingLabel {
+                    Shared.SettingLabel {
                         theme: root.theme
                         title: "目标显示器"
                         meta: "PHYSICAL DISPLAY"
@@ -292,7 +292,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
 
-                            SettingLabel {
+                            Shared.SettingLabel {
                                 theme: root.theme
                                 title: "左边界"
                                 meta: "PIXELS"
@@ -320,7 +320,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
 
-                            SettingLabel {
+                            Shared.SettingLabel {
                                 theme: root.theme
                                 title: "上边界"
                                 meta: "PIXELS"
@@ -348,7 +348,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
 
-                            SettingLabel {
+                            Shared.SettingLabel {
                                 theme: root.theme
                                 title: "宽度"
                                 meta: "PIXELS"
@@ -376,7 +376,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
 
-                            SettingLabel {
+                            Shared.SettingLabel {
                                 theme: root.theme
                                 title: "高度"
                                 meta: "PIXELS"

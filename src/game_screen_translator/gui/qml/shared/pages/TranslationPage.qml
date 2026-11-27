@@ -225,9 +225,9 @@ Item {
                         contentHeight: settingsForm.implicitHeight
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: PrismScrollBar { id: translationBar; theme: root.theme }
+                        ScrollBar.vertical: Shared.PrismScrollBar { id: translationBar; theme: root.theme }
 
-                        FocusScrollGuard { flickable: translationFormScroll }
+                        Shared.FocusScrollGuard { flickable: translationFormScroll }
 
                         ColumnLayout {
                             id: settingsForm
@@ -279,7 +279,7 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 11
 
-                                SettingLabel {
+                                Shared.SettingLabel {
                                     theme: root.theme
                                     title: "内置模型"
                                     meta: "GGUF"
@@ -349,7 +349,7 @@ Item {
                                     }
                                 }
 
-                                SettingLabel {
+                                Shared.SettingLabel {
                                     theme: root.theme
                                     title: "CUDA 设备"
                                     meta: "LOCAL INFERENCE"
@@ -371,7 +371,7 @@ Item {
                                     }
                                 }
 
-                                SettingLabel {
+                                Shared.SettingLabel {
                                     theme: root.theme
                                     title: "并行槽"
                                     meta: "1—32"
@@ -390,7 +390,7 @@ Item {
                                     onEdited: value => root.workbench.setBuiltinParallel(value)
                                 }
 
-                                SettingLabel {
+                                Shared.SettingLabel {
                                     theme: root.theme
                                     title: "KV Cache"
                                     meta: "PRECISION"
@@ -427,7 +427,7 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 11
 
-                                SettingLabel {
+                                Shared.SettingLabel {
                                     theme: root.theme
                                     title: "API 服务器"
                                     meta: "BASE URL"
@@ -445,7 +445,7 @@ Item {
                                     onTextEdited: root.workbench.setBaseUrl(text)
                                 }
 
-                                SettingLabel {
+                                Shared.SettingLabel {
                                     theme: root.theme
                                     title: "API 密钥"
                                     meta: root.workbench.apiKeyStatusText
@@ -479,7 +479,7 @@ Item {
                                     }
                                 }
 
-                                SettingLabel {
+                                Shared.SettingLabel {
                                     theme: root.theme
                                     title: "模型"
                                     meta: "MODEL ID"
@@ -526,7 +526,7 @@ Item {
                                     }
                                 }
 
-                                SettingLabel {
+                                Shared.SettingLabel {
                                     theme: root.theme
                                     title: "最大并发"
                                     meta: "1—32"
@@ -548,7 +548,7 @@ Item {
 
                             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
 
-                            SettingLabel {
+                            Shared.SettingLabel {
                                 theme: root.theme
                                 title: "当前游戏提示词"
                                 meta: "PROFILE SCOPE"
@@ -559,7 +559,7 @@ Item {
                                 id: promptEditor
                                 objectName: root.theme.active ? ("profilePromptEditor") : ""
                                 Accessible.name: "当前游戏提示词"
-                                SettingHint {
+                                Shared.SettingHint {
                                     theme: root.theme
                                     target: promptEditor
                                     description: "为当前游戏设置发送给翻译服务的专用提示词。"

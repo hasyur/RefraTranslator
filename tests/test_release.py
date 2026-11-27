@@ -128,22 +128,27 @@ def test_release_metadata_bundles_the_native_qml_workbench() -> None:
         package_data = tomllib.load(handle)["tool"]["setuptools"]["package-data"]
 
     gui_data = set(package_data["game_screen_translator.gui"])
-    assert {
+    assert gui_data == {
         "qml/*.qml",
         "assets/*.ico",
         "qml/shared/*.qml",
+        "qml/shared/components/*.qml",
+        "qml/shared/pages/*.qml",
         "qml/skins/prism/*.qml",
         "qml/skins/prism/components/*.qml",
         "qml/skins/prism/pages/*.qml",
+        "qml/skins/prism/components/qmldir",
+        "qml/skins/prism/pages/qmldir",
         "qml/skins/prism/assets/*.png",
         "qml/skins/dohna/*.qml",
         "qml/skins/dohna/components/*.qml",
         "qml/skins/dohna/pages/*.qml",
-        "qml/skins/dohna/assets/*.png",
-    } <= gui_data
+        "qml/skins/dohna/components/qmldir",
+        "qml/skins/dohna/pages/qmldir",
+    }
     manifest = (PROJECT_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
-    assert "recursive-include src/game_screen_translator/gui/qml *.qml" in manifest
-    assert "recursive-include src/game_screen_translator/gui/qml *.png" in manifest
+    assert "recursive-include src/game_screen_translator/gui/qml *.qml qmldir" in manifest
+    assert "recursive-include src/game_screen_translator/gui/qml/skins/prism/assets *.png" in manifest
     assert "include src/game_screen_translator/gui/assets/*.ico" in manifest
 
 
@@ -190,74 +195,45 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
     assert len(wheels) == 1
     assert len(source_archives) == 1
 
-    qml_root = PROJECT_ROOT / "src" / "game_screen_translator" / "gui" / "qml"
+    gui_root = PROJECT_ROOT / "src" / "game_screen_translator" / "gui"
+    qml_root = gui_root / "qml"
     expected = {
-        path.relative_to(qml_root).as_posix()
-        for path in qml_root.rglob("*.qml")
+        path.relative_to(qml_root).as_posix(): path.read_bytes()
+        for path in qml_root.rglob("*")
+        if path.is_file() and (path.suffix in {".qml", ".png"} or path.name == "qmldir")
     }
-    expected_assets = {
-        path.relative_to(qml_root).as_posix()
-        for path in qml_root.rglob("*.png")
+    assert {name for name in expected if name.endswith(".png")} == {
+        "skins/prism/assets/refra-hero-dark.png",
+        "skins/prism/assets/refra-prism.png",
     }
-    icon_path = (
-        PROJECT_ROOT
-        / "src"
-        / "game_screen_translator"
-        / "gui"
-        / "assets"
-        / "refra-translator.ico"
-    )
+    qml_prefix = "game_screen_translator/gui/qml/"
+    icon_suffix = "game_screen_translator/gui/assets/refra-translator.ico"
+    icon_data = (gui_root / "assets" / "refra-translator.ico").read_bytes()
 
     with zipfile.ZipFile(wheels[0]) as archive:
         wheel_names = set(archive.namelist())
-        wheel_icon = "game_screen_translator/gui/assets/refra-translator.ico"
-        assert wheel_icon in wheel_names
-        assert archive.read(wheel_icon) == icon_path.read_bytes()
-        wheel_qml = {
-            name.split("game_screen_translator/gui/qml/", 1)[1]
+        assert archive.read(icon_suffix) == icon_data
+        qml_files = {
+            name.removeprefix(qml_prefix): archive.read(name)
             for name in wheel_names
-            if "game_screen_translator/gui/qml/" in name
-            and name.endswith(".qml")
+            if name.startswith(qml_prefix) and not name.endswith("/")
         }
-        wheel_asset_members = {
-            name.split("game_screen_translator/gui/qml/", 1)[1]: name
-            for name in wheel_names
-            if "game_screen_translator/gui/qml/" in name
-            and name.endswith(".png")
-        }
-        assert set(wheel_asset_members) == expected_assets
-        for relative, member in wheel_asset_members.items():
-            assert archive.read(member) == (qml_root / relative).read_bytes()
+        assert qml_files == expected
     with tarfile.open(source_archives[0], "r:gz") as archive:
         sdist_names = set(archive.getnames())
-        sdist_icon = next(
-            name
-            for name in sdist_names
-            if name.endswith("/src/game_screen_translator/gui/assets/refra-translator.ico")
-        )
+        source_prefix = f"/src/{qml_prefix}"
+        sdist_icon = next(name for name in sdist_names if name.endswith(f"/src/{icon_suffix}"))
         archived_icon = archive.extractfile(sdist_icon)
         assert archived_icon is not None
-        assert archived_icon.read() == icon_path.read_bytes()
-        sdist_qml = {
-            name.split("game_screen_translator/gui/qml/", 1)[1]
-            for name in sdist_names
-            if "game_screen_translator/gui/qml/" in name
-            and name.endswith(".qml")
-        }
-        sdist_asset_members = {
-            name.split("game_screen_translator/gui/qml/", 1)[1]: name
-            for name in sdist_names
-            if "game_screen_translator/gui/qml/" in name
-            and name.endswith(".png")
-        }
-        assert set(sdist_asset_members) == expected_assets
-        for relative, member in sdist_asset_members.items():
-            archived = archive.extractfile(member)
-            assert archived is not None
-            assert archived.read() == (qml_root / relative).read_bytes()
+        assert archived_icon.read() == icon_data
+        qml_files = {}
+        for member in archive.getmembers():
+            if member.isfile() and source_prefix in member.name:
+                archived = archive.extractfile(member)
+                assert archived is not None
+                qml_files[member.name.split(source_prefix, 1)[1]] = archived.read()
+        assert qml_files == expected
 
-    assert wheel_qml == expected
-    assert sdist_qml == expected
     sdist_files = {name.split("/", 1)[1] for name in sdist_names if "/" in name}
     assert set(SOURCE_RELEASE_FILES) <= sdist_files
     readme_images = re.findall(

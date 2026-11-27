@@ -151,9 +151,9 @@ Item {
                 contentHeight: form.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: PrismScrollBar { id: ocrBar; theme: root.theme }
+                ScrollBar.vertical: Shared.PrismScrollBar { id: ocrBar; theme: root.theme }
 
-                FocusScrollGuard { flickable: ocrFormScroll }
+                Shared.FocusScrollGuard { flickable: ocrFormScroll }
 
                 ColumnLayout {
                     id: form
@@ -167,7 +167,7 @@ Item {
                         Layout.fillWidth: true
                     }
 
-                    SettingLabel {
+                    Shared.SettingLabel {
                         theme: root.theme
                         title: "计算设备"
                         meta: "ISOLATED PROBE"
@@ -205,7 +205,7 @@ Item {
 
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
 
-                    SettingLabel {
+                    Shared.SettingLabel {
                         theme: root.theme
                         title: "检测质量"
                         meta: root.workbench.detectionQualitySummary
@@ -302,7 +302,7 @@ Item {
 
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
 
-                    SettingLabel {
+                    Shared.SettingLabel {
                         theme: root.theme
                         title: "触发方式"
                         meta: "RUN MODE"
@@ -339,7 +339,7 @@ Item {
                         visible: root.workbench.triggerMethodIndex === 2
                         spacing: 7
                         Layout.fillWidth: true
-                        SettingLabel {
+                        Shared.SettingLabel {
                             theme: root.theme
                             title: "鼠标停稳等待"
                             meta: "0—10000 MS"

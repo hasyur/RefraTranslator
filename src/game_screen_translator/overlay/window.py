@@ -5,13 +5,18 @@ import os
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 
 from game_screen_translator.background import render_background_patch
 from game_screen_translator.branding import PRODUCT_NAME
 from game_screen_translator.live.tracker import TrackedText
+
+
+if TYPE_CHECKING:
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QLabel
 
 
 WDA_EXCLUDEFROMCAPTURE = 0x00000011
@@ -157,9 +162,9 @@ class TranslationOverlay(QWidget):
         self._debug_border = debug_border
         self._scene_tracks: tuple[TrackedText, ...] = ()
         self._tracks: tuple[TrackedText, ...] = ()
-        self._overflow_hits: list[tuple[TrackedText, QT["QRect"]]] = []
-        self._overflow_tip: QT["QLabel"] | None = None
-        self._overflow_tip_source: tuple[TrackedText, QT["QRect"]] | None = None
+        self._overflow_hits: list[tuple[TrackedText, QRect]] = []
+        self._overflow_tip: QLabel | None = None
+        self._overflow_tip_source: tuple[TrackedText, QRect] | None = None
         self._overflow_tip_layout = None
         self._overflow_tip_capture_safe = True
         self._overflow_timer = QT["QTimer"](self)

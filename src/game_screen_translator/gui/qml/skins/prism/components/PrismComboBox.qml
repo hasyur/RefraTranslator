@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
+import "../../../shared" as Shared
 
 ComboBox {
     id: root
@@ -48,7 +49,6 @@ ComboBox {
 
         Shape {
             objectName: root.theme.active ? ("prismComboBoxChevron") : ""
-            visible: !false
             anchors.centerIn: parent
             width: 9
             height: 6
@@ -67,7 +67,7 @@ ComboBox {
 
     background: Rectangle {
         objectName: root.theme.active ? ("prismComboBoxBackground") : ""
-        clip: !false
+        clip: true
         color: root.theme.inputSurface
         border.color: root.activeFocus ? root.theme.accent : root.theme.lineStrong
         border.width: root.activeFocus ? 2 : 1
@@ -96,8 +96,7 @@ ComboBox {
             Rectangle {
                 objectName: root.theme.active ? ("prismComboBoxDelegatePrismBackground") : ""
                 anchors.fill: parent
-                visible: !false
-                color: !false && comboDelegate.highlighted
+                color: comboDelegate.highlighted
                        ? Qt.rgba(root.theme.accent.r,
                                  root.theme.accent.g,
                                  root.theme.accent.b,
@@ -126,7 +125,6 @@ ComboBox {
         background: Item {
             Rectangle {
                 objectName: root.theme.active ? ("prismComboBoxPopupPrismBackground") : ""
-                visible: !false
                 anchors.fill: parent
                 color: Qt.rgba(root.theme.inputSurface.r,
                                root.theme.inputSurface.g,
@@ -140,7 +138,7 @@ ComboBox {
         }
     }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

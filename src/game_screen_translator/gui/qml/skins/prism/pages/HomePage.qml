@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
+import "../../../shared" as Shared
 
 Item {
     id: root
@@ -214,7 +215,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(470, root.height - 280)
             clip: true
-            ScrollBar.vertical: PrismScrollBar { theme: root.theme }
+            ScrollBar.vertical: Shared.PrismScrollBar { theme: root.theme }
 
             ColumnLayout {
                 width: parent.width
@@ -310,7 +311,7 @@ Item {
                             verticalAlignment: Text.AlignVCenter
                         }
                     }
-                    SettingHint {
+                    Shared.SettingHint {
                         theme: root.theme
                         target: refraHotkeyField
                         description: "按住 Ctrl、Alt、Shift 或 Win 中的至少一个，再按另一个键，例如 Ctrl+Alt+T。"
@@ -684,7 +685,7 @@ Item {
                             contentHeight: modelName.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
-                            ScrollBar.vertical: PrismScrollBar { theme: root.theme }
+                            ScrollBar.vertical: Shared.PrismScrollBar { theme: root.theme }
                             Text {
                                 id: modelName
                                 objectName: root.theme.active ? ("refraDarkModelName") : ""

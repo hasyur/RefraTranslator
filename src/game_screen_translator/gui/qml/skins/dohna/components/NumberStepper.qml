@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../../../shared" as Shared
 
 GridLayout {
     id: root
@@ -17,25 +18,19 @@ GridLayout {
     property string rowTitle: ""
     property string rowMeta: ""
     property bool compact: false
-    readonly property bool detailed: false && rowTitle.length > 0
-    readonly property bool stackedDetails: detailed && width < 400
+    readonly property bool detailed: false
+    readonly property bool stackedDetails: false
     readonly property real compactWidth: compact ? 144 : suffix.length > 0 ? 200 : 176
     readonly property real suffixSpacing: 5
     signal edited(int value)
 
-    columns: detailed && !stackedDetails ? 2 : 1
-    columnSpacing: detailed && !stackedDetails ? 12 : 0
-    rowSpacing: stackedDetails ? 6 : 0
-    implicitWidth: detailed ? 360 : compactWidth
-    implicitHeight: detailed
-                    ? (stackedDetails
-                       ? rowInformation.implicitHeight + controlsRow.implicitHeight + rowSpacing
-                       : Math.max(64, rowInformation.implicitHeight, controlsRow.implicitHeight))
-                    : 42
-    Layout.fillWidth: detailed
-    Layout.minimumWidth: detailed ? 260 : compactWidth
-    Layout.preferredWidth: detailed ? -1 : compactWidth
-    Layout.maximumWidth: detailed ? Number.POSITIVE_INFINITY : compactWidth
+    columns: 1
+    implicitWidth: compactWidth
+    implicitHeight: 42
+    Layout.fillWidth: false
+    Layout.minimumWidth: compactWidth
+    Layout.preferredWidth: compactWidth
+    Layout.maximumWidth: compactWidth
 
     function submit(candidate) {
         const numeric = Math.max(minimum, Math.min(maximum, Number(candidate)))
@@ -43,11 +38,10 @@ GridLayout {
     }
 
     ColumnLayout {
-        id: rowInformation
         objectName: root.theme.active ? ("numberStepperRowInformation") : ""
-        visible: root.detailed
+        visible: false
         Layout.fillWidth: true
-        Layout.minimumWidth: root.stackedDetails ? 0 : 120
+        Layout.minimumWidth: 120
         Layout.row: 0
         Layout.column: 0
         spacing: 2
@@ -90,13 +84,12 @@ GridLayout {
     }
 
     RowLayout {
-        id: controlsRow
         objectName: root.theme.active ? ("numberStepperControlsRow") : ""
-        Layout.row: root.stackedDetails ? 1 : 0
-        Layout.column: root.detailed && !root.stackedDetails ? 1 : 0
-        Layout.fillWidth: root.stackedDetails
-        Layout.alignment: root.stackedDetails ? Qt.AlignHCenter : Qt.AlignRight
-        spacing: root.detailed ? 8 : 0
+        Layout.row: 0
+        Layout.column: 0
+        Layout.fillWidth: false
+        Layout.alignment: Qt.AlignRight
+        spacing: 0
 
     PrismButton {
         id: decreaseButton
@@ -126,7 +119,7 @@ GridLayout {
     TextField {
         id: editor
         objectName: root.theme.active ? ("numberStepperEditor") : ""
-        Layout.fillWidth: !(false && root.rowTitle.length > 0)
+        Layout.fillWidth: true
         Layout.minimumWidth: root.compact ? 80 : root.suffix.length > 0 ? 116 : 92
         Layout.preferredWidth: -1
         Layout.maximumWidth: Number.POSITIVE_INFINITY
@@ -182,7 +175,7 @@ GridLayout {
     }
     }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

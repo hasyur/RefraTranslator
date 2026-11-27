@@ -117,7 +117,7 @@ Item {
     }
 
     function markWindowResize() {
-        if (!root.skinPresented || !true)
+        if (!root.skinPresented)
             return
         navigationResizeActive = true
         navigationResizeSettle.restart()
@@ -533,7 +533,7 @@ Item {
                 theme: prism
                 pageTransitionSequence: root.pageTransitionSequence
                 reducedMotion: root.boundWorkbench.reducedMotion
-                motionEnabled: root.animationsRunning && !false
+                motionEnabled: root.animationsRunning
             }
 
             ColumnLayout {
@@ -542,7 +542,7 @@ Item {
 
                 Rectangle {
                     objectName: prism.active ? ("pageHeaderBar") : ""
-                    clip: false || true
+                    clip: true
                     Layout.fillWidth: true
                     visible: !root.fullCanvasHome
                     Layout.preferredHeight: Math.max(
@@ -666,7 +666,6 @@ Item {
                                 }
                                 PrismFoldRule {
                                     objectName: prism.active ? ("prismPageHeaderRule") : ""
-                                    visible: !false
                                     theme: prism
                                     width: Math.min(parent.width * 0.72, 420)
                                     anchors.left: parent.left
@@ -850,7 +849,7 @@ Item {
                         }
 
                         Text {
-                            visible: true && root.boundWorkbench.settingsDirty
+                            visible: root.boundWorkbench.settingsDirty
                             text: "● 有未应用更改"
                             color: prism.amber
                             font.family: prism.uiFontFor(text)

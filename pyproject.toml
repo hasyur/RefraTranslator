@@ -56,14 +56,19 @@ version = {attr = "game_screen_translator._version.__version__"}
   "assets/*.ico",
   "qml/*.qml",
   "qml/shared/*.qml",
+  "qml/shared/components/*.qml",
+  "qml/shared/pages/*.qml",
   "qml/skins/prism/*.qml",
   "qml/skins/prism/components/*.qml",
   "qml/skins/prism/pages/*.qml",
+  "qml/skins/prism/components/qmldir",
+  "qml/skins/prism/pages/qmldir",
   "qml/skins/prism/assets/*.png",
   "qml/skins/dohna/*.qml",
   "qml/skins/dohna/components/*.qml",
   "qml/skins/dohna/pages/*.qml",
-  "qml/skins/dohna/assets/*.png",
+  "qml/skins/dohna/components/qmldir",
+  "qml/skins/dohna/pages/qmldir",
 ]
 
 [tool.pytest.ini_options]

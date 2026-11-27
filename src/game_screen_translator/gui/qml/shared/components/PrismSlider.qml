@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../../../shared" as Shared
 
 Slider {
     id: root
@@ -17,16 +18,18 @@ Slider {
 
     background: Item {
         x: root.leftPadding
-        y: root.topPadding + root.availableHeight / 2 - ( 4 )
+        y: root.topPadding + root.availableHeight / 2 - implicitHeight / 2
         implicitWidth: 200
-        implicitHeight: 8 
+        implicitHeight: root.theme.sliderTrackHeight
         width: root.availableWidth
-        height: 8 
+        height: implicitHeight
+
         Rectangle {
             anchors.fill: parent
             color: root.theme.inputTrack
             border.color: root.activeFocus ? root.theme.selectionEdge : root.theme.lineStrong
-            border.width: 2 }
+            border.width: root.activeFocus ? 2 : root.theme.sliderTrackBorder
+        }
 
         Rectangle {
             width: parent.width * root.visualPosition
@@ -42,15 +45,13 @@ Slider {
         implicitWidth: 20
         implicitHeight: 20
         radius: 2
-        rotation: (root.pressed ? -12 : -7) 
-        color: root.pressed
-               ? root.theme.violet
-               : root.pressed ? root.theme.accent : root.theme.inkRaised
-        border.color: root.theme.selectionEdge
-                      
-        border.width: 3 }
+        rotation: root.pressed ? root.theme.sliderPressedAngle : root.theme.sliderRestAngle
+        color: root.pressed ? root.theme.sliderPressedColor : root.theme.inkRaised
+        border.color: root.theme.sliderHandleBorderColor
+        border.width: root.activeFocus || root.hovered ? 3 : root.theme.sliderHandleBorder
+    }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

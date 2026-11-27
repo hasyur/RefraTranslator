@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
 import QtQuick.Window
+import "../../../shared" as Shared
 
 Button {
     id: root
@@ -144,8 +145,7 @@ Button {
 
         Shape {
             objectName: root.theme.active ? ("prismButtonDohnaShadow") : ""
-            visible: true
-                     && root.enabled
+            visible: root.enabled
                      && !root.navigation
                      && !root.dohnaEmbedded
                      && !root.dohnaGroupFrame
@@ -170,7 +170,7 @@ Button {
 
         Shape {
             objectName: root.theme.active ? ("prismNavigationCut") : ""
-            visible: true && root.navigation
+            visible: root.navigation
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
@@ -190,8 +190,7 @@ Button {
 
         Shape {
             objectName: root.theme.active ? ("prismButtonDohnaCut") : ""
-            visible: true
-                     && root.enabled
+            visible: root.enabled
                      && !root.navigation
                      && !root.dohnaEmbedded
                      && !root.dohnaGroupFrame
@@ -216,7 +215,7 @@ Button {
 
         Shape {
             objectName: root.theme.active ? ("prismButtonDohnaGroupShadow") : ""
-            visible: true && root.dohnaGroupVisible
+            visible: root.dohnaGroupVisible
             x: 5
             y: 5
             width: root.dohnaGroupWidth
@@ -238,7 +237,7 @@ Button {
 
         Shape {
             objectName: root.theme.active ? ("prismButtonDohnaGroupSurface") : ""
-            visible: true && root.dohnaGroupVisible
+            visible: root.dohnaGroupVisible
             width: root.dohnaGroupWidth
             height: root.dohnaGroupHeight
             preferredRendererType: Shape.CurveRenderer
@@ -264,8 +263,7 @@ Button {
 
         Rectangle {
             objectName: root.theme.active ? ("prismButtonDohnaGroupDivider1") : ""
-            visible: true
-                     && root.dohnaGroupVisible
+            visible: root.dohnaGroupVisible
                      && root.dohnaGroupDivider1X >= 0
             x: root.dohnaGroupDivider1X
             y: 4
@@ -276,8 +274,7 @@ Button {
 
         Rectangle {
             objectName: root.theme.active ? ("prismButtonDohnaGroupDivider2") : ""
-            visible: true
-                     && root.dohnaGroupVisible
+            visible: root.dohnaGroupVisible
                      && root.dohnaGroupDivider2X >= 0
             x: root.dohnaGroupDivider2X
             y: 4
@@ -288,7 +285,7 @@ Button {
 
     }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

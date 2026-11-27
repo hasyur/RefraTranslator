@@ -21,10 +21,7 @@ RowLayout {
         font.letterSpacing: 2
     }
 
-
-
-    PrismFoldRule {
-        visible: !false
+    SectionRule {
         theme: root.theme
         Layout.fillWidth: true
         Layout.preferredHeight: implicitHeight

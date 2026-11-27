@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
+import "../../../shared" as Shared
 
 ComboBox {
     id: root
@@ -59,7 +60,7 @@ ComboBox {
 
     background: Rectangle {
         objectName: root.theme.active ? ("prismComboBoxBackground") : ""
-        clip: !true
+        clip: false
         color: "transparent" 
         border.color: "transparent"
                       
@@ -180,7 +181,7 @@ ComboBox {
         }
     }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
-    QWidget,
 )
 
 from game_screen_translator.runtime_resources import (
@@ -385,7 +384,8 @@ def main(argv: list[str] | None = None) -> int:
     if inventory.ready:
         cleanup_prepared_downloads(args.config)
         return 0
-    app = QApplication.instance() or QApplication([])
+    # Keep the QApplication wrapper alive throughout the modal dialog.
+    _app = QApplication.instance() or QApplication([])
     window = OcrResourcesWindow(
         args.config,
         inventory,

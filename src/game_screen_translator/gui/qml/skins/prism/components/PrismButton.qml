@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
 import QtQuick.Window
+import "../../../shared" as Shared
 
 Button {
     id: root
@@ -50,7 +51,7 @@ Button {
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
     // Rotate the menu control itself so its label and hit target follow the bar.
-    rotation: true && root.navigation ? root.navigationTilt : 0
+    rotation: root.navigation ? root.navigationTilt : 0
     scale: (root.down ? 0.994 : root.hovered && root.enabled ? 1.004 : 1)
 
     Behavior on scale {
@@ -64,11 +65,11 @@ Button {
     }
 
     contentItem: Item {
-        implicitWidth: root.navigation && !false
+        implicitWidth: root.navigation
                        ? ( (520 * root.navigationHeroProgress + 160 * (1 - root.navigationHeroProgress))
                           )
                        : buttonLabel.implicitWidth
-        implicitHeight: root.navigation && !false
+        implicitHeight: root.navigation
                         ? ( (58 * root.navigationHeroProgress + 64 * (1 - root.navigationHeroProgress))
                            )
                         : buttonLabel.implicitHeight
@@ -83,21 +84,21 @@ Button {
             id: buttonLabel
             objectName: root.theme.active ? ("prismButtonLabel") : ""
             anchors.fill: parent
-            visible: !root.navigation || false
+            visible: !root.navigation
             text: root.text
             color: !root.enabled ? root.theme.textDim
                   : root.tone === "danger" ? root.theme.danger
                   : root.primary ? ( root.theme.buttonPrimaryText)
                   : root.theme.text
             font.family: root.theme.uiFontFor(text)
-            font.pixelSize: true && root.p3Action
+            font.pixelSize: root.p3Action
                             ? (root.primary ? 20 : 17)
                             : 13
-            font.weight: true && root.p3Action ? Font.Bold
+            font.weight: root.p3Action ? Font.Bold
                          : Font.DemiBold
             font.letterSpacing: 0.2
             fontSizeMode: Text.FixedSize
-            leftPadding: true && root.p3Action && root.primary ? 35 : 0
+            leftPadding: root.p3Action && root.primary ? 35 : 0
             rightPadding: leftPadding
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -107,7 +108,7 @@ Button {
 
         Text {
             objectName: root.theme.active ? ("navigationNumberLabel") : ""
-            visible: root.navigation && !false
+            visible: root.navigation
             x: 10 * root.navigationHeroProgress + 7 * (1 - root.navigationHeroProgress)
             y: Math.max(0, (parent.height - height) / 2) * root.navigationHeroProgress
                + 8 * (1 - root.navigationHeroProgress)
@@ -124,7 +125,7 @@ Button {
         Text {
             id: navigationTitleLabel
             objectName: root.theme.active ? ("navigationTitleLabel") : ""
-            visible: root.navigation && !false
+            visible: root.navigation
             x: 54 * root.navigationHeroProgress + 37 * (1 - root.navigationHeroProgress)
                
             y: (1 - root.navigationHeroProgress)
@@ -139,9 +140,9 @@ Button {
             text: root.text
             color: root.navigationHighlighted ? root.theme.ink
                   : !root.enabled ? root.theme.textDim
-                  : true && root.navigationCool ? root.navigationTextCoolColor()
+                  : root.navigationCool ? root.navigationTextCoolColor()
                   : root.theme.text
-            font.family: true && !root.theme.containsCjk(text)
+            font.family: !root.theme.containsCjk(text)
                          ? "Arial Black" : root.theme.displayFontFor(text)
             font.pixelSize: (root.navigationHeroFontSize > 0
                                ? root.navigationHeroFontSize
@@ -155,10 +156,10 @@ Button {
             font.italic: true
             font.letterSpacing: (-2.8 * root.navigationHeroProgress
                                    -1.4 * (1 - root.navigationHeroProgress)) 
-            fontSizeMode: true && root.navigation
+            fontSizeMode: root.navigation
                           && root.navigationHeroProgress < 0.001
                           ? Text.HorizontalFit : Text.FixedSize
-            minimumPixelSize: true && root.navigation
+            minimumPixelSize: root.navigation
                               && root.navigationHeroProgress < 0.001 ? 16 : 1
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideNone }
@@ -206,7 +207,7 @@ Button {
         Shape {
             id: navigationHeroSlash
             objectName: root.theme.active ? ("navigationHeroSlash") : ""
-            visible: true && root.navigation
+            visible: root.navigation
                      && root.navigationSlashVisible
                      && (root.navigationHero || root.navigationHeroProgress > 0)
             readonly property real edgePadding: 2
@@ -268,26 +269,24 @@ Button {
 
     background: Rectangle {
         id: buttonSurface
-        clip: !false && !(true && root.navigation)
+        clip: !root.navigation
         transform: Translate {
             y: 0
         }
         color: !root.enabled ? "transparent"
               : root.navigation ? "transparent"
-              : true && root.p3Action ? "transparent"
+              : root.p3Action ? "transparent"
               : root.primary ? root.theme.buttonPrimary
               : root.down ? Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.12)
               : root.hovered ? Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.065)
               : root.quiet ? "transparent"
               : root.theme.glassRaised
-        border.color: false || root.navigation
-                      || (true && root.p3Action) ? "transparent"
+        border.color: root.navigation || root.p3Action ? "transparent"
                     : root.activeFocus ? root.theme.accent
                     : root.tone === "danger" ? root.theme.danger
                     : root.primary ? root.theme.accent
                     : root.theme.lineStrong
-        border.width: false || root.navigation
-                      || (true && root.p3Action) ? 0
+        border.width: root.navigation || root.p3Action ? 0
                       : (root.activeFocus ? 2 : root.primary ? 1.5 : 1)
         opacity: root.enabled ? 1 : 0.55
 
@@ -382,7 +381,7 @@ Button {
         Shape {
             id: navigationHeroMagentaShape
             objectName: root.theme.active ? ("prismNavigationHeroMagentaWedge") : ""
-            visible: true && root.navigation
+            visible: root.navigation
                      && root.navigationHeroProgress > 0
                      && root.navigationHighlighted
             opacity: root.navigationHeroProgress
@@ -426,7 +425,7 @@ Button {
         Shape {
             id: navigationHeroActiveShape
             objectName: root.theme.active ? ("prismNavigationHeroActiveWedge") : ""
-            visible: true && root.navigation
+            visible: root.navigation
                      && root.navigationHeroProgress > 0
                      && root.navigationHighlighted
             opacity: root.navigationHeroProgress
@@ -469,7 +468,7 @@ Button {
 
         Shape {
             objectName: root.theme.active ? ("prismP3ActionWedge") : ""
-            visible: true && root.p3Action && root.enabled
+            visible: root.p3Action && root.enabled
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
@@ -490,7 +489,7 @@ Button {
         Shape {
             id: p3ActionLeadFacet
             objectName: root.theme.active ? ("prismP3ActionLeadFacet") : ""
-            visible: true && root.p3Action && root.primary && root.enabled
+            visible: root.p3Action && root.primary && root.enabled
             x: 0
             y: 0
             width: 32
@@ -510,7 +509,7 @@ Button {
 
         Text {
             objectName: root.theme.active ? ("prismP3ActionPlayMark") : ""
-            visible: true && root.p3Action && root.primary
+            visible: root.p3Action && root.primary
             x: 22
             y: 0
             width: 28
@@ -525,8 +524,8 @@ Button {
 
         Shape {
             objectName: root.theme.active ? ("prismButtonPrimaryFacet") : ""
-            visible: !false && root.primary && root.enabled && !root.navigation
-                     && !(true && root.p3Action)
+            visible: root.primary && root.enabled && !root.navigation
+                     && !root.p3Action
             anchors.right: parent.right
             anchors.top: parent.top
             width: 14
@@ -560,7 +559,7 @@ Button {
 
     }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

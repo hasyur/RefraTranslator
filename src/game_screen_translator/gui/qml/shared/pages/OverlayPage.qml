@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import "../components"
+import "../../../shared" as Shared
 
 Item {
     id: root
@@ -138,7 +139,7 @@ Item {
                     Layout.fillWidth: true
                 }
 
-                SettingLabel {
+                Shared.SettingLabel {
                     theme: root.theme
                     title: "背景处理"
                     meta: "0—100%"
@@ -183,7 +184,7 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
 
-                SettingLabel { theme: root.theme; title: "当前黑色遮罩"; meta: "CONFIGURED VALUE" }
+                Shared.SettingLabel { theme: root.theme; title: "当前黑色遮罩"; meta: "CONFIGURED VALUE" }
                 Text {
                     objectName: root.theme.active ? ("overlayOpacityValue") : ""
                     text: Math.round(root.workbench.overlayOpacity * 100) + "%"

@@ -35,8 +35,9 @@ Rectangle {
             font.family: root.theme.monoFontFor(text)
             font.pixelSize: 13
             font.letterSpacing: 1.2
-            Layout.fillWidth: !true
-            wrapMode: Text.NoWrap }
+            Layout.fillWidth: root.theme.wrapUnavailableBadge
+            wrapMode: root.theme.wrapUnavailableBadge ? Text.WordWrap : Text.NoWrap
+        }
         Text {
             objectName: root.theme.active ? ("unavailableStateTitle") : ""
             text: root.title

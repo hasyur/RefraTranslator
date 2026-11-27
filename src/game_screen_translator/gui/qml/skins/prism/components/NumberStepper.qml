@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../../../shared" as Shared
 
 GridLayout {
     id: root
@@ -17,7 +18,7 @@ GridLayout {
     property string rowTitle: ""
     property string rowMeta: ""
     property bool compact: false
-    readonly property bool detailed: true && rowTitle.length > 0
+    readonly property bool detailed: rowTitle.length > 0
     readonly property bool stackedDetails: detailed && width < 400
     readonly property real compactWidth: compact ? 144 : suffix.length > 0 ? 200 : 176
     readonly property real suffixSpacing: 5
@@ -103,7 +104,7 @@ GridLayout {
         objectName: root.theme.active ? ("numberStepperDecrease") : ""
         theme: root.theme
         text: "−"
-        implicitWidth: true && root.rowTitle.length > 0 ? 30 : root.compact ? 32 : 42
+        implicitWidth: root.detailed ? 30 : root.compact ? 32 : 42
         Layout.preferredWidth: implicitWidth
         enabled: root.enabled && root.value > root.minimum
         onClicked: root.submit(root.value - root.stepSize)
@@ -112,11 +113,11 @@ GridLayout {
     TextField {
         id: editor
         objectName: root.theme.active ? ("numberStepperEditor") : ""
-        Layout.fillWidth: !(true && root.rowTitle.length > 0)
-        Layout.minimumWidth: true && root.rowTitle.length > 0
+        Layout.fillWidth: !root.detailed
+        Layout.minimumWidth: root.detailed
                              ? 148 : root.compact ? 80 : root.suffix.length > 0 ? 116 : 92
-        Layout.preferredWidth: true && root.rowTitle.length > 0 ? 148 : -1
-        Layout.maximumWidth: true && root.rowTitle.length > 0
+        Layout.preferredWidth: root.detailed ? 148 : -1
+        Layout.maximumWidth: root.detailed
                              ? 148 : Number.POSITIVE_INFINITY
         implicitHeight: 42
         text: String(root.value)
@@ -163,14 +164,14 @@ GridLayout {
         objectName: root.theme.active ? ("numberStepperIncrease") : ""
         theme: root.theme
         text: "+"
-        implicitWidth: true && root.rowTitle.length > 0 ? 30 : root.compact ? 32 : 42
+        implicitWidth: root.detailed ? 30 : root.compact ? 32 : 42
         Layout.preferredWidth: implicitWidth
         enabled: root.enabled && root.value < root.maximum
         onClicked: root.submit(root.value + root.stepSize)
     }
     }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

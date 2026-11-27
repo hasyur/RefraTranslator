@@ -57,9 +57,9 @@ Item {
                 contentHeight: scheduleForm.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: PrismScrollBar { id: scheduleBar; theme: root.theme }
+                ScrollBar.vertical: Shared.PrismScrollBar { id: scheduleBar; theme: root.theme }
 
-                FocusScrollGuard { flickable: scheduleFormScroll }
+                Shared.FocusScrollGuard { flickable: scheduleFormScroll }
 
                 ColumnLayout {
                     id: scheduleForm
@@ -265,7 +265,7 @@ Item {
                             Layout.fillWidth: true
                         }
 
-                        SettingLabel {
+                        Shared.SettingLabel {
                             theme: root.theme
                             title: "OBS 浏览器译文源"
                             meta: "OPTIONAL OUTPUT"
@@ -323,7 +323,7 @@ Item {
                     Layout.fillWidth: true
                 }
 
-                SettingLabel { theme: root.theme; title: "Profile 诊断"; meta: "REAL CONFIG" }
+                Shared.SettingLabel { theme: root.theme; title: "Profile 诊断"; meta: "REAL CONFIG" }
                 ScrollView {
                     id: profileScroll
                     Connections {
@@ -354,7 +354,7 @@ Item {
                     Layout.preferredHeight: 126 
                     Layout.maximumHeight: 126 
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    ScrollBar.vertical: PrismScrollBar {
+                    ScrollBar.vertical: Shared.PrismScrollBar {
                         id: profileBar
                         theme: root.theme
                         parent: profileScroll
@@ -384,7 +384,7 @@ Item {
                     }
                 }
 
-                SettingLabel {
+                Shared.SettingLabel {
                     theme: root.theme
                     title: "最近运行延迟"
                     meta: root.diagnostics.scope
@@ -419,7 +419,7 @@ Item {
                     Layout.minimumHeight: 100
                     Layout.preferredHeight: 260
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                    ScrollBar.vertical: PrismScrollBar {
+                    ScrollBar.vertical: Shared.PrismScrollBar {
                         id: logBar
                         theme: root.theme
                         parent: logScroll
@@ -461,7 +461,7 @@ Item {
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
-                        SettingLabel { theme: root.theme; title: "OCR 流程" }
+                        Shared.SettingLabel { theme: root.theme; title: "OCR 流程" }
                         TextArea {
                             id: ocrLatencyText
                             objectName: root.theme.active ? ("settingsOcrLatency") : ""
@@ -480,7 +480,7 @@ Item {
                             background: null
                         }
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
-                        SettingLabel { theme: root.theme; title: "翻译流程" }
+                        Shared.SettingLabel { theme: root.theme; title: "翻译流程" }
                         TextArea {
                             id: translationLatencyText
                             objectName: root.theme.active ? ("settingsTranslationLatency") : ""
@@ -499,7 +499,7 @@ Item {
                             background: null
                         }
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
-                        SettingLabel { theme: root.theme; title: "延迟汇总" }
+                        Shared.SettingLabel { theme: root.theme; title: "延迟汇总" }
                         TextArea {
                             id: latencySummaryText
                             objectName: root.theme.active ? ("settingsLatencySummary") : ""

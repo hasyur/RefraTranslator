@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
+import "../../../shared" as Shared
 
 CheckBox {
     id: root
@@ -22,7 +23,6 @@ CheckBox {
 
         Rectangle {
             objectName: root.theme.active ? ("prismToggleTrack") : ""
-            visible: !false
             anchors.fill: parent
             color: root.checked
                    ? Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.24)
@@ -33,7 +33,6 @@ CheckBox {
 
         Rectangle {
             objectName: root.theme.active ? ("prismToggleKnob") : ""
-            visible: !false
             width: 8
             height: 8
             x: root.checked ? parent.width - width - 5 : 5
@@ -55,7 +54,7 @@ CheckBox {
         wrapMode: Text.WordWrap
     }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

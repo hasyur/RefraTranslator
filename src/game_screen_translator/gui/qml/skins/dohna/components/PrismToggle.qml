@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
+import "../../../shared" as Shared
 
 CheckBox {
     id: root
@@ -97,7 +98,7 @@ CheckBox {
         wrapMode: Text.WordWrap
     }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

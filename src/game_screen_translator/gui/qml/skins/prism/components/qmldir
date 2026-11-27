@@ -1,0 +1,5 @@
+PairEditor PairEditor.qml
+PrismDialog PrismDialog.qml
+PrismSlider PrismSlider.qml
+SectionHeader SectionHeader.qml
+UnavailableState UnavailableState.qml

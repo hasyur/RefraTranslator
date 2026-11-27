@@ -28,7 +28,7 @@ Item {
     }
 
     function playRefraction() {
-        if (!true || !motionEnabled || theme.reducedMotion) {
+        if (!motionEnabled || theme.reducedMotion) {
             settleRefraction()
             return
         }

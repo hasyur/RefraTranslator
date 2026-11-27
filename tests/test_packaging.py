@@ -71,6 +71,17 @@ def test_application_staging_uses_embedded_python_zip_and_writes_runtime_path(
     assert (installed_package / "gui_entry.py").is_file()
     assert (installed_package / "ocr_wheel_manifest.json").is_file()
     assert (installed_package / "gui" / "assets" / "refra-translator.ico").is_file()
+    staged_qml = installed_package / "gui" / "qml"
+    source_qml = _BUILDER_PATH.parents[1] / "src" / "game_screen_translator" / "gui" / "qml"
+    assert {
+        path.relative_to(staged_qml): path.read_bytes()
+        for path in staged_qml.rglob("*")
+        if path.is_file()
+    } == {
+        path.relative_to(source_qml): path.read_bytes()
+        for path in source_qml.rglob("*")
+        if path.is_file()
+    }
     runtime_icon = installed_package / "gui" / "assets" / "refra-prism.ico"
     assert runtime_icon.is_file()
     assert runtime_icon.read_bytes() == (

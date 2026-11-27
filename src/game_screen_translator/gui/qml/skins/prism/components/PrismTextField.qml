@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import QtQuick.Controls
+import "../../../shared" as Shared
 
 TextField {
     id: root
@@ -24,17 +25,17 @@ TextField {
 
     background: Rectangle {
         objectName: root.theme.active ? ("prismTextFieldBackground") : ""
-        clip: !false
+        clip: true
         color: root.theme.inputSurface
         border.color: root.activeFocus ? root.theme.selectionEdge : root.theme.lineStrong
-        border.width: false || root.activeFocus ? 2 : 1
+        border.width: root.activeFocus ? 2 : 1
 
 
 
 
     }
 
-    SettingHint {
+    Shared.SettingHint {
         theme: root.theme
         target: root
         description: root.settingDescription

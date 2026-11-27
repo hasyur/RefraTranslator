@@ -10,41 +10,48 @@ QtObject {
     readonly property bool refraLight: !dark
     property bool reducedMotion: false
 
-    // Dohna keeps its fixed-light print palette. Prism shares the P3 layout
-    // while its dark and light palettes remain distinct.
-    readonly property color paper: refraDark ? "#03143b" : refraLight ? "#F7F9FC" : (dark ? "#14191d" : "#f2f3ed")
-    readonly property color white: refraDark ? "#071d48" : refraLight ? "#FFFFFF" : (dark ? "#1c2429" : "#e5e9e4")
-    readonly property color ink: refraDark ? "#020d27" : refraLight ? "#07162E" : "#14191d"
-    readonly property color inkRaised: refraDark ? "#061a42" : refraLight ? "#FFFFFF" : (dark ? "#1c2429" : "#e5e9e4")
-    readonly property color panel: refraDark ? "#071a3c" : refraLight ? "#FFFFFF" : (dark ? "#1c2429" : "#e5e9e4")
-    readonly property color line: refraDark ? "#17467e" : refraLight ? "#D5DFED" : (dark ? "#354147" : "#bbc4bf")
-    readonly property color lineStrong: refraDark ? "#2871bb" : refraLight ? "#AFC1DC" : (dark ? "#536168" : "#88948e")
-    readonly property color text: refraDark ? "#f1f7ff" : refraLight ? "#101A32" : (dark ? "#edf0ec" : "#182126")
-    readonly property color textSoft: refraDark ? "#b8c9e5" : refraLight ? "#435472" : (dark ? "#b2bbb8" : "#46534f")
-    readonly property color textDim: refraDark ? "#7894bc" : refraLight ? "#72819A" : (dark ? "#87938f" : "#65716c")
-    readonly property color accent: refraDark ? "#00d9ff" : refraLight ? "#00D9F5" : (dark ? "#62cbd0" : "#177780")
-    readonly property color spectrum: refraDark ? "#ff36c7" : refraLight ? "#FF36C7" : (dark ? "#62cbd0" : "#177780")
+    readonly property color paper: refraDark ? "#03143b" : "#F7F9FC"
+    readonly property color white: refraDark ? "#071d48" : "#FFFFFF"
+    readonly property color ink: refraDark ? "#020d27" : "#07162E"
+    readonly property color inkRaised: refraDark ? "#061a42" : "#FFFFFF"
+    readonly property color panel: refraDark ? "#071a3c" : "#FFFFFF"
+    readonly property color line: refraDark ? "#17467e" : "#D5DFED"
+    readonly property color lineStrong: refraDark ? "#2871bb" : "#AFC1DC"
+    readonly property color text: refraDark ? "#f1f7ff" : "#101A32"
+    readonly property color textSoft: refraDark ? "#b8c9e5" : "#435472"
+    readonly property color textDim: refraDark ? "#7894bc" : "#72819A"
+    readonly property color accent: refraDark ? "#00d9ff" : "#00D9F5"
+    readonly property color spectrum: refraDark ? "#ff36c7" : "#FF36C7"
     readonly property color accentText: refraLight ? "#075BFF" : accent
     readonly property color spectrumText: spectrum
-    readonly property color violet: refraDark ? "#5e87ff" : refraLight ? "#167BFF" : (dark ? "#92a9a7" : "#526b69")
+    readonly property color violet: refraDark ? "#5e87ff" : "#167BFF"
     readonly property color amber: (dark ? "#ffc857" : "#9b6800")
-    readonly property color electric: refraDark ? "#00aaff" : refraLight ? "#075BFF" : (dark ? "#62cbd0" : "#177780")
-    readonly property color glass: refraDark ? "#0a2455" : refraLight ? "#F4F8FF" : (dark ? "#1c2429" : "#e5e9e4")
-    readonly property color glassRaised: refraDark ? "#0c2a61" : refraLight ? "#FFFFFF" : (dark ? "#1c2429" : "#e5e9e4")
+    readonly property color electric: refraDark ? "#00aaff" : "#075BFF"
+    readonly property color glass: refraDark ? "#0a2455" : "#F4F8FF"
+    readonly property color glassRaised: refraDark ? "#0c2a61" : "#FFFFFF"
     readonly property color stageShadow: (dark ? "#6b000000" : "#3d253d47")
     readonly property color danger: (dark ? "#ff7f8f" : "#a62d43")
     readonly property color backgroundTop: refraDark ? "#061c51" : paper
     readonly property color backgroundBottom: refraDark ? "#020d2c" : paper
-    readonly property color navigationSurface: refraDark ? "#041338" : refraLight ? "#FFFFFF" : (dark ? "#1c2429" : "#e5e9e4")
+    readonly property color navigationSurface: refraDark ? "#041338" : "#FFFFFF"
     readonly property color navigationText: text
     readonly property color navigationTextDim: textDim
-    readonly property color headerSurface: refraDark ? "#05183f" : refraLight ? "#FFFFFF" : paper
-    readonly property color inputSurface: refraDark ? "#071c43" : refraLight ? "#F5F8FD" : (dark ? "#252f34" : "#f2f3ed")
-    readonly property color inputTrack: refraDark ? "#123166" : refraLight ? "#E4ECF8" : (dark ? "#303a3f" : "#d1d8d2")
-    readonly property color previewSurface: refraDark ? "#020d27" : refraLight ? "#F4F8FF" : (dark ? "#14191d" : "#f2f3ed")
+    readonly property color headerSurface: refraDark ? "#05183f" : "#FFFFFF"
+    readonly property color inputSurface: refraDark ? "#071c43" : "#F5F8FD"
+    readonly property color inputTrack: refraDark ? "#123166" : "#E4ECF8"
+    readonly property color previewSurface: refraDark ? "#020d27" : "#F4F8FF"
     readonly property color selectionEdge: accent
-    readonly property color buttonPrimary: refraDark ? "#0758dd" : refraLight ? "#075BFF" : (dark ? "#e5e9e4" : "#1c2429")
-    readonly property color buttonPrimaryText: refraDark || refraLight ? "#ffffff" : (dark ? "#14191d" : "#f2f3ed")
+    readonly property color buttonPrimary: refraDark ? "#0758dd" : "#075BFF"
+    readonly property color buttonPrimaryText: "#ffffff"
+
+    readonly property bool wrapUnavailableBadge: true
+    readonly property int sliderTrackHeight: 6
+    readonly property int sliderTrackBorder: 1
+    readonly property int sliderPressedAngle: 0
+    readonly property int sliderRestAngle: 0
+    readonly property color sliderPressedColor: accent
+    readonly property color sliderHandleBorderColor: accent
+    readonly property int sliderHandleBorder: 2
 
     readonly property var displayFonts: [
         "Arial Narrow",
@@ -93,9 +100,7 @@ QtObject {
     }
 
     function displayTitleSize(viewportWidth) {
-        return true
-                ? Math.max(46, Math.min(74, viewportWidth * 0.056))
-                : Math.max(40, Math.min(54, viewportWidth * 0.042))
+        return Math.max(46, Math.min(74, viewportWidth * 0.056))
     }
 
     readonly property real tertiaryRailOpacity: 0.16

@@ -43,7 +43,17 @@ QtObject {
     readonly property color previewSurface: white 
     readonly property color selectionEdge: "#F5F044" 
     readonly property color buttonPrimary: white 
-    readonly property color buttonPrimaryText: ink 
+    readonly property color buttonPrimaryText: ink
+
+    readonly property bool wrapUnavailableBadge: false
+    readonly property int sliderTrackHeight: 8
+    readonly property int sliderTrackBorder: 2
+    readonly property int sliderPressedAngle: -12
+    readonly property int sliderRestAngle: -7
+    readonly property color sliderPressedColor: violet
+    readonly property color sliderHandleBorderColor: selectionEdge
+    readonly property int sliderHandleBorder: 3
+
     readonly property var displayFonts: [
         "Arial Black",
         "Microsoft YaHei UI",
@@ -91,10 +101,8 @@ QtObject {
     }
 
     function displayTitleSize(viewportWidth) {
-        return false
-                ? Math.max(46, Math.min(74, viewportWidth * 0.056))
-                : Math.max(48, Math.min(68, viewportWidth * 0.052))
-                }
+        return Math.max(48, Math.min(68, viewportWidth * 0.052))
+    }
 
     readonly property real tertiaryRailOpacity: 0 
     readonly property int ui: reducedMotion ? 0 : 150

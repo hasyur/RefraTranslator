@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import math
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -7088,6 +7090,7 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
         app.processEvents()
         assert theme.property("dark") is (theme_name == "dark")
         prism_style = theme.property("refraStyle") is True
+        assert prism_style
         paper = QColor(theme.property("paper"))
         panel = QColor(theme.property("panel"))
         text = QColor(theme.property("text"))
@@ -7171,10 +7174,6 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
                     assert title_dark.property("visible") is True
                     assert title_dark_chinese.property("text") == page_title
                     assert title_dark_chinese.property("visible") is True
-                else:
-                    assert title_light.property("text") == page_title
-                    assert title_light.property("visible") is True
-                    assert window.findChild(QObject, "pageDisplayTitleHeavy").property("text") == ""
                 visible_dividers = [
                     line for line in window.findChildren(QObject, "prismDividerLine")
                     if line.property("visible")
@@ -8477,6 +8476,7 @@ def test_prism_navigation_hover_previews_selection_until_clicked(
             assert_appearance(home, False, False)
 
             # The same feedback remains available in the compact navigation rail.
+            _wait_for_page_layout(window, home, app)
             home_point = home.mapToScene(QPointF(home.width() / 2, home.height() / 2)).toPoint()
             QTest.mouseMove(window, home_point)
             app.processEvents()
@@ -9414,14 +9414,91 @@ def test_workbench_starts_when_optional_system_display_font_is_unavailable(
         host.shutdown()
 
 
-def test_skin_qml_sources_keep_visuals_and_imports_separate() -> None:
-    qml_root = (
-        Path(__file__).resolve().parents[1]
-        / "src"
-        / "game_screen_translator"
-        / "gui"
-        / "qml"
+_SHARED_QML_TYPES = {
+    "": {"FocusScrollGuard", "PrismScrollBar", "SettingHint", "SettingLabel"},
+    "components": {"PairEditor", "PrismDialog", "PrismSlider", "SectionHeader", "UnavailableState"},
+    "pages": {"CapturePage", "OcrPage", "OverlayPage", "TranslationPage"},
+}
+
+
+def test_shared_qml_sources_are_declared_once() -> None:
+    qml_root = host_module._DEFAULT_QML_PATH.parent
+    for directory, types in _SHARED_QML_TYPES.items():
+        for type_name in types:
+            filename = f"{type_name}.qml"
+            assert set(qml_root.rglob(filename)) == {qml_root / "shared" / directory / filename}
+        if directory:
+            for skin in (SKIN_PRISM, SKIN_DOHNA):
+                module = qml_root / "skins" / skin / directory / "qmldir"
+                assert set(module.read_text(encoding="utf-8").splitlines()) == {
+                    f"{type_name} {type_name}.qml" for type_name in types
+                }
+
+
+def test_qml_sources_have_no_constant_boolean_branches() -> None:
+    constant_branch = re.compile(
+        r"\b(?:true|false)\s*(?:\?|&&|\|\|)|(?:&&|\|\||!)\s*\b(?:true|false)\b|"
+        r"\b(?:if|while)\s*\(\s*(?:true|false)\s*\)|"
+        r"\b(?P<guard>root\.\w+)\s*\?[^?:]+:\s*(?P=guard)\s*\?"
     )
+    qml_root = host_module._DEFAULT_QML_PATH.parent
+    matches = []
+    for path in qml_root.rglob("*.qml"):
+        source = path.read_text(encoding="utf-8")
+        matches.extend(
+            (path.relative_to(qml_root).as_posix(), source.count("\n", 0, match.start()) + 1)
+            for match in constant_branch.finditer(source)
+        )
+    assert matches == []
+
+
+def test_qmllint_resolves_shared_qml_in_both_skin_scopes(tmp_path: Path) -> None:
+    import PySide6
+
+    tool = Path(PySide6.__file__).with_name("qmllint.exe" if os.name == "nt" else "qmllint")
+    executable = str(tool) if tool.is_file() else shutil.which("qmllint")
+    if executable is None:
+        pytest.skip("qmllint is not installed")
+
+    qml_root = tmp_path / "qml"
+    shutil.copytree(host_module._DEFAULT_QML_PATH.parent, qml_root)
+    # qmllint runs outside the Python host. Give it the same logical paths that
+    # the host's URL interceptor resolves at runtime.
+    for index in qml_root.glob("skins/*/*/qmldir"):
+        for line in index.read_text(encoding="utf-8").splitlines():
+            _, filename = line.split()
+            source = qml_root / "shared" / index.parent.name / filename
+            shutil.copyfile(source, index.parent / filename)
+
+    skin_scoped_sources = {qml_root / "shared" / name for name in ("components", "pages")}
+    files = sorted(
+        str(path.relative_to(qml_root))
+        for path in qml_root.rglob("*.qml")
+        if path.parent not in skin_scoped_sources
+    )
+    result = subprocess.run(
+        [executable, "--json", "-", *files],
+        cwd=qml_root,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
+    diagnostics = json.loads(result.stdout)["files"]
+    assert len(diagnostics) == len(files)
+    unresolved = [
+        (entry["filename"], warning["message"])
+        for entry in diagnostics
+        for warning in entry["warnings"]
+        if warning["type"] == "error"
+        or warning.get("id") == "import"
+        or "Did you add all imports and dependencies?" in warning["message"]
+    ]
+    assert unresolved == []
+
+
+def test_skin_qml_sources_keep_visuals_and_imports_separate() -> None:
+    qml_root = host_module._DEFAULT_QML_PATH.parent
     skin_roots = {
         "prism": qml_root / "skins" / "prism",
         "dohna": qml_root / "skins" / "dohna",
@@ -10257,6 +10334,10 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
 
         controller.setPage("TRANSLATION")
         app.processEvents()
+        prism_panel = _find_quick_item(window, "translationPrimaryPanel")
+        assert prism_panel is not None
+        assert prism_panel.findChild(QObject, "prismPanelGridRule") is not None
+        assert prism_panel.findChild(QObject, "prismPanelDohnaBody") is None
         glossary_button = next(
             item
             for item in window.findChildren(QQuickItem)
@@ -10277,6 +10358,10 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
         assert dohna_translation is not None
         assert dohna_translation.property("sideMode") == "glossary"
         assert window.findChildren(QObject, "translationPage") == [dohna_translation]
+        dohna_panel = _find_quick_item(window, "translationPrimaryPanel")
+        assert dohna_panel is not None and dohna_panel is not prism_panel
+        assert dohna_panel.findChild(QObject, "prismPanelDohnaBody") is not None
+        assert dohna_panel.findChild(QObject, "prismPanelGridRule") is None
 
         def find_flickable(scroll_name: str) -> QObject:
             scroll_view = window.findChild(QObject, scroll_name)

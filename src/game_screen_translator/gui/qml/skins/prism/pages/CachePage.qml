@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
+import "../../../shared" as Shared
 
 Item {
     id: root
@@ -22,7 +23,7 @@ Item {
         contentWidth: width
         contentHeight: pageColumn.implicitHeight + 4
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: PrismScrollBar { id: pageScrollBar; theme: root.theme }
+        ScrollBar.vertical: Shared.PrismScrollBar { id: pageScrollBar; theme: root.theme }
 
         ColumnLayout {
             id: pageColumn

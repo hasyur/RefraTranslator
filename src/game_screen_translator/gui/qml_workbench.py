@@ -14,7 +14,7 @@ from PySide6.QtGui import (
     QScreen,
     QWindow,
 )
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQml import QQmlAbstractUrlInterceptor, QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QDialog, QSystemTrayIcon, QWidget
@@ -259,6 +259,30 @@ class _ActivationWindow(QWidget):
         return super().nativeEvent(_event_type, message)
 
 
+class _SkinQmlSources(QQmlAbstractUrlInterceptor):
+    """Load shared sources in each skin's own QML import scope."""
+
+    def __init__(self, qml_root: Path) -> None:
+        super().__init__()
+        self._sources: dict[QUrl, QUrl] = {}
+        for directory in ("components", "pages"):
+            shared_files = tuple((qml_root / "shared" / directory).glob("*.qml"))
+            for skin in ("prism", "dohna"):
+                skin_dir = qml_root / "skins" / skin / directory
+                for source in shared_files:
+                    alias = QUrl.fromLocalFile(str(skin_dir / source.name))
+                    target = QUrl.fromLocalFile(str(source))
+                    # Qt resolves relative imports against the alias. Keep the
+                    # compiled component cache separate for each skin's imports.
+                    target.setQuery(f"skin={skin}")
+                    self._sources[alias] = target
+
+    def intercept(self, url: QUrl, kind: QQmlAbstractUrlInterceptor.DataType) -> QUrl:
+        if kind == self.DataType.QmlFile:
+            return self._sources.get(url, url)
+        return url
+
+
 class QmlWorkbenchHost(QObject):
     """Own the native QML workbench and its QWidget-only helper window."""
 
@@ -288,6 +312,7 @@ class QmlWorkbenchHost(QObject):
         self._controller = controller
         self._engine_factory = engine_factory
         self._source_path = (qml_path or _DEFAULT_QML_PATH).resolve()
+        self._skin_sources = _SkinQmlSources(self._source_path.parent)
         self._selector_factory = selector_factory
         self._theme_applier = theme_applier or _apply_workbench_window_theme
         self._app_icon = _build_refra_icon()
@@ -366,6 +391,8 @@ class QmlWorkbenchHost(QObject):
         if self._engine is not None:
             return
         engine = self._engine_factory(self)
+        if isinstance(engine, QQmlApplicationEngine):
+            engine.addUrlInterceptor(self._skin_sources)
         engine.rootContext().setContextProperty(_CONTEXT_PROPERTY, self._controller)
         engine.load(QUrl.fromLocalFile(str(self._source_path)))
         roots = engine.rootObjects()

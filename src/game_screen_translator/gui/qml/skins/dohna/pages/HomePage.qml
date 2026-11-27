@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
+import "../../../shared" as Shared
 
 Item {
     id: root
@@ -189,7 +190,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(470, root.height - 280)
             clip: true
-            ScrollBar.vertical: PrismScrollBar { theme: root.theme }
+            ScrollBar.vertical: Shared.PrismScrollBar { theme: root.theme }
 
             ColumnLayout {
                 width: parent.width
@@ -285,7 +286,7 @@ Item {
                             verticalAlignment: Text.AlignVCenter
                         }
                     }
-                    SettingHint {
+                    Shared.SettingHint {
                         theme: root.theme
                         target: refraHotkeyField
                         description: "按住 Ctrl、Alt、Shift 或 Win 中的至少一个，再按另一个键，例如 Ctrl+Alt+T。"
@@ -354,8 +355,6 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        visible: !false
-        enabled: !false
         spacing: 16
 
         PrismPanel {
@@ -376,7 +375,7 @@ Item {
                 contentHeight: homePrimaryContent.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: PrismScrollBar { id: homePrimaryBar; theme: root.theme }
+                ScrollBar.vertical: Shared.PrismScrollBar { id: homePrimaryBar; theme: root.theme }
 
                 ColumnLayout {
                     id: homePrimaryContent
@@ -665,7 +664,7 @@ Item {
                 contentHeight: homeSecondaryContent.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: PrismScrollBar { id: homeSecondaryBar; theme: root.theme }
+                ScrollBar.vertical: Shared.PrismScrollBar { id: homeSecondaryBar; theme: root.theme }
 
                 ColumnLayout {
                     id: homeSecondaryContent
@@ -680,7 +679,7 @@ Item {
                     Layout.fillWidth: true
                 }
 
-                SettingLabel {
+                Shared.SettingLabel {
                     theme: root.theme
                     title: "当前配置"
                     meta: root.workbench.hasProfile ? "" : "REQUIRED"
@@ -735,7 +734,7 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
 
-                SettingLabel {
+                Shared.SettingLabel {
                     theme: root.theme
                     title: "界面皮肤"
                     meta: "PRISM / DOHNA"
@@ -758,7 +757,7 @@ Item {
                     }
                 }
 
-                SettingLabel {
+                Shared.SettingLabel {
                     theme: root.theme
                     title: "界面主题"
                     meta: "SYSTEM / DARK / LIGHT"
@@ -775,7 +774,7 @@ Item {
                     settingKey: "home-theme"
                     model: ["跟随系统", "深色", "浅色"]
                     currentIndex: Math.max(0, root.themeValues.indexOf( "light" ))
-                    enabled: !true
+                    enabled: false
                     Layout.fillWidth: true
                     onActivated: index => {
                         if (index >= 0 && index < root.themeValues.length)
@@ -813,7 +812,7 @@ Item {
                     onToggled: root.workbench.setStartWithWindows(checked)
                 }
 
-                SettingLabel {
+                Shared.SettingLabel {
                     theme: root.theme
                     title: "全局快捷键"
                     meta: "START TRANSLATION"
@@ -838,7 +837,7 @@ Item {
                                       ? root.theme.selectionEdge
                                       : root.theme.lineStrong
                         border.width: hotkeyField.activeFocus ? 2 : 1
-                        clip: !true
+                        clip: false
 
                         Text {
                             objectName: root.theme.active ? ("homeHotkeyDisplay") : ""
@@ -854,14 +853,14 @@ Item {
                         }
                     }
 
-                    SettingHint {
+                    Shared.SettingHint {
                         theme: root.theme
                         target: hotkeyField
                         description: "按住 Ctrl、Alt、Shift 或 Win 中的至少一个，再按另一个键，例如 Ctrl+Alt+T。"
                         settingKey: "home-hotkey"
                     }
                 }
-                SettingLabel {
+                Shared.SettingLabel {
                     theme: root.theme
                     title: "快捷键行为"
                     meta: "HOTKEY ACTION"

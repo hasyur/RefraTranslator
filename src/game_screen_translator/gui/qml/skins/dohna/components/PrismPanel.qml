@@ -12,49 +12,27 @@ Item {
     property int transitionSerial: 0
     property bool motionEnabled: false
     readonly property bool reducedMotion: theme.reducedMotion
-    readonly property bool entryRunning: panelEntry.running
-    readonly property real visualOffsetX: panelTranslate.x
+    readonly property bool entryRunning: false
+    readonly property real visualOffsetX: 0
     default property alias contentData: contentItem.data
 
     implicitWidth: 320
     implicitHeight: 240
-    transform: Translate { id: panelTranslate }
 
     function settleEntry() {
-        panelEntry.stop()
-        panelEntry.running = false
-        panelTranslate.x = 0
         root.opacity = 1
     }
 
     function playEntry() {
-        // Dohna enters as one opaque page group from Main.qml.  Starting the
-        // Prism panel fade here would make each card透底 independently and
-        // leave text visibly floating behind the page movement.
-        
-            settleEntry()
-            return
-        
-        panelEntry.restart()
+        // The Dohna workbench animates the complete page as a group.
+        settleEntry()
     }
 
     onTransitionSerialChanged: Qt.callLater(root.playEntry)
-    onMotionEnabledChanged: {
-        if (motionEnabled)
-            root.playEntry()
-        else
-            settleEntry()
-    }
+    onMotionEnabledChanged: settleEntry()
     onReducedMotionChanged: {
         if (reducedMotion)
             settleEntry()
-    }
-
-    Connections {
-        target: root.theme
-        function onDohnaChanged() {
-            root.settleEntry()
-        }
     }
 
     Shape {
@@ -107,7 +85,7 @@ Item {
     Rectangle {
         objectName: root.theme.active ? ("prismPanelSurface") : ""
         anchors.fill: parent
-        clip: !true
+        clip: false
         color: "transparent"
         border.color: root.theme.lineStrong
         border.width: 0
@@ -218,38 +196,4 @@ Item {
         color: root.theme.stageShadow
         z: -1
     }
-
-    SequentialAnimation {
-        id: panelEntry
-        onStopped: {
-            panelTranslate.x = 0
-            root.opacity = 1
-        }
-        PropertyAction {
-            target: panelTranslate
-            property: "x"
-            value: root.motionRole === "secondary" ? 18 : 15
-        }
-        PropertyAction { target: root; property: "opacity"; value: root.motionRole === "secondary" ? 0 : 0.1 }
-        PauseAnimation { duration: 0 }
-        ParallelAnimation {
-            NumberAnimation {
-                target: panelTranslate
-                property: "x"
-                to: 0
-                duration: root.theme.popPageMotion
-                          
-                easing.type: Easing.OutQuart
-            }
-            NumberAnimation {
-                target: root
-                property: "opacity"
-                to: 1
-                duration: root.theme.popPageMotion
-                          
-                easing.type: Easing.OutQuart
-            }
-        }
-    }
-
 }

@@ -1,0 +1,4 @@
+CapturePage CapturePage.qml
+OcrPage OcrPage.qml
+OverlayPage OverlayPage.qml
+TranslationPage TranslationPage.qml

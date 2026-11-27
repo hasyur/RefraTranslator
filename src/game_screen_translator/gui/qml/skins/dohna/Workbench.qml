@@ -343,7 +343,6 @@ Item {
                                   
                             primary: root.boundWorkbench.currentPage === modelData
                             quiet: root.boundWorkbench.currentPage !== modelData
-                            visible: !false
                             onClicked: root.boundWorkbench.setPage(String(modelData))
                         }
                     }
@@ -353,7 +352,6 @@ Item {
 
                 Rectangle {
                     objectName: prism.active ? ("activeProfileCard") : ""
-                    visible: !false
                     Layout.fillWidth: true
                     implicitHeight: 72
                     color: "transparent"
@@ -429,7 +427,6 @@ Item {
                             Layout.fillWidth: true
                             spacing: 0
                             Text {
-                                visible: !false
                                 text: String(root.pageIndex(root.boundWorkbench.currentPage) + 1).padStart(2, "0")
                                       + " / " + ( root.boundWorkbench.currentPage
                                                   )
@@ -455,7 +452,6 @@ Item {
                                     id: displayTitleGroup
                                     objectName: prism.active ? ("pageDisplayTitle") : ""
                                     anchors.fill: parent
-                                    visible: !false
                                     theme: prism
                                     lightText: root.pageTitleLight(root.boundWorkbench.currentPage)
                                     heavyText: root.pageTitleHeavy(root.boundWorkbench.currentPage)
@@ -483,7 +479,6 @@ Item {
                             Text {
                                 objectName: prism.active ? ("pageSubtitle") : ""
                                 text: root.pageSubtitle(root.boundWorkbench.currentPage)
-                                visible: !false
                                 color: prism.textSoft
                                 font.family: prism.uiFontFor(text)
                                 font.pixelSize: 13
@@ -492,7 +487,6 @@ Item {
 
                         Text {
                             visible: root.boundWorkbench.settingsDirty
-                                     && !false
                             text: "● 未应用"
                             color: prism.amber
                             font.family: prism.monoFontFor(text)
@@ -502,7 +496,6 @@ Item {
                             objectName: prism.active ? ("saveAllButton") : ""
                             theme: prism
                             text: "应用更改"
-                            visible: !false
                             enabled: root.boundWorkbench.hasProfile
                             onClicked: {
                                 root.boundWorkbench.saveAll()
@@ -514,7 +507,6 @@ Item {
                             objectName: prism.active ? ("startLiveButton") : ""
                             theme: prism
                             primary: true
-                            visible: !false
                             text: root.startPreludePending
                                   ? ( "正在点亮光路…" )
                                   : root.boundWorkbench.startButtonText
@@ -667,14 +659,12 @@ Item {
                         }
                         Text {
                             text: root.boundWorkbench.runPhase.toUpperCase()
-                            visible: !false
                             color: root.boundWorkbench.running ? prism.accentText : prism.navigationTextDim
                             font.family: prism.monoFontFor(text)
                             font.pixelSize: 12
                             font.letterSpacing: 1
                         }
 
-                        Item { visible: false; Layout.fillWidth: true }
 
 
                     }
