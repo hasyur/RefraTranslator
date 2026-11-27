@@ -15,6 +15,7 @@ Item {
 
     PrismOverlaySurface {
         objectName: root.theme.active ? "overlayCanvas" : ""
+        dark: root.theme.dark
         anchors.centerIn: parent
         width: root.canvasWidth * root.fit
         height: root.canvasHeight * root.fit

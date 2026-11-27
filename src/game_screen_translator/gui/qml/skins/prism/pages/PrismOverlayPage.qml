@@ -23,6 +23,7 @@ Item {
 
     component SubtitleDetail: PrismOverlaySurface {
         required property real maskOpacity
+        dark: root.theme.dark
         clip: true
 
         Rectangle {

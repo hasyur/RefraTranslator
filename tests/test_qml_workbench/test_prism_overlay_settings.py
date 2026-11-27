@@ -173,6 +173,13 @@ def test_overlay_mask_changes_subtitle_only(prism_window, size: tuple[int, int])
     assert _sample(at_current, unmasked, 0.5, 0.5) == _sample(
         at_zero, unmasked, 0.5, 0.5
     )
+    controller.setTheme("dark")
+    dark = _capture(window, "overlay-dark")
+    for surface in (scene, unmasked, current):
+        light_pixel = _sample(at_current, surface, 0.1, 0.1)
+        dark_pixel = _sample(dark, surface, 0.1, 0.1)
+        assert light_pixel[1] > dark_pixel[1] + 45
+        assert dark_pixel == pytest.approx((18, 43, 77), abs=3)
 
 
 @pytest.mark.parametrize("size", [(1280, 820), (980, 700)])

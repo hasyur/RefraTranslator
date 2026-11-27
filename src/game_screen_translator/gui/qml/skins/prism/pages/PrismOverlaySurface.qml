@@ -3,12 +3,13 @@ import QtQuick
 Rectangle {
     id: surface
 
+    required property bool dark
     property bool showRuler: false
     gradient: Gradient {
         orientation: Gradient.Horizontal
-        GradientStop { position: 0.0; color: "#112745" }
-        GradientStop { position: 0.56; color: "#173d70" }
-        GradientStop { position: 1.0; color: "#14546a" }
+        GradientStop { position: 0.0; color: surface.dark ? "#112745" : "#476688" }
+        GradientStop { position: 0.56; color: surface.dark ? "#173d70" : "#486e90" }
+        GradientStop { position: 1.0; color: surface.dark ? "#14546a" : "#417781" }
     }
 
     Canvas {
