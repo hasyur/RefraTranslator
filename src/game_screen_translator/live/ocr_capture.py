@@ -397,6 +397,7 @@ class _OcrCapture:
             frame,
             trigger,
         )
+        self._worker_completion.watch(self._ocr_future)
 
     def _submit_roi_ocr(self, job: ScheduledRoiScan) -> None:
         from game_screen_translator.live import runtime
@@ -490,6 +491,7 @@ class _OcrCapture:
             job.observed_at_s,
             rois=rois,
         )
+        self._worker_completion.watch(self._ocr_future)
 
     def _publish_roi_debug(
         self,

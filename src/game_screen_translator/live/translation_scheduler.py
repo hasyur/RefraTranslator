@@ -307,6 +307,7 @@ class _TranslationScheduler:
             *arguments,
         )
         self._translation_futures[future] = submission
+        self._worker_completion.watch(future)
 
     def _translate_blocking(
         self,

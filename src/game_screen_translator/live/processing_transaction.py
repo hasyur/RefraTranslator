@@ -65,7 +65,8 @@ class _ProcessingTransaction:
         if self._shutting_down:
             return
         if advance_processing and not self._finalizing:
-            self._advance_processing_transaction()
+            if not self._fatal_error:
+                self._advance_processing_transaction()
             return
         self._collect_finished_work()
 
@@ -111,8 +112,8 @@ class _ProcessingTransaction:
         if snapshot_active and not self._snapshot_request_is_current():
             self._invalidate_snapshot()
 
-        # Both timers and frozen inputs collect results without waiting for
-        # the next capture frame. Frame/ROI scheduling stays in the tick.
+        # Worker notifications and timed wakeups collect results between
+        # capture frames. Capture-driven OCR scheduling stays in the tick.
         self._collect_finished_work()
 
         if snapshot_active and self._snapshot_stale:
@@ -132,10 +133,19 @@ class _ProcessingTransaction:
         self._queue_untranslated_visible_sources(dispatch=False)
         self._dispatch_translation_work()
 
+        # Dispatch can discard stale work that was blocking an already
+        # completed translation without starting a worker to wake us again.
+        if self._completed_translations:
+            self._publish_ready_translations()
+
         if dwell_active:
             self._advance_dwell_frame()
         if snapshot_active or dwell_active:
             self._advance_frozen_frame(snapshot_active, dwell_active)
+        elif not self._translation_retries:
+            self._completion_timer.stop()
+        elif not self._completion_timer.isActive():
+            self._completion_timer.start()
 
     def _snapshot_request_is_current(self) -> bool:
         is_current = self._snapshot_is_current

@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
 import pytest
+from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
 from game_screen_translator.config import (
@@ -714,34 +715,157 @@ def test_live_controller_collects_completed_work_on_independent_timer(
     controller.close()
 
 
-def test_completion_timer_collects_finished_ocr_without_change_tick() -> None:
+@pytest.mark.parametrize("retry_translation", [False, True])
+def test_worker_completions_publish_without_change_tick(monkeypatch, retry_translation) -> None:
     app = QApplication.instance() or QApplication([])
     config = AppConfig(
         translation=TranslationConfig(
             base_url="http://server.test/v1",
             model="hy-mt1.5-7b",
         ),
-        live=LiveConfig(stable_observations=99),
     )
+    capture = FakeCapture()
+    overlay = FakeOverlay()
     controller = LiveController(
         config,
-        capture=FakeCapture(),
+        capture=capture,
         ocr=FakeOcr(),
-        overlay=FakeOverlay(),
+        overlay=overlay,
         control=FakeControl(),
         app=app,
     )
+    qt_thread = threading.get_ident()
+    publication_threads = []
+    translation_threads = []
+    loop = QEventLoop()
+    timeout = QTimer()
+    timeout.setSingleShot(True)
+    timeout.timeout.connect(loop.quit)
 
-    controller._submit_ocr(np.zeros((120, 320, 3), dtype=np.uint8))
-    controller._ocr_future.result(timeout=2)
-    assert controller._ocr_scan_count == 0
+    def set_scene(frame, tracks):
+        FakeOverlay.set_scene(overlay, frame, tracks)
+        if any(track.display_translation for track in tracks):
+            publication_threads.append(threading.get_ident())
+            loop.quit()
 
-    controller._completion_timer.timeout.emit()
+    def translate(batch, _context):
+        translation_threads.append(threading.get_ident())
+        if retry_translation and len(translation_threads) == 1:
+            raise TranslationTransportError("HTTP 503")
+        return _successful_worker_result(batch)
 
-    assert controller._ocr_future is None
-    assert controller._ocr_scan_count == 1
-    assert [track.text for track in controller._tracker.visible_tracks] == ["待って。"]
-    controller.close()
+    monkeypatch.setattr(overlay, "set_scene", set_scene)
+    monkeypatch.setattr(controller, "_translate_blocking_timed", translate)
+    monkeypatch.setattr(live_runtime, "_TRANSLATION_RETRY_BASE_SECONDS", 0.05)
+
+    try:
+        frame = capture.latest_frame()
+        controller._latest_frame = frame
+        controller._submit_ocr(frame)
+        controller._ocr_future.result(timeout=2)
+        assert controller._ocr_scan_count == 0
+        assert not controller._completion_timer.isActive()
+
+        timeout.start(2000)
+        loop.exec()
+
+        assert timeout.isActive(), "the worker pipeline timed out before publishing"
+        assert controller._ocr_future is None
+        assert controller._ocr_scan_count == 1
+        assert [track.text for track in overlay.last_tracks] == ["待って。"]
+        assert len(translation_threads) == 1 + retry_translation
+        assert all(thread != qt_thread for thread in translation_threads)
+        assert publication_threads == [qt_thread]
+        assert capture.latest_frame_calls == 1
+        assert not controller._completion_timer.isActive()
+    finally:
+        timeout.stop()
+        controller.close()
+
+
+def test_stale_retry_releases_buffered_translation_without_capture_tick(
+    monkeypatch,
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    capture = FakeCapture()
+    overlay = FakeOverlay()
+    control = FakeControl()
+    controller = LiveController(
+        AppConfig(
+            translation=TranslationConfig(
+                base_url="http://server.test/v1", model="test", max_concurrency=2
+            ),
+            live=LiveConfig(change_poll_fps=1, max_batch_size=1, clear_after_ms=0),
+        ),
+        capture=capture,
+        ocr=FakeOcr(),
+        overlay=overlay,
+        control=control,
+        app=app,
+    )
+    earlier = OcrText("待って。", 0.99, ((10, 10), (150, 10), (150, 40), (10, 40)))
+    later = OcrText("急げ。", 0.99, ((10, 60), (150, 60), (150, 90), (10, 90)))
+    requests = []
+    loop = QEventLoop()
+    timeout = QTimer()
+    timeout.setSingleShot(True)
+    timeout.timeout.connect(loop.quit)
+
+    def translate(batch, _context):
+        text = batch.items[0].text
+        requests.append(text)
+        if text == earlier.text:
+            raise TranslationTransportError("HTTP 503")
+        return _successful_worker_result(batch)
+
+    def set_status(status, detail=""):
+        FakeControl.set_status(control, status, detail)
+        if status == "翻译请求失败，正在自动重试":
+            loop.quit()
+
+    def set_scene(frame, tracks):
+        FakeOverlay.set_scene(overlay, frame, tracks)
+        if any(track.display_translation for track in tracks):
+            loop.quit()
+
+    monkeypatch.setattr(controller, "_translate_blocking_timed", translate)
+    monkeypatch.setattr(control, "set_status", set_status)
+    monkeypatch.setattr(overlay, "set_scene", set_scene)
+    monkeypatch.setattr(live_runtime, "_TRANSLATION_RETRY_BASE_SECONDS", 0.1)
+
+    try:
+        controller._latest_frame = capture.latest_frame()
+        initial = controller._tracker.observe((earlier, later), now=1.0)
+        controller._submit_translations(initial.stable_sources)
+        futures = set(controller._translation_futures)
+        assert len(futures) == 2
+        assert wait(futures, timeout=2).done == futures
+
+        timeout.start(2000)
+        loop.exec()
+
+        assert len(controller._translation_retries) == 1
+        assert len(controller._completed_translations) == 1
+        assert controller._next_publishable_translation_key() is None
+        assert controller._completion_timer.isActive()
+        assert overlay.last_tracks == ()
+
+        # The earlier subtitle disappears before its retry is due.
+        controller._tracker.observe((later,), now=1.05)
+        timeout.start(2000)
+        loop.exec()
+
+        assert controller._translation_retries == []
+        assert controller._translation_futures == {}
+        published = [(track.text, track.display_translation) for track in overlay.last_tracks]
+        assert published == [(later.text, f"译文：{later.text}")]
+        assert sorted(requests) == sorted((earlier.text, later.text))
+        assert capture.latest_frame_calls == 1
+        assert not controller._timer.isActive()
+        assert not controller._completion_timer.isActive()
+    finally:
+        timeout.stop()
+        controller.close()
 
 
 @pytest.mark.parametrize("ocr_factory", [FakeOcr, FakeFailingOcr])
@@ -784,7 +908,7 @@ def test_capture_reset_drains_previous_epoch_ocr_without_updating_pipeline(
         controller.close()
 
 
-def test_live_controller_starts_and_stops_both_runtime_timers() -> None:
+def test_live_controller_only_runs_capture_timer_while_idle() -> None:
     app = QApplication.instance() or QApplication([])
     config = AppConfig(
         translation=TranslationConfig(
@@ -804,7 +928,7 @@ def test_live_controller_starts_and_stops_both_runtime_timers() -> None:
     controller.start()
 
     assert controller._timer.isActive()
-    assert controller._completion_timer.isActive()
+    assert not controller._completion_timer.isActive()
 
     controller.close()
 

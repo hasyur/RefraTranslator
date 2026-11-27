@@ -137,7 +137,7 @@ from game_screen_translator.translation.transport import (
 )
 
 try:
-    from PySide6.QtCore import Qt as Qt, QTimer
+    from PySide6.QtCore import QObject, Qt as Qt, QTimer, Signal, Slot
     from PySide6.QtGui import QCursor, QFont as QFont, QFontMetrics as QFontMetrics
     from PySide6.QtWidgets import (
         QApplication,
@@ -205,7 +205,7 @@ from game_screen_translator.live.translation_scheduler import (
     _TranslationScheduler,
 )
 
-_COMPLETION_POLL_INTERVAL_MS = 25
+_DEFERRED_PROCESSING_INTERVAL_MS = 25
 _CAPTURE_STALL_MIN_SECONDS = 1.0
 _CAPTURE_STALL_FRAME_PERIODS = 3
 
@@ -295,6 +295,27 @@ def _capture_geometry_token(capture: object) -> tuple[object, ...]:
         _capture_geometry_value(getattr(capture, "output_size", None)),
         _capture_geometry_value(getattr(capture, "region", None)),
     )
+
+
+class _WorkerCompletion(QObject):
+    """Wake the controller on its Qt thread when a worker finishes."""
+
+    ready = Signal()
+
+    def __init__(self, collect: Callable[[], None]) -> None:
+        super().__init__()
+        self._collect = collect
+        self.ready.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
+
+    def watch(self, future: Future) -> None:
+        future.add_done_callback(self._notify)
+
+    def _notify(self, _future: Future) -> None:
+        self.ready.emit()
+
+    @Slot()
+    def _deliver(self) -> None:
+        self._collect()
 
 
 class LiveController(
@@ -486,13 +507,11 @@ class LiveController(
         )
         self._timer.setInterval(timer_interval)
         self._timer.timeout.connect(self._tick)
-        # OCR and translation completion used to be observed only by the
-        # change-detection timer.  At 6 Hz that added about half a tick of
-        # avoidable latency after native work had already finished.  Keep a
-        # cheap, independent completion poll so lowering the heatmap cadence
-        # does not also delay completed results.
+        self._worker_completion = _WorkerCompletion(self._collect_completed_work)
+        # Time-based retries and frozen-frame confirmations still need a wakeup
+        # when no worker is scheduled to finish.
         self._completion_timer = QTimer()
-        self._completion_timer.setInterval(_COMPLETION_POLL_INTERVAL_MS)
+        self._completion_timer.setInterval(_DEFERRED_PROCESSING_INTERVAL_MS)
         self._completion_timer.timeout.connect(self._collect_completed_work)
         set_coverage_count = getattr(self._control, "set_coverage_count", None)
         if callable(set_coverage_count):
@@ -567,8 +586,6 @@ class LiveController(
             else "实时翻译运行中"
         )
         self._control.set_status(status, self._running_detail)
-        if self._mouse_dwell_gate is None:
-            self._completion_timer.start()
         self._timer.start()
 
     def close(self) -> None:

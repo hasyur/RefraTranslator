@@ -723,6 +723,7 @@ class _OcrPipeline:
             )
             self._layout_arbitration_futures[future] = submission
             self._layout_arbitration_request_count += 1
+            self._worker_completion.watch(future)
 
     def _track_waits_for_layout_arbitration(self, track: TrackedText) -> bool:
         return bool(
