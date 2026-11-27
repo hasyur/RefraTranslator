@@ -1832,6 +1832,45 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
                 return flickable
             return scroll_view
 
+        def wait_for_restored_scroll(
+            flickable: QObject,
+            position: float,
+            scroll_name: str,
+        ) -> None:
+            import time
+
+            sync = next(
+                child
+                for child in window.findChildren(QQuickItem)
+                if child.property("flickable") == flickable
+            )
+            # Layout can restart the 32 ms restore timer after its geometry
+            # settles. Wait for the actual restore before checking or editing.
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline:
+                app.processEvents()
+                maximum = max(
+                    0.0,
+                    float(flickable.property("contentHeight"))
+                    - float(flickable.property("height")),
+                )
+                expected = min(position, maximum)
+                actual = float(flickable.property("contentY"))
+                if (
+                    sync.property("active") is True
+                    and sync.property("restoring") is False
+                    and actual == pytest.approx(expected, abs=1.5)
+                ):
+                    return
+                QTest.qWait(10)
+            raise AssertionError(
+                f"Scroll restore timed out: page={page}, scroll={scroll_name}, "
+                f"actual={actual}, expected={expected}, maximum={maximum}, "
+                f"active={sync.property('active')}, "
+                f"restoring={sync.property('restoring')}, "
+                f"session={window.property('scrollPositions').toVariant()}"
+            )
+
         for page, scroll_name in (
             ("OCR", "ocrSettingsScroll"),
             ("SETTINGS", "settingsFormScroll"),
@@ -1889,6 +1928,7 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
             app.processEvents()
             dohna_scroll = find_flickable(scroll_name)
             _wait_for_page_layout(window, dohna_scroll, app)
+            wait_for_restored_scroll(dohna_scroll, source_position, scroll_name)
             assert len(window.findChildren(QObject, scroll_name)) == 1
             dohna_maximum = max(
                 0.0,
@@ -1932,6 +1972,7 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
             QTest.qWait(30)
             app.processEvents()
             _wait_for_page_layout(window, returned_scroll, app)
+            wait_for_restored_scroll(returned_scroll, latest_position, scroll_name)
             returned_maximum = max(
                 0.0,
                 float(returned_scroll.property("contentHeight"))
