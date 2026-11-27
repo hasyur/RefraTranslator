@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import math
 import os
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +29,7 @@ from PySide6.QtCore import (
     QObject,
     QPoint,
     QPointF,
+    QUrl,
     Qt,
     Signal,
     Slot,
@@ -9421,6 +9424,42 @@ _SHARED_QML_TYPES = {
 }
 
 
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows file URL casing")
+@pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
+def test_shared_qml_loads_from_windows_alias_with_different_case(tmp_path: Path, skin: str) -> None:
+    app = _application()
+    qml_root = Path(tmp_path.drive.upper() + tmp_path.as_posix()[2:]) / "WorkbenchQml"
+    source = qml_root / "shared" / "components" / "SharedItem.qml"
+    source.parent.mkdir(parents=True)
+    source.write_text('import QtQml\nQtObject { objectName: "sharedSource" }\n', encoding="utf-8")
+
+    alias = qml_root / "skins" / skin / "components" / source.name
+    original_url = QUrl.fromLocalFile(alias.as_posix())
+    request_url = QUrl.fromLocalFile(alias.as_posix().lower())
+    assert request_url != original_url
+    assert request_url.toLocalFile()[:2] == qml_root.drive.lower()
+
+    interceptor = host_module._SkinQmlSources(qml_root)
+    engine = QQmlApplicationEngine()
+    engine.addUrlInterceptor(interceptor)
+    try:
+        target = interceptor.intercept(request_url, interceptor.DataType.QmlFile)
+        assert Path(target.toLocalFile()) == source
+        assert target.query() == f"skin={skin}"
+
+        engine.load(request_url)
+        app.processEvents()
+        assert [root.objectName() for root in engine.rootObjects()] == ["sharedSource"]
+    finally:
+        engine.removeUrlInterceptor(interceptor)
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(engine, QEvent.Type.DeferredDelete)
+
+
+def _qml_module_entries(module: Path) -> list[list[str]]:
+    return [line.split() for line in module.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
 def test_shared_qml_sources_are_declared_once() -> None:
     qml_root = host_module._DEFAULT_QML_PATH.parent
     for directory, types in _SHARED_QML_TYPES.items():
@@ -9430,26 +9469,63 @@ def test_shared_qml_sources_are_declared_once() -> None:
         if directory:
             for skin in (SKIN_PRISM, SKIN_DOHNA):
                 module = qml_root / "skins" / skin / directory / "qmldir"
-                assert set(module.read_text(encoding="utf-8").splitlines()) == {
-                    f"{type_name} {type_name}.qml" for type_name in types
-                }
+                entries = _qml_module_entries(module)
+                declared_types = Counter(entry[0] for entry in entries)
+                duplicates = sorted(name for name, count in declared_types.items() if count > 1)
+                assert not duplicates, f"{module}: duplicate QML types {duplicates}"
+                assert sorted(entries) == [[name, f"{name}.qml"] for name in sorted(types)], module
 
 
-def test_qml_sources_have_no_constant_boolean_branches() -> None:
-    constant_branch = re.compile(
+def test_skin_qml_and_png_contents_are_not_duplicated_across_skins() -> None:
+    skins = host_module._DEFAULT_QML_PATH.parent / "skins"
+    hashes_by_skin: dict[str, dict[str, list[str]]] = {}
+    for skin in (SKIN_PRISM, SKIN_DOHNA):
+        hashes: dict[str, list[str]] = {}
+        for path in sorted((skins / skin).rglob("*")):
+            if path.suffix.lower() in {".qml", ".png"} and path.is_file():
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                hashes.setdefault(digest, []).append(path.relative_to(skins).as_posix())
+        hashes_by_skin[skin] = hashes
+
+    prism, dohna = hashes_by_skin[SKIN_PRISM], hashes_by_skin[SKIN_DOHNA]
+    duplicates = [(prism[digest], dohna[digest]) for digest in sorted(prism.keys() & dohna.keys())]
+    assert not duplicates, f"Identical QML or PNG files across skins: {duplicates}"
+
+
+def _assert_qml_sources_have_no_dead_branches(qml_root: Path) -> None:
+    dead_branch = re.compile(
         r"\b(?:true|false)\s*(?:\?|&&|\|\|)|(?:&&|\|\||!)\s*\b(?:true|false)\b|"
         r"\b(?:if|while)\s*\(\s*(?:true|false)\s*\)|"
-        r"\b(?P<guard>root\.\w+)\s*\?[^?:]+:\s*(?P=guard)\s*\?"
+        r"\b(?P<guard>root\.\w+)\s*\?[^?:]+:\s*(?P=guard)\s*\?|"
+        # Prism's refraDark and refraLight are complementary on the same receiver.
+        r"(?<![\w.])(?P<scope>(?:\w+\.)*)refra(?:Dark|Light)\s*\?"
+        r"(?:[^?:\"'{};]|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*')+"
+        r":\s*(?:\(\s*)?(?P=scope)refra(?:Dark|Light)\s*\?"
     )
-    qml_root = host_module._DEFAULT_QML_PATH.parent
     matches = []
     for path in qml_root.rglob("*.qml"):
         source = path.read_text(encoding="utf-8")
-        matches.extend(
-            (path.relative_to(qml_root).as_posix(), source.count("\n", 0, match.start()) + 1)
-            for match in constant_branch.finditer(source)
-        )
-    assert matches == []
+        for match in dead_branch.finditer(source):
+            line = source.count("\n", 0, match.start()) + 1
+            matches.append(f"{path.relative_to(qml_root).as_posix()}:{line}")
+    assert not matches, f"Dead QML branches: {', '.join(matches)}"
+
+
+def test_qml_sources_have_no_dead_branches() -> None:
+    _assert_qml_sources_have_no_dead_branches(host_module._DEFAULT_QML_PATH.parent)
+
+
+@pytest.mark.parametrize("expression", [
+    'refraDark ? "#03143b" : refraLight ? "#F7F9FC" : (dark ? "#14191d" : "#f2f3ed")',
+    'root.theme.refraLight ? "Light: on"\n        : (root.theme.refraDark ? "Dark" : "Fallback")',
+])
+def test_qml_dead_branch_contract_rejects_reintroduced_skin_fallback(
+    tmp_path: Path, expression: str,
+) -> None:
+    source = tmp_path / "PrismTheme.qml"
+    source.write_text(f"QtObject {{\n    property string sample: {expression}\n}}\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match=r"Dead QML branches: PrismTheme\.qml:2"):
+        _assert_qml_sources_have_no_dead_branches(tmp_path)
 
 
 def test_qmllint_resolves_shared_qml_in_both_skin_scopes(tmp_path: Path) -> None:
@@ -9465,8 +9541,7 @@ def test_qmllint_resolves_shared_qml_in_both_skin_scopes(tmp_path: Path) -> None
     # qmllint runs outside the Python host. Give it the same logical paths that
     # the host's URL interceptor resolves at runtime.
     for index in qml_root.glob("skins/*/*/qmldir"):
-        for line in index.read_text(encoding="utf-8").splitlines():
-            _, filename = line.split()
+        for _, filename in _qml_module_entries(index):
             source = qml_root / "shared" / index.parent.name / filename
             shutil.copyfile(source, index.parent / filename)
 

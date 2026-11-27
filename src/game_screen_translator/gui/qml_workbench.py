@@ -264,13 +264,13 @@ class _SkinQmlSources(QQmlAbstractUrlInterceptor):
 
     def __init__(self, qml_root: Path) -> None:
         super().__init__()
-        self._sources: dict[QUrl, QUrl] = {}
+        self._sources: dict[str, QUrl] = {}
         for directory in ("components", "pages"):
             shared_files = tuple((qml_root / "shared" / directory).glob("*.qml"))
             for skin in ("prism", "dohna"):
                 skin_dir = qml_root / "skins" / skin / directory
                 for source in shared_files:
-                    alias = QUrl.fromLocalFile(str(skin_dir / source.name))
+                    alias = os.path.normcase(os.path.normpath(skin_dir / source.name))
                     target = QUrl.fromLocalFile(str(source))
                     # Qt resolves relative imports against the alias. Keep the
                     # compiled component cache separate for each skin's imports.
@@ -278,8 +278,9 @@ class _SkinQmlSources(QQmlAbstractUrlInterceptor):
                     self._sources[alias] = target
 
     def intercept(self, url: QUrl, kind: QQmlAbstractUrlInterceptor.DataType) -> QUrl:
-        if kind == self.DataType.QmlFile:
-            return self._sources.get(url, url)
+        if kind == self.DataType.QmlFile and url.isLocalFile():
+            path = os.path.normcase(os.path.normpath(url.toLocalFile()))
+            return self._sources.get(path, url)
         return url
 
 
