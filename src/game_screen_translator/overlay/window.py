@@ -40,6 +40,7 @@ class OverlayStyle:
     blur_radius: float = 8.0
     overlay_opacity: float = 0.0
     font_path: str = ""
+    inline_font_path: str | None = None
     text_color: str = DEFAULT_OVERLAY_TEXT_COLOR
     outline_enabled: bool = True
     outline_color: str = DEFAULT_OVERLAY_OUTLINE_COLOR
@@ -167,7 +168,14 @@ class TranslationOverlay(QWidget):
         self._overflow_timer.timeout.connect(self._refresh_overflow_tip)
         self._frame: np.ndarray | None = None
         self._background_pixmaps: dict[tuple[str, int], _CachedBackground] = {}
-        self._font_family = overlay_font_file_family(style.font_path) or default_overlay_font_family()
+        self._legacy_font_family = (
+            overlay_font_file_family(style.font_path) or default_overlay_font_family()
+        )
+        self._inline_font_family = self._legacy_font_family
+        if style.inline_font_path is not None:
+            self._inline_font_family = (
+                overlay_font_file_family(style.inline_font_path) or default_overlay_font_family()
+            )
         self._text_color = QT["QColor"](style.text_color)
         self._outline_color = QT["QColor"](style.outline_color) if style.outline_enabled else None
         self._roi_debug_snapshot: RoiDebugSnapshot | None = None
@@ -505,7 +513,7 @@ class TranslationOverlay(QWidget):
         left: int,
         top: int,
     ) -> None:
-        font = self._make_font(12)
+        font = self._make_font(self._legacy_font_family, 12)
         painter.setFont(font)
         metrics = QT["QFontMetrics"](font)
         width = metrics.horizontalAdvance(text) + 8
@@ -643,7 +651,7 @@ class TranslationOverlay(QWidget):
         available = screen.availableGeometry()
         padding = 10
         max_width = min(480, available.width() - 2 * padding)
-        font = self._make_font(16)
+        font = self._make_font(self._legacy_font_family, 16)
         metrics = QT["QFontMetrics"](font)
         max_lines = (available.height() - 2 * padding) // metrics.lineSpacing()
         if max_width <= 0 or max_lines < 2:
@@ -765,17 +773,18 @@ class TranslationOverlay(QWidget):
             source_line_upper = int(rect.height() / len(source_lines) * 0.64)
             upper = max(12, min(upper, source_line_upper))
         for size in range(upper, 9, -1):
-            font = self._make_font(size)
+            font = self._make_font(self._inline_font_family, size)
             metrics = QT["QFontMetrics"](font)
             lines = self._wrap(text, metrics, rect.width())
             if metrics.lineSpacing() * len(lines) <= rect.height() and all(
                 metrics.horizontalAdvance(line) <= rect.width() for line in lines
             ):
                 return font
-        return self._make_font(10)
+        return self._make_font(self._inline_font_family, 10)
 
-    def _make_font(self, pixel_size: int):
-        font = QT["QFont"](self._font_family)
+    @staticmethod
+    def _make_font(family: str, pixel_size: int):
+        font = QT["QFont"](family)
         font.setPixelSize(pixel_size)
         font.setWeight(QT["QFont"].Weight.DemiBold)
         font.setHintingPreference(QT["QFont"].HintingPreference.PreferFullHinting)

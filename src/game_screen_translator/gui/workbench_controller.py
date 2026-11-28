@@ -1240,11 +1240,12 @@ class WorkbenchController(QObject):
         if not overlay_font_file_family(path):
             self._notice(f"无法加载字体：{path.name}", "warning")
             return
-        self._drafts.set_runtime_value("overlay_font_path", str(path))
+        self._drafts.set_runtime_value("inline_font_path", str(path))
 
     @Slot()
     def resetOverlayFont(self) -> None:
-        self._drafts.set_runtime_value("overlay_font_path", "")
+        if self.overlayFontPath:
+            self._drafts.set_runtime_value("inline_font_path", "")
 
     @Slot(QColor)
     def setOverlayTextColor(self, value: QColor) -> None:

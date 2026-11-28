@@ -35,6 +35,7 @@ def test_preview_defaults_preserve_legacy_font_path_and_live_style(tmp_path: Pat
     preview = load_config(path).preview
 
     assert preview.font_path == "C:/Fonts/old-font.ttc"
+    assert preview.inline_font_path is None
     assert preview.text_color == "#ffffff"
     assert preview.outline_enabled is True
     assert preview.outline_color == "#e6000000"
@@ -42,7 +43,12 @@ def test_preview_defaults_preserve_legacy_font_path_and_live_style(tmp_path: Pat
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("text_color", '"white"'), ("outline_color", '"#gg555555"'), ("outline_enabled", "1")],
+    [
+        ("text_color", '"white"'),
+        ("outline_color", '"#gg555555"'),
+        ("outline_enabled", "1"),
+        ("inline_font_path", "1"),
+    ],
 )
 def test_preview_rejects_invalid_style(tmp_path: Path, field: str, value: str) -> None:
     path = tmp_path / "config.toml"

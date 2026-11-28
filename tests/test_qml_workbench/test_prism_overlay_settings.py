@@ -125,10 +125,15 @@ def _item_pixels(frame: QImage, item: QQuickItem) -> list[QColor]:
     ]
 
 
-@pytest.mark.parametrize(("skin", "width", "apply_button"), [
-    (SKIN_PRISM, 980, "darkSaveAllButton"),
-    (SKIN_DOHNA, 1136, "saveAllButton"),
-])
+@pytest.mark.parametrize(
+    ("skin", "width", "apply_button", "prism_window"),
+    [
+        (SKIN_PRISM, 980, "darkSaveAllButton", "no-run"),
+        (SKIN_DOHNA, 1136, "saveAllButton", None),
+    ],
+    ids=["prism-no-run", "dohna-legacy-snapshot-without-canvas"],
+    indirect=["prism_window"],
+)
 def test_overlay_text_style_controls_preview_and_apply(
     prism_window, tmp_path: Path, skin: str, width: int, apply_button: str,
 ) -> None:
@@ -139,6 +144,9 @@ def test_overlay_text_style_controls_preview_and_apply(
     host.show()
     sample = _item(window, "overlaySampleSubtitle")
     _wait_for_page_layout(window, sample, app)
+    if skin == SKIN_DOHNA:
+        assert controller.lastRunAvailable and controller.lastRunOverlayResults
+        assert controller.lastRunCanvasWidth == controller.lastRunCanvasHeight == 0
     default_font = sample.property("font").family()
     machine_path = tmp_path / "config.toml"
     machine = load_config(machine_path)
@@ -179,7 +187,8 @@ def test_overlay_text_style_controls_preview_and_apply(
 
     _click(window, _item(window, apply_button))
     preview = load_game_profile(machine_path, machine, profile_id).runtime_settings.preview
-    assert preview.font_path == str(font)
+    assert preview.font_path == initial.font_path
+    assert preview.inline_font_path == str(font)
     assert QColor(preview.text_color) == fill and QColor(preview.outline_color) == outline
     assert not preview.outline_enabled and not controller.settingsDirty
 

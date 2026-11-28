@@ -233,6 +233,9 @@ _OCR_SETTING_FIELDS = tuple(
     field.name for field in fields(OcrConfig) if field.name != "cache_dir"
 )
 _PREVIEW_SETTING_FIELDS = tuple(field.name for field in fields(PreviewConfig))
+_REQUIRED_PREVIEW_SETTING_FIELDS = tuple(
+    name for name in _PREVIEW_SETTING_FIELDS if name != "inline_font_path"
+)
 _RECORDING_SETTING_FIELDS = tuple(field.name for field in fields(RecordingConfig))
 _LIVE_CAPTURE_FIELDS = frozenset(
     {"region_ratio", "monitor_index"}
@@ -337,7 +340,7 @@ def _load_profile_settings(
     ocr_config = _replace_settings(base_config.ocr, ocr, _OCR_SETTING_FIELDS)
     preview = _settings_section(data, "preview", _PREVIEW_SETTING_FIELDS)
     preview_config = _replace_settings(
-        base_config.preview,
+        replace(base_config.preview, inline_font_path=None),
         preview,
         _PREVIEW_SETTING_FIELDS,
     )
@@ -378,7 +381,7 @@ def _load_profile_settings(
         and not (set(capture) & LEGACY_REGION_FIELDS)
         and set(translation) >= {*_TRANSLATION_SETTING_FIELDS, "custom_prompt"}
         and set(ocr) >= set(_OCR_SETTING_FIELDS)
-        and set(preview) >= set(_PREVIEW_SETTING_FIELDS)
+        and set(preview) >= set(_REQUIRED_PREVIEW_SETTING_FIELDS)
         and set(recording) >= set(_RECORDING_SETTING_FIELDS)
         and set(live) >= set(_LIVE_SETTING_FIELDS)
     )
@@ -420,7 +423,12 @@ def _serialize_profile_settings(
     )
     lines.append(f"custom_prompt = {literal(_normalize_custom_prompt(custom_prompt))}")
     add_section("ocr", runtime.ocr, _OCR_SETTING_FIELDS)
-    add_section("preview", runtime.preview, _PREVIEW_SETTING_FIELDS)
+    preview_fields = (
+        _REQUIRED_PREVIEW_SETTING_FIELDS
+        if runtime.preview.inline_font_path is None
+        else _PREVIEW_SETTING_FIELDS
+    )
+    add_section("preview", runtime.preview, preview_fields)
     add_section("recording", runtime.recording, _RECORDING_SETTING_FIELDS)
     add_section("live", runtime.live, _LIVE_SETTING_FIELDS)
     return "\n".join(lines) + "\n"

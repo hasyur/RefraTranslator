@@ -238,6 +238,8 @@ class PreviewConfig:
     # layer as two named modes instead of asking users to tune this number.
     overlay_opacity: float = DEFAULT_DARK_OVERLAY_OPACITY
     font_path: str = ""
+    # None inherits the legacy font. An empty override selects the product font.
+    inline_font_path: str | None = None
     text_color: str = DEFAULT_OVERLAY_TEXT_COLOR
     outline_enabled: bool = True
     outline_color: str = DEFAULT_OVERLAY_OUTLINE_COLOR
@@ -247,6 +249,8 @@ class PreviewConfig:
             raise ConfigError("preview.blur_radius 不能为负数")
         if not 0 <= self.overlay_opacity <= 1:
             raise ConfigError("preview.overlay_opacity 必须在 0 到 1 之间")
+        if self.inline_font_path is not None and not isinstance(self.inline_font_path, str):
+            raise ConfigError("preview.inline_font_path 必须是字符串")
         if type(self.outline_enabled) is not bool:
             raise ConfigError("preview.outline_enabled 必须是 true 或 false")
         for key, value in (

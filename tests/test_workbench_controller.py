@@ -1014,6 +1014,7 @@ def test_overlay_text_style_is_saved_per_profile_and_restored_on_restart(
     save_profile_runtime_settings(
         game, replace(saved_config, preview=replace(saved_config.preview, font_path=str(missing)))
     )
+    assert "inline_font_path" not in game.settings_path.read_text(encoding="utf-8")
     default_family = controller.overlayFontFamily
     controller.shutdown()
 
@@ -1028,7 +1029,10 @@ def test_overlay_text_style_is_saved_per_profile_and_restored_on_restart(
     restored.resetOverlayFont()
     assert restored.settingsDirty
     assert restored.saveAll()
-    assert load_game_profile(config_path, machine, "game").runtime_settings.preview.font_path == ""
+    reset_preview = load_game_profile(config_path, machine, "game").runtime_settings.preview
+    assert reset_preview.font_path == str(missing)
+    assert reset_preview.inline_font_path == ""
+    assert restored.overlayFontPath == ""
     restored.shutdown()
 
 

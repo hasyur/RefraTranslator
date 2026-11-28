@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from game_screen_translator import profiles as profile_storage
 from game_screen_translator.capture_region import FULL_SCREEN_REGION, pixels_to_region_ratio
 from game_screen_translator.config import AppConfig, LiveConfig, TranslationConfig
 from game_screen_translator.domain import GlossaryEntry
@@ -415,6 +416,29 @@ dynamic_roi_max_coalesce_ms = 10000
     assert "dynamic_roi_settle_ms" not in migrated_text
     assert "dynamic_roi_ocr_interval_ms" not in migrated_text
     assert "dynamic_roi_max_coalesce_ms" not in migrated_text
+
+
+def test_legacy_font_path_migrates_without_materializing_an_inline_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "config.toml"
+    config = _config()
+    profile = create_game_profile(config_path, config, "game")
+    profile.settings_path.write_text(
+        '[preview]\nfont_path = "C:/Fonts/legacy.ttc"\n', encoding="utf-8"
+    )
+    migrated = load_game_profile(config_path, config, "game")
+    assert migrated.runtime_settings.preview.font_path == "C:/Fonts/legacy.ttc"
+    assert migrated.runtime_settings.preview.inline_font_path is None
+    assert "inline_font_path" not in migrated.settings_path.read_text(encoding="utf-8")
+
+    global_override = replace(config, preview=replace(config.preview, inline_font_path="global.ttf"))
+    monkeypatch.setattr(
+        profile_storage, "_atomic_write_text", lambda *_args: pytest.fail("migrated again")
+    )
+    assert load_game_profile(config_path, global_override, "game").runtime_settings.preview == (
+        migrated.runtime_settings.preview
+    )
 
 
 @pytest.mark.parametrize(

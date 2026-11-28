@@ -153,6 +153,12 @@ class ProfileDrafts:
     def settings_dirty(self) -> bool:
         return self.runtime_dirty or self.prompt_dirty or self.capture_dirty
 
+    @property
+    def overlay_font_path(self) -> str:
+        if self.inline_font_path is None:
+            return self.config.preview.font_path
+        return self.inline_font_path
+
     def _copy_runtime_fields(self) -> None:
         translation = self.config.translation
         ocr = self.config.ocr
@@ -172,7 +178,7 @@ class ProfileDrafts:
         self.ocr_translate_han_only = ocr.translate_han_only
         self.ocr_merge_enabled = ocr.text_merge_enabled
         self.overlay_opacity = preview.overlay_opacity
-        self.overlay_font_path = preview.font_path
+        self.inline_font_path = preview.inline_font_path
         self.overlay_text_color = preview.text_color
         self.overlay_outline_enabled = preview.outline_enabled
         self.overlay_outline_color = preview.outline_color
@@ -506,7 +512,7 @@ class ProfileDrafts:
                 preview=replace(
                     self.config.preview,
                     overlay_opacity=self.overlay_opacity,
-                    font_path=self.overlay_font_path,
+                    inline_font_path=self.inline_font_path,
                     text_color=self.overlay_text_color,
                     outline_enabled=self.overlay_outline_enabled,
                     outline_color=self.overlay_outline_color,

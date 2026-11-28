@@ -560,25 +560,42 @@ def test_overlay_renders_custom_text_and_outline_colors_without_changing_bounds(
     app.processEvents()
 
 
-def test_overlay_uses_local_font_and_falls_back_after_file_is_removed(tmp_path: Path) -> None:
+def test_inline_font_uses_local_file_without_changing_hover_or_debug_font(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
-    source = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "consola.ttf"
-    if not source.is_file():
-        pytest.skip("requires the Windows Consolas TrueType font")
+    fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    arial = fonts / "arial.ttf"
+    consolas = fonts / "consola.ttf"
+    if not arial.is_file() or not consolas.is_file():
+        pytest.skip("requires the Windows Arial and Consolas TrueType fonts")
     custom_font = tmp_path / "测试字体.ttf"
-    custom_font.write_bytes(source.read_bytes())
+    custom_font.write_bytes(arial.read_bytes())
+    style = OverlayStyle(font_path=str(consolas), inline_font_path=str(custom_font))
+    bounds = QRect(20, 15, 195, 55)
 
-    def family(font_path: str = "") -> str:
-        overlay = TranslationOverlay(
-            geometry=(0, 0, 240, 100), style=OverlayStyle(font_path=font_path)
-        )
-        result = overlay._fit_font("Preview", QRect(0, 0, 195, 55)).family()
-        overlay.close()
+    overlay = TranslationOverlay(geometry=(0, 0, 240, 100), style=style)
+    assert overlay._fit_font("Preview", bounds).family() == "Arial"
+    image = QImage(240, 100, QImage.Format.Format_ARGB32)
+    painter = QPainter(image)
+    overlay._paint_roi_debug_label(painter, "ROI", QT["QColor"]("white"), 0, 0)
+    debug_family = painter.font().family()
+    painter.end()
+    assert debug_family == "Consolas"
+    track = TrackedText("hover", 1, "原文", 0.99, (20, 15, 215, 70), 0, 1, 1, True, "Full translation")
+    overlay._show_overflow_tip(track, bounds, ())
+    assert overlay._overflow_tip is not None
+    assert overlay._overflow_tip.font().family() == "Consolas"
+    overlay.close()
+
+    def inline_family(current_style: OverlayStyle) -> str:
+        instance = TranslationOverlay(geometry=(0, 0, 240, 100), style=current_style)
+        result = instance._fit_font("Preview", bounds).family()
+        instance.close()
         return result
 
-    assert family(str(custom_font)) == "Consolas"
+    assert inline_family(replace(style, inline_font_path=None)) == "Consolas"
     custom_font.unlink()
-    assert family(str(custom_font)) == family()
+    assert inline_family(style) == inline_family(replace(style, inline_font_path=""))
+    assert inline_family(style) == inline_family(OverlayStyle())
     app.processEvents()
 
 

@@ -9,6 +9,9 @@ Item {
     required property var theme
     required property var workbench
     required property var appShell
+    readonly property bool hasPreview: workbench.lastRunOverlayResults.length > 0
+                                       && workbench.lastRunCanvasWidth > 0
+                                       && workbench.lastRunCanvasHeight > 0
     property int transitionSerial: 0
     property bool pageMotionEnabled: false
     signal visualAction(string action)
@@ -51,7 +54,7 @@ Item {
 
                 Shared.OverlayStyleSample {
                     Layout.fillWidth: true
-                    visible: root.workbench.lastRunOverlayResults.length === 0
+                    visible: !root.hasPreview
                     theme: root.theme
                     workbench: root.workbench
                 }

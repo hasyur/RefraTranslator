@@ -196,6 +196,7 @@ def _run_live_ready(
             blur_radius=config.preview.blur_radius,
             overlay_opacity=config.preview.overlay_opacity,
             font_path=config.preview.font_path,
+            inline_font_path=config.preview.inline_font_path,
             text_color=config.preview.text_color,
             outline_enabled=config.preview.outline_enabled,
             outline_color=config.preview.outline_color,
