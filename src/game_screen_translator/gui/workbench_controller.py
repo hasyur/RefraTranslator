@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtCore import QObject, Property, QUrl, Signal, Slot
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtNetwork import QNetworkReply
 from PySide6.QtWidgets import QApplication
 
@@ -32,7 +32,12 @@ from game_screen_translator.config import (
     load_config,
 )
 from game_screen_translator.ocr.text_filter import is_japanese_ocr_language
-from game_screen_translator.overlay.fonts import default_overlay_font_family, overlay_font_file_family
+from game_screen_translator.overlay.fonts import (
+    default_overlay_font_family,
+    legacy_overlay_font_family,
+    make_overlay_font,
+    overlay_font_file_face,
+)
 from game_screen_translator.profiles import delete_game_profile, list_game_profiles
 from game_screen_translator.translation.cache import CacheStats
 from game_screen_translator.translation.local_backend import (
@@ -639,16 +644,26 @@ class WorkbenchController(QObject):
     browserOverlayEnabled = _field_property(bool, "_drafts.browser_overlay_enabled", stateChanged)
     browserOverlayUrl = _field_property(str, "_drafts.config.recording.browser_overlay_url", stateChanged)
 
-    @Property(str, notify=stateChanged)
-    def overlayFontFamily(self) -> str:
-        return overlay_font_file_family(self.overlayFontPath) or default_overlay_font_family()
+    @Property(QFont, notify=stateChanged)
+    def overlayFont(self) -> QFont:
+        if self._drafts.inline_font_path is None:
+            return make_overlay_font(legacy_overlay_font_family(self.overlayFontPath))
+        face = overlay_font_file_face(self.overlayFontPath)
+        family = face.family if face else default_overlay_font_family()
+        return make_overlay_font(family, face)
+
+    @Slot(QFont, int, result=QFont)
+    def overlayFontAtSize(self, font: QFont, pixel_size: int) -> QFont:
+        sized_font = QFont(font)
+        sized_font.setPixelSize(pixel_size)
+        return sized_font
 
     @Property(str, notify=stateChanged)
     def overlayFontLabel(self) -> str:
         if not self.overlayFontPath:
             return "默认字体"
         filename = Path(self.overlayFontPath).name
-        if not overlay_font_file_family(self.overlayFontPath):
+        if not overlay_font_file_face(self.overlayFontPath):
             return f"字体不可用，已使用默认字体 · {filename}"
         return filename
 
@@ -1237,7 +1252,7 @@ class WorkbenchController(QObject):
         if not url.isLocalFile() or path.suffix.lower() not in {".ttf", ".otf"}:
             self._notice("请选择本地 .ttf 或 .otf 字体文件", "warning")
             return
-        if not overlay_font_file_family(path):
+        if not overlay_font_file_face(path):
             self._notice(f"无法加载字体：{path.name}", "warning")
             return
         self._drafts.set_runtime_value("inline_font_path", str(path))

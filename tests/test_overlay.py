@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QFont, QFontInfo, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 from game_screen_translator.branding import PRODUCT_NAME
@@ -563,27 +563,33 @@ def test_overlay_renders_custom_text_and_outline_colors_without_changing_bounds(
 def test_inline_font_uses_local_file_without_changing_hover_or_debug_font(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
-    arial = fonts / "arial.ttf"
+    arial = fonts / "ariali.ttf"
     consolas = fonts / "consola.ttf"
     if not arial.is_file() or not consolas.is_file():
-        pytest.skip("requires the Windows Arial and Consolas TrueType fonts")
+        pytest.skip("requires the Windows Arial Italic and Consolas TrueType fonts")
     custom_font = tmp_path / "测试字体.ttf"
     custom_font.write_bytes(arial.read_bytes())
     style = OverlayStyle(font_path=str(consolas), inline_font_path=str(custom_font))
     bounds = QRect(20, 15, 195, 55)
 
     overlay = TranslationOverlay(geometry=(0, 0, 240, 100), style=style)
-    assert overlay._fit_font("Preview", bounds).family() == "Arial"
+    chosen = QFontInfo(overlay._fit_font("Preview", bounds))
+    assert chosen.family() == "Arial"
+    assert chosen.italic() and chosen.styleName() == "Italic"
+    assert chosen.weight() == QFont.Weight.Normal
     image = QImage(240, 100, QImage.Format.Format_ARGB32)
     painter = QPainter(image)
     overlay._paint_roi_debug_label(painter, "ROI", QT["QColor"]("white"), 0, 0)
-    debug_family = painter.font().family()
+    debug_font = painter.font()
     painter.end()
-    assert debug_family == "Consolas"
+    assert debug_font.family() == "Consolas"
+    assert debug_font.weight() == QFont.Weight.DemiBold and not debug_font.italic()
     track = TrackedText("hover", 1, "原文", 0.99, (20, 15, 215, 70), 0, 1, 1, True, "Full translation")
     overlay._show_overflow_tip(track, bounds, ())
     assert overlay._overflow_tip is not None
-    assert overlay._overflow_tip.font().family() == "Consolas"
+    hover_font = overlay._overflow_tip.font()
+    assert hover_font.family() == "Consolas"
+    assert hover_font.weight() == QFont.Weight.DemiBold and not hover_font.italic()
     overlay.close()
 
     def inline_family(current_style: OverlayStyle) -> str:
@@ -595,6 +601,9 @@ def test_inline_font_uses_local_file_without_changing_hover_or_debug_font(tmp_pa
     assert inline_family(replace(style, inline_font_path=None)) == "Consolas"
     custom_font.unlink()
     assert inline_family(style) == inline_family(replace(style, inline_font_path=""))
+    assert inline_family(style) == inline_family(OverlayStyle())
+    custom_font.write_bytes(b"invalid TrueType data")
+    assert inline_family(OverlayStyle(font_path=str(custom_font))) == "Microsoft YaHei UI"
     assert inline_family(style) == inline_family(OverlayStyle())
     app.processEvents()
 

@@ -1015,7 +1015,7 @@ def test_overlay_text_style_is_saved_per_profile_and_restored_on_restart(
         game, replace(saved_config, preview=replace(saved_config.preview, font_path=str(missing)))
     )
     assert "inline_font_path" not in game.settings_path.read_text(encoding="utf-8")
-    default_family = controller.overlayFontFamily
+    default_font = controller.overlayFont
     controller.shutdown()
 
     restored = WorkbenchController(config_path, probe_ocr_devices=False)
@@ -1024,7 +1024,7 @@ def test_overlay_text_style_is_saved_per_profile_and_restored_on_restart(
     assert not restored.overlayOutlineEnabled
     assert restored.overlayFontPath == str(missing)
     assert "已使用默认字体" in restored.overlayFontLabel
-    assert restored.overlayFontFamily == default_family
+    assert restored.overlayFont == default_font
     assert not restored.settingsDirty
     restored.resetOverlayFont()
     assert restored.settingsDirty

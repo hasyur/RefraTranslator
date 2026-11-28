@@ -38,7 +38,7 @@ Item {
                 width: Math.max(0, parent.width - 24)
                 workbench: root.workbench
                 text: root.hasPreview ? root.entries[0].translatedText : ""
-                font.pixelSize: root.compact ? 19 : 24
+                subtitlePixelSize: root.compact ? 19 : 24
                 horizontalAlignment: Text.AlignHCenter
             }
         }

@@ -36,7 +36,7 @@ ColumnLayout {
             anchors.margins: 5
             workbench: root.workbench
             text: "继续游戏　Continue"
-            font.pixelSize: 22
+            subtitlePixelSize: 22
             horizontalAlignment: Text.AlignHCenter
         }
     }

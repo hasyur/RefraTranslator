@@ -15,7 +15,13 @@ from game_screen_translator.config import (
     DEFAULT_OVERLAY_TEXT_COLOR,
 )
 from game_screen_translator.live.tracker import TrackedText
-from game_screen_translator.overlay.fonts import default_overlay_font_family, overlay_font_file_family
+from game_screen_translator.overlay.fonts import (
+    OverlayFontFace,
+    default_overlay_font_family,
+    legacy_overlay_font_family,
+    make_overlay_font,
+    overlay_font_file_face,
+)
 
 
 if TYPE_CHECKING:
@@ -168,14 +174,13 @@ class TranslationOverlay(QWidget):
         self._overflow_timer.timeout.connect(self._refresh_overflow_tip)
         self._frame: np.ndarray | None = None
         self._background_pixmaps: dict[tuple[str, int], _CachedBackground] = {}
-        self._legacy_font_family = (
-            overlay_font_file_family(style.font_path) or default_overlay_font_family()
-        )
+        self._legacy_font_family = legacy_overlay_font_family(style.font_path)
         self._inline_font_family = self._legacy_font_family
+        self._inline_font_face = None
         if style.inline_font_path is not None:
-            self._inline_font_family = (
-                overlay_font_file_family(style.inline_font_path) or default_overlay_font_family()
-            )
+            face = overlay_font_file_face(style.inline_font_path)
+            self._inline_font_family = face.family if face else default_overlay_font_family()
+            self._inline_font_face = face
         self._text_color = QT["QColor"](style.text_color)
         self._outline_color = QT["QColor"](style.outline_color) if style.outline_enabled else None
         self._roi_debug_snapshot: RoiDebugSnapshot | None = None
@@ -773,20 +778,19 @@ class TranslationOverlay(QWidget):
             source_line_upper = int(rect.height() / len(source_lines) * 0.64)
             upper = max(12, min(upper, source_line_upper))
         for size in range(upper, 9, -1):
-            font = self._make_font(self._inline_font_family, size)
+            font = self._make_font(self._inline_font_family, size, self._inline_font_face)
             metrics = QT["QFontMetrics"](font)
             lines = self._wrap(text, metrics, rect.width())
             if metrics.lineSpacing() * len(lines) <= rect.height() and all(
                 metrics.horizontalAdvance(line) <= rect.width() for line in lines
             ):
                 return font
-        return self._make_font(self._inline_font_family, 10)
+        return self._make_font(self._inline_font_family, 10, self._inline_font_face)
 
     @staticmethod
-    def _make_font(family: str, pixel_size: int):
-        font = QT["QFont"](family)
+    def _make_font(family: str, pixel_size: int, face: OverlayFontFace | None = None):
+        font = make_overlay_font(family, face)
         font.setPixelSize(pixel_size)
-        font.setWeight(QT["QFont"].Weight.DemiBold)
         font.setHintingPreference(QT["QFont"].HintingPreference.PreferFullHinting)
         return font
 

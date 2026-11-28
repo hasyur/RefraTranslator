@@ -47,7 +47,7 @@ Item {
                     anchors.margins: 3
                     workbench: root.workbench
                     text: subtitle.modelData.translatedText
-                    font.pixelSize: Math.max(9, Math.min(16, subtitle.height * 0.42))
+                    subtitlePixelSize: Math.max(9, Math.min(16, subtitle.height * 0.42))
                 }
             }
         }

@@ -13,7 +13,7 @@ from ._support import (
     _write_config,
 )
 from PySide6.QtCore import QPointF, QRect, Qt, QUrl
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QFont, QFontInfo, QImage
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
@@ -147,20 +147,23 @@ def test_overlay_text_style_controls_preview_and_apply(
     if skin == SKIN_DOHNA:
         assert controller.lastRunAvailable and controller.lastRunOverlayResults
         assert controller.lastRunCanvasWidth == controller.lastRunCanvasHeight == 0
-    default_font = sample.property("font").family()
+    default_font = sample.property("font")
     machine_path = tmp_path / "config.toml"
     machine = load_config(machine_path)
     profile_id = controller.currentProfileId
     initial = load_game_profile(machine_path, machine, profile_id).runtime_settings.preview
 
-    font_source = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "consola.ttf"
+    font_source = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "ariali.ttf"
     if not font_source.is_file():
-        pytest.skip("requires the Windows Consolas TrueType font")
+        pytest.skip("requires the Windows Arial Italic TrueType font")
     font = tmp_path / "字幕 字体.TTF"
     font.write_bytes(font_source.read_bytes())
     # Feed the resolved picker results without taking focus from the desktop.
     controller.setOverlayFontFile(QUrl.fromLocalFile(str(font)))
-    assert sample.property("font").family() == "Consolas"
+    selected_font = QFontInfo(sample.property("font"))
+    assert selected_font.family() == "Arial"
+    assert selected_font.italic() and selected_font.styleName() == "Italic"
+    assert selected_font.weight() == QFont.Weight.Normal
     assert _item(window, "overlayFontLabel").property("text") == font.name
 
     fill = QColor("#ff5733")
@@ -193,7 +196,7 @@ def test_overlay_text_style_controls_preview_and_apply(
     assert not preview.outline_enabled and not controller.settingsDirty
 
     _click(window, _item(window, "overlayResetFont"))
-    assert sample.property("font").family() == default_font
+    assert sample.property("font") == default_font
     assert _item(window, "overlayFontLabel").property("text") == "默认字体"
     assert controller.settingsDirty
 
