@@ -1,10 +1,12 @@
 import os
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
+import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication
@@ -529,11 +531,62 @@ def test_multiline_source_uses_source_line_height_as_font_cap() -> None:
     app.processEvents()
 
 
+def test_overlay_renders_custom_text_and_outline_colors_without_changing_bounds() -> None:
+    app = QApplication.instance() or QApplication([])
+    track = TrackedText("styled-track", 1, "原文", 0.99, (20, 15, 215, 70), 0, 1, 1, True, "Preview")
+    style = OverlayStyle(blur_radius=0, text_color="#ff254f", outline_color="#d920ff70")
+
+    def render(current_style: OverlayStyle) -> QImage:
+        overlay = TranslationOverlay(geometry=(0, 0, 240, 100), style=current_style)
+        overlay.set_scene(None, (track,))
+        frame = _render_overlay(overlay)
+        overlay.close()
+        return frame
+
+    outlined = render(style)
+    plain = render(replace(style, outline_enabled=False))
+    for frame in (outlined, plain):
+        painted = [
+            (x, y, frame.pixelColor(x, y))
+            for y in range(frame.height())
+            for x in range(frame.width())
+            if frame.pixelColor(x, y).alpha() != 0
+        ]
+        assert painted and all(20 <= x < 215 and 15 <= y < 70 for x, y, _ in painted)
+        assert any(pixel.red() > 230 and pixel.green() < 65 for _, _, pixel in painted)
+        assert any(pixel.green() > 200 and pixel.red() < 65 for _, _, pixel in painted) == (
+            frame is outlined
+        )
+    app.processEvents()
+
+
+def test_overlay_uses_local_font_and_falls_back_after_file_is_removed(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    source = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "consola.ttf"
+    if not source.is_file():
+        pytest.skip("requires the Windows Consolas TrueType font")
+    custom_font = tmp_path / "测试字体.ttf"
+    custom_font.write_bytes(source.read_bytes())
+
+    def family(font_path: str = "") -> str:
+        overlay = TranslationOverlay(
+            geometry=(0, 0, 240, 100), style=OverlayStyle(font_path=font_path)
+        )
+        result = overlay._fit_font("Preview", QRect(0, 0, 195, 55)).family()
+        overlay.close()
+        return result
+
+    assert family(str(custom_font)) == "Consolas"
+    custom_font.unlink()
+    assert family(str(custom_font)) == family()
+    app.processEvents()
+
+
 def test_long_translation_uses_ellipsis_inside_its_own_text_region(monkeypatch) -> None:
     app = QApplication.instance() or QApplication([])
     overlay = TranslationOverlay(
         geometry=(0, 0, 160, 100),
-        style=OverlayStyle(blur_radius=0),
+        style=OverlayStyle(blur_radius=0, text_color="#ffaa22", outline_enabled=False),
     )
     track = TrackedText(
         "tiny-track",

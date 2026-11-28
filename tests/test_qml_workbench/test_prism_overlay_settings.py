@@ -12,18 +12,18 @@ from ._support import (
     _wait_for_page_layout,
     _write_config,
 )
-from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QPointF, QRect, Qt, QUrl
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
 from game_screen_translator.config import load_config
 from game_screen_translator.gui.qml_workbench import QmlWorkbenchHost, WindowsGlobalHotkey
-from game_screen_translator.gui.theme import SKIN_PRISM
+from game_screen_translator.gui.theme import SKIN_DOHNA, SKIN_PRISM
 from game_screen_translator.gui.workbench_controller import WorkbenchController
 from game_screen_translator.live.latency import LiveLatencyStats
 from game_screen_translator.live.snapshot import SnapshotEntry, new_snapshot, save_snapshot
-from game_screen_translator.profiles import create_game_profile
+from game_screen_translator.profiles import create_game_profile, load_game_profile
 
 
 @pytest.fixture
@@ -112,6 +112,83 @@ def _sample(frame: QImage, item: QQuickItem, x: float, y: float) -> tuple[int, i
     return color.red(), color.green(), color.blue()
 
 
+def _item_pixels(frame: QImage, item: QQuickItem) -> list[QColor]:
+    scale = frame.devicePixelRatio()
+    origin = item.mapToScene(QPointF(0, 0))
+    area = QRect(round(origin.x() * scale), round(origin.y() * scale),
+                 round(item.width() * scale), round(item.height() * scale))
+    area = area.intersected(frame.rect())
+    return [
+        frame.pixelColor(x, y)
+        for y in range(area.top(), area.bottom() + 1)
+        for x in range(area.left(), area.right() + 1)
+    ]
+
+
+@pytest.mark.parametrize(("skin", "width", "apply_button"), [
+    (SKIN_PRISM, 980, "darkSaveAllButton"),
+    (SKIN_DOHNA, 1136, "saveAllButton"),
+])
+def test_overlay_text_style_controls_preview_and_apply(
+    prism_window, tmp_path: Path, skin: str, width: int, apply_button: str,
+) -> None:
+    app, controller, host, window, _ = prism_window
+    controller.setSkin(skin)
+    controller.setPage("OVERLAY")
+    window.resize(width, 700)
+    host.show()
+    sample = _item(window, "overlaySampleSubtitle")
+    _wait_for_page_layout(window, sample, app)
+    default_font = sample.property("font").family()
+    machine_path = tmp_path / "config.toml"
+    machine = load_config(machine_path)
+    profile_id = controller.currentProfileId
+    initial = load_game_profile(machine_path, machine, profile_id).runtime_settings.preview
+
+    font_source = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "consola.ttf"
+    if not font_source.is_file():
+        pytest.skip("requires the Windows Consolas TrueType font")
+    font = tmp_path / "字幕 字体.TTF"
+    font.write_bytes(font_source.read_bytes())
+    # Feed the resolved picker results without taking focus from the desktop.
+    controller.setOverlayFontFile(QUrl.fromLocalFile(str(font)))
+    assert sample.property("font").family() == "Consolas"
+    assert _item(window, "overlayFontLabel").property("text") == font.name
+
+    fill = QColor("#ff5733")
+    outline = QColor("#f000ec")
+    controller.setOverlayTextColor(fill)
+    controller.setOverlayOutlineColor(outline)
+    assert sample.property("color") == fill and sample.property("styleColor") == outline
+    outlined = _item_pixels(_capture(window, f"overlay-style-{skin}-outline"), sample)
+    assert any(pixel == fill for pixel in outlined)
+    assert any(pixel.red() > 180 and pixel.green() < 70 and pixel.blue() > 160 for pixel in outlined)
+
+    toggle = _item(window, "overlayOutlineToggle")
+    panel = _item(window, "overlaySecondaryPanel" if skin == SKIN_DOHNA else "overlayPrimaryPanel")
+    toggle_bottom = toggle.mapToScene(QPointF(0, toggle.height())).y()
+    panel_bottom = panel.mapToScene(QPointF(0, panel.height())).y()
+    assert toggle_bottom <= panel_bottom
+    _click(window, toggle)
+    assert not controller.overlayOutlineEnabled
+    plain = _item_pixels(_capture(window, f"overlay-style-{skin}-plain"), sample)
+    assert any(pixel == fill for pixel in plain)
+    assert not any(pixel.red() > 180 and pixel.green() < 70 and pixel.blue() > 160 for pixel in plain)
+    assert controller.settingsDirty
+    assert load_game_profile(machine_path, machine, profile_id).runtime_settings.preview == initial
+
+    _click(window, _item(window, apply_button))
+    preview = load_game_profile(machine_path, machine, profile_id).runtime_settings.preview
+    assert preview.font_path == str(font)
+    assert QColor(preview.text_color) == fill and QColor(preview.outline_color) == outline
+    assert not preview.outline_enabled and not controller.settingsDirty
+
+    _click(window, _item(window, "overlayResetFont"))
+    assert sample.property("font").family() == default_font
+    assert _item(window, "overlayFontLabel").property("text") == "默认字体"
+    assert controller.settingsDirty
+
+
 @pytest.mark.parametrize("prism_window", ["no-run", None], indirect=True, ids=["no-run", "missing-canvas"])
 def test_overlay_without_translations_shows_empty_state(prism_window) -> None:
     app, controller, host, window, _ = prism_window
@@ -180,6 +257,14 @@ def test_overlay_mask_changes_subtitle_only(prism_window, size: tuple[int, int])
         dark_pixel = _sample(dark, surface, 0.1, 0.1)
         assert light_pixel[1] > dark_pixel[1] + 45
         assert dark_pixel == pytest.approx((18, 43, 77), abs=3)
+
+    controller.setOverlayTextColor(QColor("#ff5733"))
+    controller.setOverlayOutlineColor(QColor("#f000ec"))
+    for region in (unmasked, current, _item(scene, "overlayLastRunEntry")):
+        subtitle = next(item for item in region.findChildren(QQuickItem)
+                        if item.property("text") == "继续游戏")
+        assert subtitle.property("color") == QColor("#ff5733")
+        assert subtitle.property("styleColor") == QColor("#f000ec")
 
 
 @pytest.mark.parametrize("size", [(1280, 820), (980, 700)])

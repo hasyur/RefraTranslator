@@ -15,6 +15,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtGui import QColor
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import QWidget
@@ -980,6 +981,57 @@ def test_overlay_opacity_draft_round_trips_exactly_only_after_save(
     restored.shutdown()
 
 
+def test_overlay_text_style_is_saved_per_profile_and_restored_on_restart(
+    tmp_path: Path,
+) -> None:
+    controller, config_path = _controller_with_profile(tmp_path)
+    machine = load_config(config_path)
+    create_game_profile(config_path, machine, "other", display_name="另一个游戏")
+    controller.refreshProfiles()
+    initial = load_game_profile(config_path, machine, "game").runtime_settings.preview
+    missing = tmp_path / "缺失.ttf"
+    corrupt = tmp_path / "损坏.otf"
+    corrupt.write_text("invalid font", encoding="utf-8")
+
+    for rejected in (QUrl("https://example.invalid/font.ttf"), QUrl.fromLocalFile(str(corrupt))):
+        controller.setOverlayFontFile(rejected)
+        assert controller.overlayFontPath == ""
+        assert not controller.settingsDirty
+
+    controller.setOverlayTextColor(QColor("#16dca2"))
+    controller.setOverlayOutlineColor(QColor("#c6ea2266"))
+    controller.setOverlayOutlineEnabled(False)
+    assert controller.settingsDirty
+    assert load_game_profile(config_path, machine, "game").runtime_settings.preview == initial
+    assert controller.saveAll()
+
+    game = load_game_profile(config_path, machine, "game")
+    assert game.runtime_settings.preview == replace(
+        initial, text_color="#ff16dca2", outline_color="#c6ea2266", outline_enabled=False
+    )
+    assert load_game_profile(config_path, machine, "other").runtime_settings.preview == initial
+    saved_config = apply_profile_runtime_settings(machine, game)
+    save_profile_runtime_settings(
+        game, replace(saved_config, preview=replace(saved_config.preview, font_path=str(missing)))
+    )
+    default_family = controller.overlayFontFamily
+    controller.shutdown()
+
+    restored = WorkbenchController(config_path, probe_ocr_devices=False)
+    assert restored.overlayTextColor == QColor("#16dca2")
+    assert restored.overlayOutlineColor == QColor("#c6ea2266")
+    assert not restored.overlayOutlineEnabled
+    assert restored.overlayFontPath == str(missing)
+    assert "已使用默认字体" in restored.overlayFontLabel
+    assert restored.overlayFontFamily == default_family
+    assert not restored.settingsDirty
+    restored.resetOverlayFont()
+    assert restored.settingsDirty
+    assert restored.saveAll()
+    assert load_game_profile(config_path, machine, "game").runtime_settings.preview.font_path == ""
+    restored.shutdown()
+
+
 def test_controller_round_trips_complete_runtime_settings_and_preserves_external_api(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1571,6 +1623,9 @@ def test_controller_emits_live_ready_without_owning_window_visibility(
     controller.setCustomPrompt("启动前保存的提示词")
     controller.setCaptureRegion(20, 30, 800, 300)
     controller.setDebugEnabled(True)
+    controller.setOverlayTextColor(QColor("#ff524b"))
+    controller.setOverlayOutlineColor(QColor("#99abcdef"))
+    controller.setOverlayOutlineEnabled(False)
     ready: list[bool] = []
     controller.liveReady.connect(lambda: ready.append(True))
     fake_process = SimpleNamespace(pid=4321, poll=lambda: None, terminate=lambda: None)
@@ -1596,6 +1651,11 @@ def test_controller_emits_live_ready_without_owning_window_visibility(
     )
 
     controller.startLive()
+
+    profile = load_game_profile(config_path, load_config(config_path), "game")
+    assert profile.runtime_settings.preview.text_color == "#ffff524b"
+    assert profile.runtime_settings.preview.outline_color == "#99abcdef"
+    assert not profile.runtime_settings.preview.outline_enabled
 
     assert ready == [True]
     assert controller.runPhase == "running"

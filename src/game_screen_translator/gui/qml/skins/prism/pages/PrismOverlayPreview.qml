@@ -1,11 +1,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../../../shared" as Shared
 
 Item {
     id: root
 
     required property var theme
+    required property var workbench
     required property real maskOpacity
     required property var entries
     required property real canvasWidth
@@ -40,15 +42,12 @@ Item {
                                       root.theme.accent.b, 0.18)
                 border.width: 1
 
-                Text {
+                Shared.OverlaySubtitle {
                     anchors.fill: parent
                     anchors.margins: 3
+                    workbench: root.workbench
                     text: subtitle.modelData.translatedText
-                    color: "#f2f7ff"
-                    font.family: root.theme.uiFontFor(text)
                     font.pixelSize: Math.max(9, Math.min(16, subtitle.height * 0.42))
-                    elide: Text.ElideRight
-                    verticalAlignment: Text.AlignVCenter
                 }
             }
         }

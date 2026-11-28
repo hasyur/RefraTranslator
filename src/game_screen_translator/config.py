@@ -21,6 +21,8 @@ class ConfigError(ValueError):
 
 
 DEFAULT_DARK_OVERLAY_OPACITY = 0.55
+DEFAULT_OVERLAY_TEXT_COLOR = "#ffffff"
+DEFAULT_OVERLAY_OUTLINE_COLOR = "#e6000000"
 DEFAULT_BROWSER_OVERLAY_PORT = 47831
 CAPTURE_FPS_PER_CHANGE_POLL = 2
 MAX_CAPTURE_FPS = 240
@@ -236,12 +238,25 @@ class PreviewConfig:
     # layer as two named modes instead of asking users to tune this number.
     overlay_opacity: float = DEFAULT_DARK_OVERLAY_OPACITY
     font_path: str = ""
+    text_color: str = DEFAULT_OVERLAY_TEXT_COLOR
+    outline_enabled: bool = True
+    outline_color: str = DEFAULT_OVERLAY_OUTLINE_COLOR
 
     def __post_init__(self) -> None:
         if self.blur_radius < 0:
             raise ConfigError("preview.blur_radius 不能为负数")
         if not 0 <= self.overlay_opacity <= 1:
             raise ConfigError("preview.overlay_opacity 必须在 0 到 1 之间")
+        if type(self.outline_enabled) is not bool:
+            raise ConfigError("preview.outline_enabled 必须是 true 或 false")
+        for key, value in (
+            ("text_color", self.text_color),
+            ("outline_color", self.outline_color),
+        ):
+            if not isinstance(value, str) or re.fullmatch(
+                r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})", value
+            ) is None:
+                raise ConfigError(f"preview.{key} 必须是 #RRGGBB 或 #AARRGGBB")
 
 
 @dataclass(frozen=True, slots=True)

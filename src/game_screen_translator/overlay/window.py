@@ -4,14 +4,18 @@ import ctypes
 import os
 from ctypes import wintypes
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 
 from game_screen_translator.background import render_background_patch
 from game_screen_translator.branding import PRODUCT_NAME
+from game_screen_translator.config import (
+    DEFAULT_OVERLAY_OUTLINE_COLOR,
+    DEFAULT_OVERLAY_TEXT_COLOR,
+)
 from game_screen_translator.live.tracker import TrackedText
+from game_screen_translator.overlay.fonts import default_overlay_font_family, overlay_font_file_family
 
 
 if TYPE_CHECKING:
@@ -36,6 +40,9 @@ class OverlayStyle:
     blur_radius: float = 8.0
     overlay_opacity: float = 0.0
     font_path: str = ""
+    text_color: str = DEFAULT_OVERLAY_TEXT_COLOR
+    outline_enabled: bool = True
+    outline_color: str = DEFAULT_OVERLAY_OUTLINE_COLOR
 
     def __post_init__(self) -> None:
         if self.blur_radius < 0:
@@ -73,7 +80,7 @@ class _CachedBackground:
 def _load_qt():
     try:
         from PySide6.QtCore import QPoint, QRect, QTimer, Qt
-        from PySide6.QtGui import QColor, QCursor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter, QPen, QPixmap
+        from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QImage, QPainter, QPen, QPixmap
         from PySide6.QtWidgets import QApplication, QLabel, QWidget
     except ImportError as exc:
         raise RuntimeError("尚未安装 GUI 依赖。请运行：.\\bootstrap.ps1 -WithGui") from exc
@@ -86,7 +93,6 @@ def _load_qt():
         "QCursor": QCursor,
         "QLabel": QLabel,
         "QFont": QFont,
-        "QFontDatabase": QFontDatabase,
         "QFontMetrics": QFontMetrics,
         "QImage": QImage,
         "QPainter": QPainter,
@@ -100,17 +106,6 @@ def _load_qt():
 QT = _load_qt()
 Qt = QT["Qt"]
 QWidget = QT["QWidget"]
-
-
-def _default_font_path(configured: str) -> str:
-    if configured and Path(configured).is_file():
-        return str(Path(configured))
-    windows_dir = Path(os.environ.get("WINDIR", r"C:\Windows"))
-    for name in ("msyh.ttc", "msyhbd.ttc", "simhei.ttf"):
-        candidate = windows_dir / "Fonts" / name
-        if candidate.is_file():
-            return str(candidate)
-    return ""
 
 
 def exclude_window_from_capture(hwnd: int, *, click_through: bool = False) -> bool:
@@ -172,7 +167,9 @@ class TranslationOverlay(QWidget):
         self._overflow_timer.timeout.connect(self._refresh_overflow_tip)
         self._frame: np.ndarray | None = None
         self._background_pixmaps: dict[tuple[str, int], _CachedBackground] = {}
-        self._font_family = self._install_font(style.font_path)
+        self._font_family = overlay_font_file_family(style.font_path) or default_overlay_font_family()
+        self._text_color = QT["QColor"](style.text_color)
+        self._outline_color = QT["QColor"](style.outline_color) if style.outline_enabled else None
         self._roi_debug_snapshot: RoiDebugSnapshot | None = None
         self._roi_debug_timer = QT["QTimer"](self)
         self._roi_debug_timer.setSingleShot(True)
@@ -721,23 +718,17 @@ class TranslationOverlay(QWidget):
             ),
         )
 
-    @staticmethod
-    def _draw_text_line(painter, x: int, baseline: int, text: str) -> None:
+    def _draw_text_line(self, painter, x: int, baseline: int, text: str) -> None:
         # Native text drawing keeps Windows font hinting. A one-pixel outline
         # remains legible on light and dark frames without closing small glyphs.
-        painter.setPen(QT["QColor"](0, 0, 0, 230))
-        for dx, dy in (
-            (-1, -1),
-            (0, -1),
-            (1, -1),
-            (-1, 0),
-            (1, 0),
-            (-1, 1),
-            (0, 1),
-            (1, 1),
-        ):
-            painter.drawText(QT["QPoint"](x + dx, baseline + dy), text)
-        painter.setPen(QT["QColor"](255, 255, 255, 255))
+        if self._outline_color is not None:
+            painter.setPen(self._outline_color)
+            for dx, dy in (
+                (-1, -1), (0, -1), (1, -1), (-1, 0),
+                (1, 0), (-1, 1), (0, 1), (1, 1),
+            ):
+                painter.drawText(QT["QPoint"](x + dx, baseline + dy), text)
+        painter.setPen(self._text_color)
         painter.drawText(QT["QPoint"](x, baseline), text)
 
     def _background_patch(self, source_bounds):
@@ -808,15 +799,6 @@ class TranslationOverlay(QWidget):
         if current:
             lines.append(current)
         return lines or [" "]
-
-    @staticmethod
-    def _install_font(configured_path: str) -> str:
-        path = _default_font_path(configured_path)
-        if not path:
-            return "Microsoft YaHei UI"
-        font_id = QT["QFontDatabase"].addApplicationFont(path)
-        families = QT["QFontDatabase"].applicationFontFamilies(font_id)
-        return families[0] if families else "Microsoft YaHei UI"
 
     def _apply_windows_capture_exclusion(self) -> None:
         if not exclude_window_from_capture(int(self.winId()), click_through=True):

@@ -32,17 +32,14 @@ Item {
             height: Math.min(parent.height, subtitle.implicitHeight + 14)
             color: Qt.rgba(0, 0, 0, parent.maskOpacity)
 
-            Text {
+            Shared.OverlaySubtitle {
                 id: subtitle
                 anchors.centerIn: parent
                 width: Math.max(0, parent.width - 24)
+                workbench: root.workbench
                 text: root.hasPreview ? root.entries[0].translatedText : ""
-                color: "white"
-                font.family: root.theme.uiFontFor(text)
                 font.pixelSize: root.compact ? 19 : 24
-                font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
             }
         }
     }
@@ -79,15 +76,29 @@ Item {
                 Layout.fillHeight: true
                 clip: true
 
-                Shared.ReadingEmptyState {
-                    objectName: root.theme.active ? "overlayLastRunUnavailable" : ""
-                    anchors.fill: parent
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width, 440)
+                    spacing: 8
                     visible: !root.hasPreview
-                    theme: root.theme
-                    title: "暂无字幕预览"
-                    detail: root.workbench.lastRunAvailable
-                            ? "上次运行没有可定位的译文"
-                            : "完成一次翻译后，这里会显示字幕的位置和遮罩效果"
+
+                    Shared.ReadingEmptyState {
+                        objectName: root.theme.active ? "overlayLastRunUnavailable" : ""
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: showArtwork ? 152 : 84
+                        showArtwork: stage.height >= 225
+                        theme: root.theme
+                        title: "暂无字幕预览"
+                        detail: root.workbench.lastRunAvailable
+                                ? "上次运行没有可定位的译文"
+                                : "完成一次翻译后，这里会显示字幕的位置和遮罩效果"
+                    }
+
+                    Shared.OverlayStyleSample {
+                        Layout.fillWidth: true
+                        theme: root.theme
+                        workbench: root.workbench
+                    }
                 }
 
                 RowLayout {
@@ -98,6 +109,7 @@ Item {
                     PrismOverlayPreview {
                         objectName: root.theme.active ? "overlayLastRunCanvas" : ""
                         theme: root.theme
+                        workbench: root.workbench
                         Layout.preferredWidth: stage.width * 0.65
                         Layout.fillHeight: true
                         Layout.alignment: Qt.AlignTop
@@ -172,6 +184,12 @@ Item {
                         }
                     }
                 }
+            }
+
+            Shared.OverlayStyleControls {
+                Layout.fillWidth: true
+                theme: root.theme
+                workbench: root.workbench
             }
 
             Rectangle {

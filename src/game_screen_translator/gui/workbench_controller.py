@@ -7,7 +7,8 @@ from operator import attrgetter
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, Property, Signal, Slot
+from PySide6.QtCore import QObject, Property, QUrl, Signal, Slot
+from PySide6.QtGui import QColor
 from PySide6.QtNetwork import QNetworkReply
 from PySide6.QtWidgets import QApplication
 
@@ -31,6 +32,7 @@ from game_screen_translator.config import (
     load_config,
 )
 from game_screen_translator.ocr.text_filter import is_japanese_ocr_language
+from game_screen_translator.overlay.fonts import default_overlay_font_family, overlay_font_file_family
 from game_screen_translator.profiles import delete_game_profile, list_game_profiles
 from game_screen_translator.translation.cache import CacheStats
 from game_screen_translator.translation.local_backend import (
@@ -632,8 +634,31 @@ class WorkbenchController(QObject):
         )
 
     overlayOpacity = _field_property(float, "_drafts.overlay_opacity", stateChanged)
+    overlayFontPath = _field_property(str, "_drafts.overlay_font_path", stateChanged)
+    overlayOutlineEnabled = _field_property(bool, "_drafts.overlay_outline_enabled", stateChanged)
     browserOverlayEnabled = _field_property(bool, "_drafts.browser_overlay_enabled", stateChanged)
     browserOverlayUrl = _field_property(str, "_drafts.config.recording.browser_overlay_url", stateChanged)
+
+    @Property(str, notify=stateChanged)
+    def overlayFontFamily(self) -> str:
+        return overlay_font_file_family(self.overlayFontPath) or default_overlay_font_family()
+
+    @Property(str, notify=stateChanged)
+    def overlayFontLabel(self) -> str:
+        if not self.overlayFontPath:
+            return "默认字体"
+        filename = Path(self.overlayFontPath).name
+        if not overlay_font_file_family(self.overlayFontPath):
+            return f"字体不可用，已使用默认字体 · {filename}"
+        return filename
+
+    @Property(QColor, notify=stateChanged)
+    def overlayTextColor(self) -> QColor:
+        return QColor(self._drafts.overlay_text_color)
+
+    @Property(QColor, notify=stateChanged)
+    def overlayOutlineColor(self) -> QColor:
+        return QColor(self._drafts.overlay_outline_color)
 
     @Property(str, notify=stateChanged)
     def overlayStatus(self) -> str:
@@ -1203,6 +1228,37 @@ class WorkbenchController(QObject):
     def setOverlayOpacity(self, value: float) -> None:
         value = round(max(0.0, min(1.0, float(value))), 2)
         self._drafts.set_runtime_value("overlay_opacity", value)
+
+    @Slot(QUrl)
+    def setOverlayFontFile(self, url: QUrl) -> None:
+        if not self.hasProfile:
+            return
+        path = Path(url.toLocalFile())
+        if not url.isLocalFile() or path.suffix.lower() not in {".ttf", ".otf"}:
+            self._notice("请选择本地 .ttf 或 .otf 字体文件", "warning")
+            return
+        if not overlay_font_file_family(path):
+            self._notice(f"无法加载字体：{path.name}", "warning")
+            return
+        self._drafts.set_runtime_value("overlay_font_path", str(path))
+
+    @Slot()
+    def resetOverlayFont(self) -> None:
+        self._drafts.set_runtime_value("overlay_font_path", "")
+
+    @Slot(QColor)
+    def setOverlayTextColor(self, value: QColor) -> None:
+        if value.isValid() and value != self.overlayTextColor:
+            self._drafts.set_runtime_value("overlay_text_color", value.name(QColor.NameFormat.HexArgb))
+
+    @Slot(bool)
+    def setOverlayOutlineEnabled(self, value: bool) -> None:
+        self._drafts.set_runtime_value("overlay_outline_enabled", value)
+
+    @Slot(QColor)
+    def setOverlayOutlineColor(self, value: QColor) -> None:
+        if value.isValid() and value != self.overlayOutlineColor:
+            self._drafts.set_runtime_value("overlay_outline_color", value.name(QColor.NameFormat.HexArgb))
 
     @Slot(bool)
     def setBrowserOverlayEnabled(self, value: bool) -> None:

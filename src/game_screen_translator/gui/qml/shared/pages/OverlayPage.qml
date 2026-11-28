@@ -49,6 +49,13 @@ Item {
                     detail: root.workbench.lastRunStatus
                 }
 
+                Shared.OverlayStyleSample {
+                    Layout.fillWidth: true
+                    visible: root.workbench.lastRunOverlayResults.length === 0
+                    theme: root.theme
+                    workbench: root.workbench
+                }
+
                 Item {
                     id: lastRunCanvas
                     objectName: root.theme.active ? ("overlayLastRunCanvas") : ""
@@ -86,20 +93,18 @@ Item {
                                 height: Math.max(2, (modelData.bottom - modelData.top)
                                                     * overlayCanvas.height / lastRunCanvas.canvasHeight)
                                 color: Qt.rgba(0, 0, 0, maskOpacity)
+                                clip: true
                                 border.color: Qt.rgba(root.theme.accent.r,
                                                       root.theme.accent.g,
                                                       root.theme.accent.b,
                                                       0.22)
                                 border.width: 1
-                                Text {
+                                Shared.OverlaySubtitle {
                                     anchors.fill: parent
                                     anchors.margins: 3
+                                    workbench: root.workbench
                                     text: modelData.translatedText
-                                    color: root.theme.text
-                                    font.family: root.theme.uiFontFor(text)
                                     font.pixelSize: Math.max(9, Math.min(16, parent.height * 0.42))
-                                    elide: Text.ElideRight
-                                    verticalAlignment: Text.AlignVCenter
                                 }
                             }
                         }
@@ -130,7 +135,7 @@ Item {
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 14
+                spacing: 10
 
                 SectionHeader {
                     theme: root.theme
@@ -184,14 +189,24 @@ Item {
 
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
 
-                Shared.SettingLabel { theme: root.theme; title: "当前黑色遮罩"; meta: "CONFIGURED VALUE" }
-                Text {
-                    objectName: root.theme.active ? ("overlayOpacityValue") : ""
-                    text: Math.round(root.workbench.overlayOpacity * 100) + "%"
-                    color: root.theme.accentText
-                    font.family: root.theme.displayFontFor(text)
-                    font.pixelSize: 38
-                    font.weight: Font.DemiBold
+                RowLayout {
+                    Layout.fillWidth: true
+
+                    Shared.SettingLabel {
+                        theme: root.theme
+                        title: "当前黑色遮罩"
+                        meta: "CONFIGURED VALUE"
+                        Layout.fillWidth: true
+                    }
+
+                    Text {
+                        objectName: root.theme.active ? ("overlayOpacityValue") : ""
+                        text: Math.round(root.workbench.overlayOpacity * 100) + "%"
+                        color: root.theme.accentText
+                        font.family: root.theme.displayFontFor(text)
+                        font.pixelSize: 38
+                        font.weight: Font.DemiBold
+                    }
                 }
                 Text {
                     text: "拖动只更新草稿；点顶部“应用更改”后才写入运行配置。"
@@ -200,6 +215,15 @@ Item {
                     font.pixelSize: 14
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
+                }
+
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
+
+                Shared.OverlayStyleControls {
+                    Layout.fillWidth: true
+                    theme: root.theme
+                    workbench: root.workbench
+                    stacked: true
                 }
 
                 Item { Layout.fillHeight: true }

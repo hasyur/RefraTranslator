@@ -157,6 +157,7 @@ class ProfileDrafts:
         translation = self.config.translation
         ocr = self.config.ocr
         live = self.config.live
+        preview = self.config.preview
         self.backend = translation.backend
         self.builtin_model = translation.builtin_model
         self.builtin_cuda_device = translation.builtin_cuda_device
@@ -170,7 +171,11 @@ class ProfileDrafts:
         self.ocr_filter_enabled = ocr.text_filter_enabled
         self.ocr_translate_han_only = ocr.translate_han_only
         self.ocr_merge_enabled = ocr.text_merge_enabled
-        self.overlay_opacity = self.config.preview.overlay_opacity
+        self.overlay_opacity = preview.overlay_opacity
+        self.overlay_font_path = preview.font_path
+        self.overlay_text_color = preview.text_color
+        self.overlay_outline_enabled = preview.outline_enabled
+        self.overlay_outline_color = preview.outline_color
         self.browser_overlay_enabled = self.config.recording.browser_overlay_enabled
         self.dynamic_roi_enabled = live.dynamic_roi_enabled
         self.trigger_mode = live.trigger_mode
@@ -501,6 +506,10 @@ class ProfileDrafts:
                 preview=replace(
                     self.config.preview,
                     overlay_opacity=self.overlay_opacity,
+                    font_path=self.overlay_font_path,
+                    text_color=self.overlay_text_color,
+                    outline_enabled=self.overlay_outline_enabled,
+                    outline_color=self.overlay_outline_color,
                 ),
                 recording=replace(
                     self.config.recording,

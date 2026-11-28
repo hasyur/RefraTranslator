@@ -28,6 +28,29 @@ max_concurrency = 3
     )
 
 
+def test_preview_defaults_preserve_legacy_font_path_and_live_style(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    _write(path, '\n[preview]\nfont_path = "C:/Fonts/old-font.ttc"\n')
+
+    preview = load_config(path).preview
+
+    assert preview.font_path == "C:/Fonts/old-font.ttc"
+    assert preview.text_color == "#ffffff"
+    assert preview.outline_enabled is True
+    assert preview.outline_color == "#e6000000"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("text_color", '"white"'), ("outline_color", '"#gg555555"'), ("outline_enabled", "1")],
+)
+def test_preview_rejects_invalid_style(tmp_path: Path, field: str, value: str) -> None:
+    path = tmp_path / "config.toml"
+    _write(path, f"\n[preview]\n{field} = {value}\n")
+    with pytest.raises(ConfigError, match=rf"preview\.{field}"):
+        load_config(path)
+
+
 def test_load_config_uses_ratios_and_discards_legacy_pixel_regions(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     _write(path, '\n[live]\nleft="obsolete"\nwidth=-100\nchange_poll_fps=9\n')

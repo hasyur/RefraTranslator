@@ -8,6 +8,7 @@ Item {
     required property var theme
     required property string title
     required property string detail
+    property bool showArtwork: true
 
     ColumnLayout {
         anchors.centerIn: parent
@@ -15,6 +16,7 @@ Item {
         spacing: 13
 
         Shape {
+            visible: root.showArtwork
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 96
             Layout.preferredHeight: 54
