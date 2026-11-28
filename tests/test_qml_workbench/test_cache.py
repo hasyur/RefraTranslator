@@ -199,20 +199,14 @@ def test_prism_cache_full_width_long_hits_and_collapsed_draft(
         window.resize(max(width, window.minimumWidth()), height)
         scroll = _find_quick_item(window, "cachePageScroll")
         _wait_for_page_layout(window, scroll, app)
-        header = _find_quick_item(window, "pageHeaderBar")
-        title = _find_quick_item(window, "refraEnglishPageTitle")
         cumulative = _find_quick_item(window, "cacheCumulativeLabel")
         summary = _find_quick_item(window, "cacheSummaryStrip")
         hit_list = _find_quick_item(window, "cacheLastRunList")
         correction_panel = _find_quick_item(window, "cacheCorrectionsPanel")
         editor = _find_quick_item(window, "correctionsEditor")
         assert all(item is not None for item in (
-            header, title, cumulative, summary, hit_list, correction_panel, editor,
+            cumulative, summary, hit_list, correction_panel, editor,
         ))
-        assert 112 <= header.height() <= 120
-        assert title.property("font").pixelSize() == pytest.approx(
-            min(64, max(48, width * 0.052)), abs=1,
-        )
         assert summary.isVisible() and hit_list.isVisible()
         assert correction_panel.height() == pytest.approx(78, abs=1)
         assert editor.isVisible() is False

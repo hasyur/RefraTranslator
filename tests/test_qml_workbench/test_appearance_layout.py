@@ -2535,12 +2535,13 @@ def test_page_subtitle_stays_clear_of_dividers_across_pages_themes_and_sizes(
     assert theme is not None
 
     pages = ("HOME", "CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS")
-    for width, height in ((980, 700), (1280, 820)):
+    for width, height in ((980, 700), (1280, 820), (1600, 900)):
         window.resize(width, height)
         app.processEvents()
         for theme_name in ("dark", "light"):
             controller.setTheme(theme_name)
             app.processEvents()
+            inner_page_header = None
             for page in pages:
                 controller.setPage(page)
                 app.processEvents()
@@ -2560,6 +2561,10 @@ def test_page_subtitle_stays_clear_of_dividers_across_pages_themes_and_sizes(
                     chinese = _find_quick_item(window, "refraChinesePageTitle")
                     assert english is not None and english.isVisible()
                     assert chinese is not None and chinese.isVisible()
+                    dimensions = (header.height(), english.property("font").pixelSize())
+                    if inner_page_header is None:
+                        inner_page_header = dimensions
+                    assert dimensions == inner_page_header, (page, width, height, theme_name)
                     assert subtitle is None
                     assert english.property("y") < rule_top
                     assert chinese.property("y") < rule_top
