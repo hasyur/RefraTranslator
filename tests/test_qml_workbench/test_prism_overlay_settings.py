@@ -8,11 +8,13 @@ import pytest
 from ._support import (
     _application,
     _find_quick_item,
+    _find_quick_items,
+    _visible_text_items,
     _slider_scene_point,
     _wait_for_page_layout,
     _write_config,
 )
-from PySide6.QtCore import QPointF, QRect, Qt, QUrl
+from PySide6.QtCore import QMetaObject, QObject, QPointF, QRect, Qt, QUrl
 from PySide6.QtGui import QColor, QFont, QFontInfo, QImage
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -144,6 +146,8 @@ def test_overlay_text_style_controls_preview_and_apply(
     host.show()
     sample = _item(window, "overlaySampleSubtitle")
     _wait_for_page_layout(window, sample, app)
+    if skin == SKIN_PRISM:
+        assert not _item(window, "overlayResetFont").isEnabled()
     if skin == SKIN_DOHNA:
         assert controller.lastRunAvailable and controller.lastRunOverlayResults
         assert controller.lastRunCanvasWidth == controller.lastRunCanvasHeight == 0
@@ -166,6 +170,13 @@ def test_overlay_text_style_controls_preview_and_apply(
     assert selected_font.weight() == QFont.Weight.Normal
     assert _item(window, "overlayFontLabel").property("text") == font.name
 
+    invalid_font = tmp_path / "损坏字体.otf"
+    invalid_font.write_bytes(b"not an OpenType font")
+    controller.setOverlayFontFile(QUrl.fromLocalFile(str(invalid_font)))
+    assert controller.statusText == f"无法加载字体：{invalid_font.name}"
+    assert controller.overlayFontPath == str(font)
+    assert QFontInfo(sample.property("font")).styleName() == "Italic"
+
     fill = QColor("#ff5733")
     outline = QColor("#f000ec")
     controller.setOverlayTextColor(fill)
@@ -185,6 +196,33 @@ def test_overlay_text_style_controls_preview_and_apply(
     plain = _item_pixels(_capture(window, f"overlay-style-{skin}-plain"), sample)
     assert any(pixel == fill for pixel in plain)
     assert not any(pixel.red() > 180 and pixel.green() < 70 and pixel.blue() > 160 for pixel in plain)
+    if skin == SKIN_PRISM:
+        outline_row = _item(window, "prismOverlayOutlineColorRow")
+        assert toggle.property("trailingIndicator")
+        assert not outline_row.isVisible()
+        _click(window, toggle)
+        assert outline_row.isVisible()
+        for name, color, alpha, label in (
+            ("Text", fill, 128, "#FF5733 · 50%"),
+            ("Outline", outline, 64, "#F000EC · 25%"),
+        ):
+            button = _item(window, f"overlayPick{name}Color")
+            dialog = window.findChild(QObject, f"overlay{name}ColorDialog")
+            assert dialog is not None
+            # Supply the native picker's result to the production acceptance handler.
+            color.setAlpha(alpha)
+            assert dialog.setProperty("selectedColor", color)
+            assert QMetaObject.invokeMethod(dialog, "accepted")
+            assert button.property("colorValue") == label
+
+        assert sample.property("color") == fill and sample.property("styleColor") == outline
+        slider = _item(window, "overlayProjectionAction")
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.35))
+        assert controller.overlayOpacity == pytest.approx(0.35, abs=0.005)
+        _capture(window, "overlay-style-prism-alpha")
+        _click(window, toggle)
+        assert not outline_row.isVisible()
+
     assert controller.settingsDirty
     assert load_game_profile(machine_path, machine, profile_id).runtime_settings.preview == initial
 
@@ -194,32 +232,65 @@ def test_overlay_text_style_controls_preview_and_apply(
     assert preview.inline_font_path == str(font)
     assert QColor(preview.text_color) == fill and QColor(preview.outline_color) == outline
     assert not preview.outline_enabled and not controller.settingsDirty
+    assert preview.overlay_opacity == controller.overlayOpacity
 
     _click(window, _item(window, "overlayResetFont"))
     assert sample.property("font") == default_font
     assert _item(window, "overlayFontLabel").property("text") == "默认字体"
     assert controller.settingsDirty
+    _click(window, _item(window, apply_button))
+    restored = load_game_profile(machine_path, machine, profile_id).runtime_settings.preview
+    assert restored.inline_font_path == "" and not controller.settingsDirty
 
 
-@pytest.mark.parametrize("prism_window", ["no-run", None], indirect=True, ids=["no-run", "missing-canvas"])
-def test_overlay_without_translations_shows_empty_state(prism_window) -> None:
+@pytest.mark.parametrize(
+    ("prism_window", "theme_name", "size"),
+    [("no-run", "dark", (1280, 820)), (None, "light", (980, 700))],
+    indirect=["prism_window"],
+    ids=["no-run", "missing-canvas"],
+)
+def test_overlay_without_usable_positions_shows_one_live_sample(
+    prism_window, theme_name: str, size: tuple[int, int],
+) -> None:
     app, controller, host, window, _ = prism_window
-    controller.setPage("OVERLAY")
-    controller.setTheme("light")
+    controller.setTheme(theme_name)
+    window.resize(*size)
     host.show()
-    empty = _item(window, "overlayLastRunUnavailable")
-    _wait_for_page_layout(window, empty, app)
-    assert not _item(window, "overlayLastRunCanvas").isVisible()
-    assert not _item(window, "overlaySecondaryPanel").isVisible()
-    slider = _item(window, "overlayProjectionAction")
-    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.55))
-    assert controller.overlayOpacity == pytest.approx(0.55, abs=0.005)
-    _capture(window, "overlay-empty")
+    navigation = _item(window, "refraDarkNavigationButton4")
+    _wait_for_page_layout(window, navigation, app)
+    _click(window, navigation)
+    assert controller.currentPage == "OVERLAY"
+    sample = _item(window, "overlaySampleSubtitle")
+    _wait_for_page_layout(window, sample, app)
+    page = _item(window, "overlayPage")
+    preview = _item(page, "prismOverlayPreviewColumn")
+    style = _item(page, "prismOverlayStyleColumn")
+    assert preview.y() == pytest.approx(style.y())
+    assert preview.x() + preview.width() < style.x()
+    for heading in ("PREVIEW", "字幕预览"):
+        assert _visible_text_items(preview, heading)
+    for heading in ("STYLE", "字幕样式"):
+        assert _visible_text_items(style, heading)
+    assert not _visible_text_items(page, "样式示例")
+    assert not _visible_text_items(page, "上次译文位置")
+    assert len(_find_quick_items(page, "overlayCanvas")) == 1
+    assert not _find_quick_items(page, "overlayLastRunEntry")
+    assert sample.property("text") == "继续游戏　Continue"
+
+    slider = _item(style, "overlayProjectionAction")
+    assert slider.property("slanted")
+    assert _item(slider, "prismSliderSlantedHandle").isVisible()
+    mask = _item(preview, "prismOverlaySampleMask")
+    assert mask.property("color").alphaF() == 0
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.35))
+    assert controller.overlayOpacity == pytest.approx(0.35, abs=0.005)
+    assert mask.property("color").alphaF() == pytest.approx(0.35, abs=0.005)
+    _capture(window, f"overlay-sample-{theme_name}")
 
 
 @pytest.mark.parametrize("prism_window", [(800, 600)], indirect=True)
 @pytest.mark.parametrize("size", [(1280, 820), (980, 700)])
-def test_overlay_mask_changes_subtitle_only(prism_window, size: tuple[int, int]) -> None:
+def test_overlay_mask_changes_only_the_recorded_subtitle(prism_window, size: tuple[int, int]) -> None:
     app, controller, host, window, _ = prism_window
     controller.setPage("OVERLAY")
     controller.setTheme("light")
@@ -228,55 +299,51 @@ def test_overlay_mask_changes_subtitle_only(prism_window, size: tuple[int, int])
     slider = _item(window, "overlayProjectionAction")
     _wait_for_page_layout(window, slider, app)
 
-    scene = _item(window, "overlayCanvas")
-    unmasked = _item(window, "prismOverlayUnmasked")
-    current = _item(window, "prismOverlayCurrent")
+    page = _item(window, "overlayPage")
+    assert len(_find_quick_items(page, "overlayCanvas")) == 1
+    scene = _item(page, "overlayCanvas")
     scene_mask = _item(scene, "overlayLastRunEntry")
-    for region in (unmasked, current, scene_mask):
-        assert any(item.property("text") == "继续游戏" for item in region.findChildren(QQuickItem))
+    subtitle, = _visible_text_items(scene_mask, "继续游戏")
     assert controller.lastRunAvailable
-    assert not _item(window, "overlayLastRunUnavailable").isVisible()
-    assert current.property("maskOpacity") == unmasked.property("maskOpacity") == 0
-    at_zero = _capture(window, "overlay-0")
+    assert not _item(page, "overlaySampleSubtitle").isVisible()
+    assert _visible_text_items(page, "上次译文位置")
+    assert scene.width() / scene.height() == pytest.approx(800 / 600)
+    assert scene_mask.x() / scene.width() == pytest.approx(120 / 800)
+    assert scene_mask.y() / scene.height() == pytest.approx(150 / 600)
+    assert scene_mask.width() / scene.width() == pytest.approx(280 / 800)
+    assert scene_mask.height() / scene.height() == pytest.approx(80 / 600)
+    assert scene_mask.property("maskOpacity") == 0
+    at_zero = _capture(window, "overlay-recorded-0")
     left = _sample(at_zero, scene, 0.1, 0.1)
     right = _sample(at_zero, scene, 0.8, 0.8)
     assert right[1] > left[1] and left[2] > left[0]
-    assert current.height() <= 66
     original_inside = _sample(at_zero, scene_mask, 0.16, 0.17)
     assert sum(original_inside) > 50
     original_outside = _sample(at_zero, scene, 0.40, 0.62)
-    assert _sample(at_zero, unmasked, 0.5, 0.5) == _sample(at_zero, current, 0.5, 0.5)
 
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.55))
     app.processEvents()
     assert controller.overlayOpacity == pytest.approx(0.55, abs=0.005)
     assert controller.settingsDirty
     assert _item(window, "overlayOpacityValue").property("text") == "55%"
-    assert current.property("maskOpacity") == controller.overlayOpacity
-    assert unmasked.property("maskOpacity") == 0
-    at_current = _capture(window, "overlay-55")
+    assert scene_mask.property("maskOpacity") == controller.overlayOpacity
+    at_current = _capture(window, "overlay-recorded-light")
     assert _sample(at_current, scene, 0.40, 0.62) == original_outside
     assert _sample(at_current, scene_mask, 0.16, 0.17) == pytest.approx(
         [value * 0.45 for value in original_inside], abs=3
     )
-    assert _sample(at_current, unmasked, 0.5, 0.5) == _sample(
-        at_zero, unmasked, 0.5, 0.5
-    )
+
     controller.setTheme("dark")
-    dark = _capture(window, "overlay-dark")
-    for surface in (scene, unmasked, current):
-        light_pixel = _sample(at_current, surface, 0.1, 0.1)
-        dark_pixel = _sample(dark, surface, 0.1, 0.1)
-        assert light_pixel[1] > dark_pixel[1] + 45
-        assert dark_pixel == pytest.approx((18, 43, 77), abs=3)
+    dark = _capture(window, "overlay-recorded-dark")
+    light_pixel = _sample(at_current, scene, 0.1, 0.1)
+    dark_pixel = _sample(dark, scene, 0.1, 0.1)
+    assert light_pixel[1] > dark_pixel[1] + 45
+    assert dark_pixel == pytest.approx((18, 43, 77), abs=3)
 
     controller.setOverlayTextColor(QColor("#ff5733"))
     controller.setOverlayOutlineColor(QColor("#f000ec"))
-    for region in (unmasked, current, _item(scene, "overlayLastRunEntry")):
-        subtitle = next(item for item in region.findChildren(QQuickItem)
-                        if item.property("text") == "继续游戏")
-        assert subtitle.property("color") == QColor("#ff5733")
-        assert subtitle.property("styleColor") == QColor("#f000ec")
+    assert subtitle.property("color") == QColor("#ff5733")
+    assert subtitle.property("styleColor") == QColor("#f000ec")
 
 
 @pytest.mark.parametrize("size", [(1280, 820), (980, 700)])

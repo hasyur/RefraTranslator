@@ -2580,7 +2580,7 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
             ("CAPTURE", "captureSecondaryPanel"),
             ("OCR", "ocrSecondaryPanel"),
             ("TRANSLATION", "translationSecondaryPanel"),
-            ("OVERLAY", "overlayLastRunUnavailable" if prism_style else "overlaySecondaryPanel"),
+            ("OVERLAY", "overlaySampleSubtitle" if prism_style else "overlaySecondaryPanel"),
             ("CACHE", "cachePageScroll" if prism_style else "cacheSecondaryPanel"),
             ("SETTINGS", "settingsPrimaryPanel"),
         )
