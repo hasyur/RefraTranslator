@@ -162,6 +162,7 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
         ignore=shutil.ignore_patterns(
             ".git",
             ".local-tools",
+            ".tmp",
             ".cache",
             ".codex",
             ".agents",
@@ -301,6 +302,9 @@ def test_manifest_prunes_experimental_files_in_a_minimal_release_fixture(
 
     script_sentinel = fixture_root / "scripts" / "experimental_probe.py"
     local_sentinel = fixture_root / ".local-tools" / "tests" / "test_experiment.py"
+    session_log = fixture_root / ".tmp" / "session" / "preview.log"
+    session_log.parent.mkdir(parents=True)
+    session_log.write_text("preview", encoding="utf-8")
     script_sentinel.parent.mkdir()
     local_sentinel.parent.mkdir(parents=True)
     script_sentinel.write_text("raise SystemExit(0)\n", encoding="utf-8")
@@ -340,10 +344,10 @@ def test_manifest_prunes_experimental_files_in_a_minimal_release_fixture(
     assert "scripts/experimental_probe.py" not in sdist_files
     assert ".local-tools/tests/test_experiment.py" not in sdist_files
     assert not any(
-        name.startswith(("scripts/", ".local-tools/")) for name in sdist_files
+        name.startswith(("scripts/", ".local-tools/", ".tmp/")) for name in sdist_files
     )
     assert not any(
-        name.startswith(("scripts/", ".local-tools/")) for name in wheel_names
+        name.startswith(("scripts/", ".local-tools/", ".tmp/")) for name in wheel_names
     )
 
 
@@ -373,6 +377,10 @@ def test_public_staging_ignores_a_nested_private_tools_checkout(
     public_test = checkout / "tests" / "test_public_marker.py"
     public_test.parent.mkdir()
     public_test.write_text("def test_public_marker(): pass\n", encoding="utf-8")
+
+    session_log = checkout / ".tmp" / "session" / "preview.log"
+    session_log.parent.mkdir(parents=True)
+    session_log.write_text("preview", encoding="utf-8")
 
     private_checkout = checkout / ".local-tools"
     private_test = private_checkout / "tests" / "test_private_marker.py"

@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+/.tmp/
 .cache/
 .coverage
 htmlcov/
