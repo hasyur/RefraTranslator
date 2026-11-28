@@ -20,7 +20,7 @@ from PySide6.QtCore import (
     Qt,
 )
 from PySide6.QtGui import QColor, QFontInfo, QFontMetricsF, QWheelEvent
-from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression, QQmlProperty
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression, QQmlProperty
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
@@ -52,6 +52,7 @@ from ._support import (
     _click_quick_item,
     _find_quick_item,
     _find_quick_items,
+    _key_clicks,
     _open_dialog,
     _quick_popup,
     _real_home_hotkey_host,
@@ -606,9 +607,7 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         "settingHint-settings-poll-fps-control"
     )
     assert stepper.objectName() == "settingsCalibrationStepper"
-    assert stepper.property("compact") is True
-    assert stepper.property("flat") is True
-    assert stepper.width() == stepper.property("compactWidth")
+    assert stepper.width() == stepper.implicitWidth()
     direct_control_names = {
         "numberStepperDecrease",
         "numberStepperEditor",
@@ -1007,29 +1006,30 @@ def test_real_number_steppers_stay_compact_in_wide_panels(tmp_path: Path) -> Non
         app.processEvents()
     _wait_for_page_layout(window, settings_panel, app)
 
-    steppers = [
-        item
-        for item in window.findChildren(QObject)
-        if item.metaObject().indexOfProperty("compactWidth") >= 0
-    ]
+    def is_stepper(item: QObject) -> bool:
+        name = item.objectName()
+        return (
+            item.metaObject().indexOfProperty("compactWidth") >= 0
+            or (name.startswith("settings") and name.endswith("Stepper"))
+        )
+
+    steppers = [item for item in window.findChildren(QQuickItem) if is_stepper(item)]
     assert len(steppers) == 13
     assert float(settings_panel.property("width")) > 600
     assert float(settings_panel.property("width")) > 3 * max(
-        float(stepper.property("compactWidth")) for stepper in steppers
+        stepper.property("compactWidth") or stepper.implicitWidth() for stepper in steppers
     )
     for stepper in steppers:
-        width = float(stepper.property("width"))
-        compact_width = float(stepper.property("compactWidth"))
+        width = stepper.width()
         setting_key = str(stepper.property("settingKey"))
-        if setting_key.startswith("capture-"):
+        if setting_key.startswith("settings-"):
+            assert width == stepper.implicitWidth() < 210
+        elif setting_key.startswith("capture-"):
             assert stepper.property("compact") is True
-            assert compact_width == 144
-            assert width >= compact_width
-        elif setting_key.startswith("settings-"):
-            assert stepper.property("compact") is True
-            assert stepper.property("flat") is True
-            assert width == compact_width == 144
+            assert stepper.property("compactWidth") == 144
+            assert width >= 144
         else:
+            compact_width = float(stepper.property("compactWidth"))
             assert stepper.property("compact") is False
             assert compact_width in {176.0, 200.0}
             if stepper.property("flat") is True:
@@ -1182,7 +1182,8 @@ def test_real_number_steppers_stay_compact_in_wide_panels(tmp_path: Path) -> Non
         assert editor is not None
         assert suffix is not None
         assert increase is not None
-        ordered_children = [decrease, editor, increase]
+        schedule = str(stepper.property("settingKey")).startswith("settings-")
+        ordered_children = [editor, decrease, increase] if schedule else [decrease, editor, increase]
         child_rects = []
         for child in ordered_children:
             child_origin = child.mapToItem(stepper, QPointF(0, 0))
@@ -1199,6 +1200,29 @@ def test_real_number_steppers_stay_compact_in_wide_panels(tmp_path: Path) -> Non
             assert child_rect[1] + child_rect[3] <= stepper.property("height") + 0.5
         for left_rect, right_rect in zip(child_rects, child_rects[1:]):
             assert left_rect[0] + left_rect[2] <= right_rect[0] + 0.5
+
+        if schedule:
+            editor_rect, decrease_rect, increase_rect = child_rects
+            separator = stepper.findChild(QQuickItem, "numberStepperSeparator")
+            assert separator is not None
+            assert decrease_rect[2:] == increase_rect[2:] == (35.0, 34.0)
+            assert separator.width() == 1
+            assert separator.mapToItem(stepper, QPointF()).x() == decrease_rect[0] + decrease.width()
+            assert increase_rect[0] == decrease_rect[0] + decrease.width() + separator.width()
+            assert decrease_rect[0] - editor_rect[0] - editor_rect[2] == 14
+            assert editor.property("font").pixelSize() == 25
+            alignment = QQmlExpression(
+                QQmlEngine.contextForObject(editor), editor, "Number(horizontalAlignment)",
+            )
+            assert alignment.evaluate() == (int(Qt.AlignmentFlag.AlignRight), False)
+            assert suffix.isVisible()
+            assert suffix.parentItem() == editor
+            assert suffix.x() + suffix.width() == editor.width()
+            assert suffix.y() + suffix.property("baselineOffset") == pytest.approx(
+                editor.property("baselineOffset"),
+            )
+            assert editor.width() - editor.property("rightPadding") >= editor.property("contentWidth")
+            return
 
         decrease_rect, editor_rect, increase_rect = child_rects
         assert abs(decrease_rect[2] - increase_rect[2]) <= 0.5
@@ -1234,8 +1258,8 @@ def test_real_number_steppers_stay_compact_in_wide_panels(tmp_path: Path) -> Non
         assert panel is not None
         page_steppers = [
             item
-            for item in panel.findChildren(QObject)
-            if item.metaObject().indexOfProperty("compactWidth") >= 0
+            for item in panel.findChildren(QQuickItem)
+            if is_stepper(item)
         ]
         assert len(page_steppers) == expected_count
         expected_names = {
@@ -2857,6 +2881,144 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
         host.shutdown()
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("mode", [0, 1, 2], ids=["native", "dynamic_roi", "mouse"])
+def test_prism_settings_stepper_applies_valid_values_at_minimum_window_size(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    theme: str,
+    mode: int,
+) -> None:
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app = _application()
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    profile = create_game_profile(config_path, load_config(config_path), "game")
+    controller = WorkbenchController(config_path, probe_ocr_devices=False)
+    controller.setSkin(SKIN_PRISM)
+    controller.setTheme(theme)
+    controller.setReducedMotion(True)
+    controller.setTriggerMethodIndex(mode)
+    assert controller.saveRuntimeSettings() is True
+    controller.setPage("SETTINGS")
+    host = QmlWorkbenchHost(controller, application=app)
+
+    try:
+        window = host.window
+        assert window is not None
+        window.resize(window.minimumWidth(), window.minimumHeight())
+        host.show()
+
+        def item(name: str, parent: QObject = window) -> QQuickItem:
+            result = _find_quick_item(parent, name)
+            assert result is not None, name
+            return result
+
+        def click(target: QQuickItem) -> None:
+            position = target.mapToScene(QPointF(target.width() / 2, target.height() / 2))
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position.toPoint())
+            app.processEvents()
+
+        def replace_text(value: str) -> None:
+            click(editor)
+            assert editor.hasActiveFocus()
+            QTest.keyClick(window, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClick(window, Qt.Key.Key_Backspace)
+            _key_clicks(window, value)
+            assert editor.property("text") == value
+
+        page = item("settingsPage")
+        form = item("settingsFormScroll")
+        _wait_for_page_layout(window, form, app)
+        assert page.property("scheduleMode") == ("原生", "动态 ROI", "鼠标触发")[mode]
+        assert item("settingsCalibrationStepper").isVisible() is (mode != 2)
+        assert item("settingsClearAfterStepper").isVisible() is (mode != 2)
+        assert item("settingsRoiResponseStepper").isVisible() is (mode != 0)
+        for name in ("StableRescan", "IdleRescan", "OcrCooldown"):
+            assert item(f"settings{name}Stepper").isVisible() is (mode == 0)
+
+        target = item("settingsStableRescanStepper" if mode == 0 else "settingsRoiResponseStepper")
+        field = "settle_rescan_ms" if mode == 0 else "dynamic_roi_response_target_ms"
+        editor = item("numberStepperEditor", target)
+        decrease = item("numberStepperDecrease", target)
+        increase = item("numberStepperIncrease", target)
+
+        screenshot_dir = os.environ.get("REFRA_SETTINGS_SCREENSHOT_DIR")
+        if screenshot_dir:
+            destination = Path(screenshot_dir)
+            destination.mkdir(parents=True, exist_ok=True)
+            window.update()
+            QTest.qWait(80)
+            path = destination / f"prism-stepper-{theme}-{('native', 'roi', 'mouse')[mode]}.png"
+            assert window.grabWindow().save(str(path))
+            print(f"NATIVE QML SCREENSHOT: {path.resolve()}")
+
+        _scroll_control_into_view(window, form, target, app)
+        minimum = target.property("minimum")
+        maximum = target.property("maximum")
+        step_size = target.property("stepSize")
+        initial = target.property("value")
+        actions: list[str] = []
+        page.visualAction.connect(actions.append)
+
+        def assert_value(value: int) -> None:
+            assert target.property("value") == value
+            assert editor.property("text") == str(value)
+
+        def saved_value() -> int:
+            machine = load_config(config_path)
+            profile_settings = load_game_profile(config_path, machine, profile.profile_id)
+            return getattr(apply_profile_runtime_settings(machine, profile_settings).live, field)
+
+        click(increase)
+        assert_value(initial + step_size)
+        click(decrease)
+        assert_value(initial)
+        assert actions == ["calibrate", "calibrate"]
+
+        replace_text(str(maximum))
+        assert target.property("value") == initial
+        QTest.keyClick(window, Qt.Key.Key_Return)
+        assert_value(maximum)
+        assert not increase.isEnabled()
+        assert editor.width() - editor.property("rightPadding") >= editor.property("contentWidth")
+        click(increase)
+        assert_value(maximum)
+        assert len(actions) == 3
+
+        replace_text("")
+        QTest.keyClick(window, Qt.Key.Key_Tab)
+        assert_value(maximum)
+        assert len(actions) == 3
+        if minimum > 0:
+            replace_text("0")
+            QTest.keyClick(window, Qt.Key.Key_Return)
+            assert_value(maximum)
+            assert len(actions) == 3
+
+        replace_text(str(minimum))
+        QTest.keyClick(window, Qt.Key.Key_Enter)
+        assert_value(minimum)
+        assert not decrease.isEnabled()
+        click(decrease)
+        assert_value(minimum)
+        assert len(actions) == 4
+        click(increase)
+        assert_value(minimum + step_size)
+
+        assert controller.settingsDirty is True
+        assert saved_value() == initial
+        final = minimum + 2 * step_size + 1
+        replace_text(str(final))
+        click(item("darkSaveAllButton"))
+        assert_value(final)
+        assert controller.settingsDirty is False
+        assert saved_value() == final
+        assert actions == ["calibrate"] * 6
+    finally:
+        host.shutdown()
+
+
 @pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
 @pytest.mark.parametrize("window_size", [(1280, 820), (980, 700)])
 @pytest.mark.parametrize("dynamic_roi", [True, False], ids=["dynamic_roi", "full_frame"])
@@ -2980,8 +3142,6 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
                 decrement = _find_quick_item(row, "numberStepperDecrease")
                 increment = _find_quick_item(row, "numberStepperIncrease")
                 assert decrement is not None and increment is not None
-                assert row.property("flat") is True
-                assert row.property("stackedDetails") is False
                 assert increment.isVisible() and increment.isEnabled()
                 assert decrement.isVisible()
                 decrement_x.append(decrement.mapToItem(form, QPointF(0, 0)).x())
@@ -2999,7 +3159,7 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
             assert point.y() + child.height() <= viewport.height() + 0.5
 
         if skin == SKIN_PRISM and window_size == (980, 700):
-            # Every full-frame scheduler stepper stays reachable at the
+            # Every visible scheduler stepper stays reachable at the
             # minimum window size; scroll the actual form so the plus target
             # is within its viewport before checking its real click behavior.
             for row_name in active_rows:
@@ -3023,6 +3183,8 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
                 assert button.isVisible() and button.isEnabled()
                 assert_contained(button, form)
 
+            form.setProperty("contentY", 0)
+            app.processEvents()
             first_row = item(active_rows[0])
             first_plus = _find_quick_item(first_row, "numberStepperIncrease")
             first_minus = _find_quick_item(first_row, "numberStepperDecrease")

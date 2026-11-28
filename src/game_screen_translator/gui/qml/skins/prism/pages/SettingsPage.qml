@@ -20,6 +20,7 @@ Item {
     readonly property int panelInset: compact ? 12 : 10
     readonly property bool latencyTab: tabs.currentIndex === 0
     readonly property bool detailsOpen: latencyTab ? latencyExpanded : profileExpanded
+    readonly property int rescanMaximumMs: 60000
     readonly property bool presented: theme.active && visible && workbench.currentPage === "SETTINGS"
     readonly property var diagnostics: workbench.latencyDiagnostics
     readonly property var profileSummary: workbench.profileDiagnosticSummary
@@ -28,6 +29,42 @@ Item {
     property alias scheduleScroll: scheduleFormScroll
     property alias profileDiagnosticScroll: profileScroll.contentItem
     property alias latencyDiagnosticScroll: logScroll.contentItem
+
+    component ScheduleAdjustment: AbstractButton {
+        id: button
+
+        required property bool increase
+
+        width: 35
+        height: 34
+        text: increase ? "+" : "−"
+        focusPolicy: Qt.StrongFocus
+        hoverEnabled: true
+        opacity: enabled ? 1 : 0.35
+
+        background: Rectangle {
+            color: button.down ? root.theme.line
+                               : button.hovered && button.enabled ? root.theme.workspaceRaised
+                               : "transparent"
+            border.width: button.activeFocus ? 1 : 0
+            border.color: root.theme.accentText
+        }
+        contentItem: Item {
+            Rectangle {
+                anchors.centerIn: parent
+                width: 12
+                height: 2
+                color: root.theme.text
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                visible: button.increase
+                width: 2
+                height: 12
+                color: root.theme.text
+            }
+        }
+    }
 
     component ScheduleSetting: RowLayout {
         id: row
@@ -45,7 +82,7 @@ Item {
         signal edited(int value)
 
         Layout.fillWidth: true
-        Layout.preferredHeight: root.compact ? 36 : 46
+        Layout.preferredHeight: root.compact ? 40 : 46
 
         Text {
             objectName: root.theme.active ? "prismSettingsScheduleLabel" : ""
@@ -56,15 +93,125 @@ Item {
             Layout.fillWidth: true
         }
 
-        NumberStepper {
+        Row {
             id: stepper
+            property int value: 0
+            property int minimum: 0
+            property int maximum: 100
+            property int stepSize: 1
+            property string suffix: ""
+            property string accessibleName: ""
+            property string settingDescription: ""
+            property string settingKey: ""
+
             objectName: root.theme.active ? row.controlName : ""
-            theme: root.theme
-            compact: true
-            flat: true
-            onEdited: value => {
-                row.edited(value)
+            spacing: 14
+
+            function submit(candidate: int) {
+                row.edited(Math.max(minimum, Math.min(maximum, candidate)))
                 root.visualAction("calibrate")
+            }
+
+            TextField {
+                id: editor
+
+                objectName: root.theme.active ? "numberStepperEditor" : ""
+                width: Math.max(104, Math.ceil(rescanValueMetrics.advanceWidth) + rightPadding + 2)
+                height: 40
+                leftPadding: 0
+                rightPadding: suffixLabel.width + 7
+                topPadding: 0
+                bottomPadding: 0
+                text: String(stepper.value)
+                color: root.theme.text
+                selectionColor: root.theme.accentText
+                selectedTextColor: root.theme.white
+                horizontalAlignment: TextInput.AlignRight
+                verticalAlignment: TextInput.AlignVCenter
+                selectByMouse: true
+                font.family: "Bahnschrift"
+                font.pixelSize: 25
+                font.weight: Font.DemiBold
+                validator: IntValidator { bottom: stepper.minimum; top: stepper.maximum }
+                Accessible.name: stepper.accessibleName
+
+                function finishEditing() {
+                    if (acceptableInput && text !== String(stepper.value))
+                        stepper.submit(Number.fromLocaleString(Qt.locale(), text))
+                    text = Qt.binding(() => String(stepper.value))
+                }
+
+                Keys.onReturnPressed: finishEditing()
+                Keys.onEnterPressed: finishEditing()
+                onActiveFocusChanged: {
+                    if (!activeFocus)
+                        finishEditing()
+                }
+
+                TextMetrics {
+                    id: rescanValueMetrics
+                    font: editor.font
+                    text: String(root.rescanMaximumMs)
+                }
+
+                background: Rectangle {
+                    y: editor.height - height
+                    implicitHeight: 1
+                    height: editor.activeFocus ? 2 : 1
+                    color: editor.activeFocus ? root.theme.accentText : root.theme.lineStrong
+                }
+
+                Text {
+                    id: suffixLabel
+                    objectName: root.theme.active ? "numberStepperSuffix" : ""
+                    width: 25
+                    anchors.right: parent.right
+                    anchors.baseline: editor.baseline
+                    text: stepper.suffix
+                    color: root.theme.textSoft
+                    font.family: root.theme.monoFontFor(text)
+                    font.pixelSize: 13
+                }
+            }
+
+            Rectangle {
+                width: adjustments.implicitWidth
+                height: adjustments.implicitHeight
+                anchors.verticalCenter: parent.verticalCenter
+                color: root.theme.inputTrack
+
+                Row {
+                    id: adjustments
+
+                    ScheduleAdjustment {
+                        objectName: root.theme.active ? "numberStepperDecrease" : ""
+                        increase: false
+                        enabled: stepper.value > stepper.minimum
+                        Accessible.name: "减少" + stepper.accessibleName
+                        onClicked: stepper.submit(stepper.value - stepper.stepSize)
+                    }
+                    Rectangle {
+                        objectName: root.theme.active ? "numberStepperSeparator" : ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: 14
+                        color: root.theme.line
+                    }
+                    ScheduleAdjustment {
+                        objectName: root.theme.active ? "numberStepperIncrease" : ""
+                        increase: true
+                        enabled: stepper.value < stepper.maximum
+                        Accessible.name: "增加" + stepper.accessibleName
+                        onClicked: stepper.submit(stepper.value + stepper.stepSize)
+                    }
+                }
+            }
+
+            Shared.SettingHint {
+                theme: root.theme
+                target: stepper
+                description: stepper.settingDescription
+                settingKey: stepper.settingKey
             }
         }
     }
@@ -314,7 +461,7 @@ Item {
                                 settingKey: "settings-stable-rescan"
                                 value: root.workbench.settleRescanMs
                                 minimum: 0
-                                maximum: 60000
+                                maximum: root.rescanMaximumMs
                                 stepSize: 100
                                 suffix: "ms"
                                 onEdited: value => root.workbench.setSettleRescanMs(value)
@@ -328,7 +475,7 @@ Item {
                                 settingKey: "settings-idle-rescan"
                                 value: root.workbench.idleRescanMs
                                 minimum: 0
-                                maximum: 60000
+                                maximum: root.rescanMaximumMs
                                 stepSize: 100
                                 suffix: "ms"
                                 onEdited: value => root.workbench.setIdleRescanMs(value)
