@@ -152,18 +152,14 @@ def test_real_profile_dropdown_switches_and_restores_runtime_state(
     app.processEvents()
     window = host.window
     assert window is not None
-    selector = window.findChild(QObject, "refraDarkProfileSelector")
-    assert isinstance(selector, QQuickItem)
-    assert selector.isVisible()
+    selector = _find_quick_item(window, "prismHomeProfileButton")
+    assert selector is not None and selector.isVisible()
     assert controller.profileNames == ["Galgame A", "Galgame B"]
     assert controller.currentProfileIndex == 0
-    assert selector.property("currentIndex") == 0
-    activated_indices: list[int] = []
-    selector.activated.connect(activated_indices.append)
 
     def assert_active_profile(name: str) -> None:
         assert selector.isVisible()
-        assert selector.property("currentText") == name
+        assert selector.property("text") == name
         assert controller.currentProfileName == name
 
     def assert_profile_a() -> None:
@@ -180,7 +176,7 @@ def test_real_profile_dropdown_switches_and_restores_runtime_state(
         assert controller.dynamicRoiEnabled is True
         assert controller.changePollFps == 9
         assert controller.debugEnabled is True
-        assert selector.property("currentIndex") == 0
+        assert controller.currentProfileIndex == 0
 
     def assert_profile_b() -> None:
         assert_active_profile("Galgame B")
@@ -196,7 +192,7 @@ def test_real_profile_dropdown_switches_and_restores_runtime_state(
         assert controller.dynamicRoiEnabled is False
         assert controller.changePollFps == 13
         assert controller.debugEnabled is False
-        assert selector.property("currentIndex") == 1
+        assert controller.currentProfileIndex == 1
 
     def choose_with_dropdown(index: int, key: Qt.Key) -> None:
         center = selector.mapToScene(
@@ -213,14 +209,13 @@ def test_real_profile_dropdown_switches_and_restores_runtime_state(
         QTest.keyClick(window, Qt.Key.Key_Return)
         app.processEvents()
         assert controller.currentProfileIndex == index
-        assert selector.property("currentIndex") == index
+        assert selector.property("text") == controller.currentProfileName
 
     assert_profile_a()
     choose_with_dropdown(1, Qt.Key.Key_Down)
     assert_profile_b()
     choose_with_dropdown(0, Qt.Key.Key_Up)
     assert_profile_a()
-    assert activated_indices == [1, 0]
     host.shutdown()
 
 
@@ -243,32 +238,17 @@ def test_profile_delete_dialog_cancel_confirm_and_empty_state(tmp_path: Path, sk
         dialog = window.findChild(QObject, "deleteProfileDialog")
         assert dialog is not None
 
-        if skin == SKIN_PRISM:
-            delete_button_name = "refraDarkDeleteProfile"
-            selector_name = "refraDarkProfileSelector"
+        profile_button_name, delete_prefix, add_button_name = (
+            ("prismHomeProfileButton", "prismHomeDeleteProfile_", "prismHomeAddProfileButton")
+            if skin == SKIN_PRISM
+            else ("dohnaHomeProfileButton", "dohnaHomeDeleteProfile_", "dohnaHomeAddProfileButton")
+        )
 
-            def open_delete_dialog():
-                button = window.findChild(QObject, delete_button_name)
-                assert button is not None
-                _click_quick_item(window, delete_button_name)
-                return button
+        def open_delete_dialog() -> None:
+            _click_quick_item(window, profile_button_name)
+            _click_quick_item(window, f"{delete_prefix}{controller.currentProfileIndex}")
 
-        else:
-            profile_button_name = "dohnaHomeProfileButton"
-            profile_button = window.findChild(QObject, profile_button_name)
-            profile_overlay = window.findChild(QObject, "dohnaHomeProfileOverlay")
-            assert profile_button is not None and profile_overlay is not None
-
-            def open_delete_dialog():
-                if not profile_overlay.isVisible():
-                    _click_quick_item(window, profile_button_name)
-                delete_button_name = f"dohnaHomeDeleteProfile_{controller.currentProfileIndex}"
-                button = _find_quick_item(window, delete_button_name)
-                assert button is not None
-                _click_quick_item(window, delete_button_name)
-                return button
-
-        delete_button = open_delete_dialog()
+        open_delete_dialog()
         assert dialog.property("visible") is True
         assert dialog.property("profileId") == "game"
         assert dialog.property("profileName") == "测试游戏"
@@ -277,11 +257,10 @@ def test_profile_delete_dialog_cancel_confirm_and_empty_state(tmp_path: Path, sk
         assert controller.hasProfile is True
         assert dialog.property("visible") is False
 
-        delete_button = open_delete_dialog()
+        open_delete_dialog()
         controller._live_process = SimpleNamespace(poll=lambda: None)
         controller.stateChanged.emit()
         app.processEvents()
-        assert delete_button.property("enabled") is False
         assert dialog.property("acceptEnabled") is False
         controller._live_process = None
         controller.stateChanged.emit()
@@ -290,15 +269,9 @@ def test_profile_delete_dialog_cancel_confirm_and_empty_state(tmp_path: Path, sk
         assert dialog.property("visible") is False
         assert not profile.directory.exists()
         assert controller.hasProfile is False
-        if skin == SKIN_PRISM:
-            assert delete_button.property("enabled") is False
-            selector = window.findChild(QObject, selector_name)
-            assert selector.property("currentIndex") == -1
-            assert selector.property("enabled") is False
-        else:
-            _click_quick_item(window, "dohnaHomeProfileButton")
-            assert _find_quick_item(window, "dohnaHomeAddProfileButton").isVisible()
-            assert controller.profileNames == []
+        _click_quick_item(window, profile_button_name)
+        assert _find_quick_item(window, add_button_name).isVisible()
+        assert controller.profileNames == []
         assert load_gui_preferences(config_path).last_profile_id == ""
     finally:
         controller._live_process = None
@@ -389,12 +362,9 @@ def test_profile_and_external_model_names_use_one_control(tmp_path: Path) -> Non
         window.resize(1280, 1000)
         controller.setSkin(SKIN_PRISM)
         controller.setTheme("light")
-        profile_selector = _find_quick_item(window, "refraDarkProfileSelector")
+        profile_selector = _find_quick_item(window, "prismHomeProfileButton")
         assert profile_selector is not None and profile_selector.isVisible()
-        profile_hint = _setting_hint_for_target(window, profile_selector)
-        assert profile_hint is not None
-        assert profile_hint.property("target") == profile_selector
-        assert profile_selector.property("currentText") == "测试游戏"
+        assert profile_selector.property("text") == "测试游戏"
         legacy_profile_selector = _find_quick_item(window, "homeProfileSelector")
         assert legacy_profile_selector is None
         assert controller.maxConcurrency == 4
@@ -1286,27 +1256,12 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
             if prism_style and page == "HOME":
                 dark_home = _find_quick_item(window, "refraDarkHome")
                 backdrop = _find_quick_item(window, "prismHomeBackdrop")
-                home_stage = _find_quick_item(window, "refraDarkHomeStage")
                 assert dark_home is not None and dark_home.isVisible()
                 assert backdrop is not None and backdrop.isVisible()
-                assert home_stage is not None and home_stage.isVisible()
                 assert backdrop.isEnabled() is False
                 assert backdrop.property("dark") is (theme_name == "dark")
-                assert backdrop.width() == pytest.approx(home_stage.width())
-                assert backdrop.height() == pytest.approx(home_stage.height())
-                assert backdrop.property("edgeTop") == pytest.approx(0.73)
-                assert backdrop.property("edgeBottom") == pytest.approx(0.53)
-                for layer_name in (
-                    "prismHomeBlueField",
-                    "prismHomeEdgeGlow",
-                    "prismHomeBlueFacets",
-                    "prismHomeLowerFacet",
-                    "prismHomeScatteredLight",
-                ):
-                    layer = _find_quick_item(window, layer_name)
-                    assert layer is not None and layer.isVisible(), layer_name
-                    assert layer.width() == pytest.approx(home_stage.width()), layer_name
-                    assert layer.height() == pytest.approx(home_stage.height()), layer_name
+                assert backdrop.width() == pytest.approx(dark_home.width())
+                assert backdrop.height() == pytest.approx(dark_home.height())
                 nav_button = _find_quick_item(window, f"refraDarkNavigationButton{index}")
                 assert nav_button is not None and nav_button.isVisible()
                 for action_name in ("refraDarkApplyButton", "refraDarkStartButton"):
@@ -1740,17 +1695,15 @@ def test_refra_dark_home_surfaces_save_state_and_preferences_hotkey_feedback(
         for width, height in ((980, 700), (1280, 820)):
             window.resize(width, height)
             app.processEvents()
-            actions = item("refraDarkHomeActions")
-            feedback = item("refraDarkHomeActionFeedback")
-            status_row = item("refraDarkHomeFeedbackRow")
+            home = item("refraDarkHome")
+            summary = item("refraDarkHomeSummary")
             status = item("refraDarkHomeStatusText")
-            assert feedback.isVisible() and status_row.isVisible() and status.isVisible()
+            assert status.isVisible()
             assert status.property("text") == controller.statusText
-            for child in (feedback, status_row, status):
-                origin = child.mapToItem(actions, QPointF(0, 0))
-                assert origin.x() >= -0.5 and origin.y() >= -0.5
-                assert origin.x() + child.width() <= actions.width() + 0.5
-                assert origin.y() + child.height() <= actions.height() + 0.5
+            origin = status.mapToItem(home, QPointF(0, 0))
+            assert origin.y() > summary.y() + summary.height()
+            assert origin.x() + status.width() <= home.width() + 0.5
+            assert origin.y() + status.height() <= home.height() + 0.5
 
         # Change a real Settings control, return through the shared visible
         # navigation, and apply from the dark home action.
@@ -1788,7 +1741,8 @@ def test_refra_dark_home_surfaces_save_state_and_preferences_hotkey_feedback(
         assert unsaved.isVisible()
         assert unsaved.property("text") == "有未应用更改"
         assert unsaved.property("color") == window.findChild(QObject, "prismTheme").property("amber")
-        assert status.isVisible() is False
+        assert status.isVisible()
+        assert status.property("text") == controller.statusText
 
         click(item("refraDarkApplyButton"))
         assert controller.settingsDirty is False

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import "../components"
 import "../../../shared" as Shared
 
@@ -11,22 +12,21 @@ Item {
     required property var workbench
     required property var appShell
     property bool skinPresented: false
-    property int transitionSerial: 0
-    property bool pageMotionEnabled: false
-    property bool startPreludePending: false
-    readonly property bool compactOverview: height < 580
+    required property var navigationPages
+    readonly property real artScale: Math.min(width / 1551, height / 1014)
+    readonly property int summaryFontSize: Math.max(14, Math.round(21 * artScale))
     readonly property var themeValues: ["system", "dark", "light"]
     readonly property var skinValues: ["prism", "dohna"]
     readonly property var hotkeyBehaviorValues: ["start_only", "toggle", "toggle_show"]
     readonly property var hotkeyBehaviorLabels: ["仅启动", "启动 / 停止翻译", "启动 / 停止并打开 GUI"]
-    readonly property var p3PageOrder: ["HOME", "CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS"]
-    readonly property var p3MenuOffsetFractions: [0.022, 0.026, 0.043, 0.028, 0.049, 0.045, 0.074]
+    readonly property var p3MenuOffsetFractions: [0.026, 0.028, 0.045, 0.03, 0.05, 0.047, 0.075, 0.07]
     readonly property alias p3NavigationSlots: p3NavigationSlotsRepeater
     readonly property alias p3StartActionSlot: homeStartActionSlot
     readonly property alias p3ApplyActionSlot: homeApplyActionSlot
     readonly property bool hotkeyRecording: appShell.hotkeyRecording
-    signal liveToggleRequested()
-    signal saveRequested()
+    function openPreferences() {
+        refraPreferencesDialog.open()
+    }
 
     function resumeHotkeyCapture() {
         if (!root.hotkeyRecording || !root.skinPresented
@@ -40,24 +40,6 @@ Item {
     onSkinPresentedChanged: {
         if (skinPresented && hotkeyRecording)
             Qt.callLater(resumeHotkeyCapture)
-    }
-
-    function p3MenuTitle(page) {
-        const titles = {
-            "HOME": "HOME", "CAPTURE": "CAPTURE", "OCR": "OCR",
-            "TRANSLATION": "TRANSLATE", "OVERLAY": "OVERLAY",
-            "CACHE": "CACHE", "SETTINGS": "SETTINGS"
-        }
-        return titles[page] || page
-    }
-
-    function p3MenuSubtitle(page) {
-        const labels = {
-            "HOME": "总览", "CAPTURE": "捕获", "OCR": "文字识别",
-            "TRANSLATION": "翻译", "OVERLAY": "覆盖层",
-            "CACHE": "缓存", "SETTINGS": "设置"
-        }
-        return labels[page] || page
     }
 
     function hotkeyKeyName(key) {
@@ -195,7 +177,7 @@ Item {
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
-        onAccepted: root.workbench.deleteProfile(profileId)
+        onAccepted: root.workbench.deleteProfileById(profileId)
     }
 
     PrismDialog {
@@ -377,490 +359,231 @@ Item {
     }
 
     Item {
-        id: refraDarkHome
-        objectName: root.theme.active ? ("refraDarkHome") : ""
+        id: homeCanvas
+        objectName: root.theme.active ? "refraDarkHome" : ""
         anchors.fill: parent
-        visible: true
-        enabled: true
 
-        ColumnLayout {
+        PrismHomeBackdrop {
             anchors.fill: parent
-            spacing: 0
+            dark: root.theme.refraDark
+            // Align the light with a point inside the painted prism (1846 × 852).
+            prismTipX: refraHeroArt.x + (refraHeroArt.width - refraHeroArt.paintedWidth) / 2
+                       + refraHeroArt.paintedWidth * 0.53
+            prismTipY: refraHeroArt.y + (refraHeroArt.height - refraHeroArt.paintedHeight) / 2
+                       + refraHeroArt.paintedHeight * 0.635
+            startTopY: homeStartActionSlot.y
+        }
 
-            Item {
-                objectName: root.theme.active ? ("refraDarkHomeStage") : ""
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.height * 0.648
-                Layout.minimumHeight: 390
-                clip: true
+        Text {
+            objectName: root.theme.active ? "refraDarkHomeBrand" : ""
+            x: homeCanvas.width * 0.024
+            y: homeCanvas.height * 0.03
+            text: root.theme.refraLight
+                  ? "<font color='#075bff'>Refra</font>Translator"
+                  : "<font color='#00d9ff'>Refra</font>Translator"
+            textFormat: Text.RichText
+            color: root.theme.text
+            font.family: "Arial Black"
+            font.pixelSize: Math.max(24, Math.round(33 * root.artScale))
+            font.weight: Font.Black
+            font.letterSpacing: -0.7
+        }
 
-                PrismHomeBackdrop {
-                    anchors.fill: parent
-                    dark: root.theme.refraDark
-                    prismTipX: refraHeroArt.x
-                               + (refraHeroArt.width - refraHeroArt.paintedWidth) * 0.5
-                               + refraHeroArt.paintedWidth * refraHeroArt.prismTipSourceX
-                    prismTipY: refraHeroArt.y
-                               + (refraHeroArt.height - refraHeroArt.paintedHeight) * 0.5
-                               + refraHeroArt.paintedHeight * refraHeroArt.prismTipSourceY
-                }
+        Item {
+            objectName: root.theme.active ? "refraDarkNavigationMenu" : ""
+            anchors.fill: parent
 
-                Text {
-                    objectName: root.theme.active ? ("refraDarkHomeBrand") : ""
-                    x: root.width * 0.024
-                    y: parent.height * 0.032
-                    width: root.width * 0.34
-                    height: 40
-                    text: root.theme.refraLight
-                          ? "<font color='#075bff'>Refra</font>Translator"
-                          : "<font color='#00d9ff'>Refra</font>Translator"
-                    textFormat: Text.RichText
-                    color: root.theme.text
-                    font.family: "Arial Black"
-                    font.pixelSize: 26
-                    font.weight: Font.Black
-                    font.letterSpacing: -0.7
-                    fontSizeMode: Text.HorizontalFit
-                    minimumPixelSize: 24
-                    verticalAlignment: Text.AlignVCenter
-                }
-
+            Repeater {
+                id: p3NavigationSlotsRepeater
+                model: root.navigationPages
                 Item {
-                    objectName: root.theme.active ? ("refraDarkNavigationMenu") : ""
-                    anchors.fill: parent
-
-                    Repeater {
-                        id: p3NavigationSlotsRepeater
-                        model: root.p3PageOrder
-                        Item {
-                            objectName: root.theme.active ? ("refraDarkNavigationSlot" + index) : ""
-                            required property int index
-                            required property var modelData
-                            x: root.width * root.p3MenuOffsetFractions[index]
-                            y: parent.height * (0.105 + index * 0.115)
-                            width: root.width * 0.51
-                            height: Math.max(70, Math.min(92, parent.height * 0.17))
-                        }
-                    }
-                }
-
-                Image {
-                    id: refraHeroArt
-                    objectName: root.theme.active ? ("refraDarkHeroImage") : ""
-                    // Optical prism tip in refra-hero-dark.png (1846 × 852).
-                    readonly property real prismTipSourceX: 0.32
-                    readonly property real prismTipSourceY: 0.991
-                    x: root.width * (root.theme.refraLight && root.width < 1100 ? 0.56 : 0.52)
-                    y: parent.height * 0.12
-                    width: root.width * (root.theme.refraLight && root.width < 1100 ? 0.44 : 0.48)
-                    height: root.height * 0.33
-                    source: "../assets/refra-hero-dark.png"
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                }
-                ColumnLayout {
-                    objectName: root.theme.active ? ("refraDarkHeroProfileMarker") : ""
-                    x: root.width * 0.69
-                    y: parent.height * 0.66
-                    width: root.width * 0.28
-                    spacing: 4
-                    Text {
-                        text: root.workbench.currentProfileName
-                        color: root.theme.refraLight ? "#FFFFFF" : root.theme.text
-                        font.family: root.theme.uiFontFor(text)
-                        font.pixelSize: 19
-                        font.weight: Font.DemiBold
-                        horizontalAlignment: Text.AlignHCenter
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.fillWidth: true
-                    }
-                    Text {
-                        text: root.workbench.running ? "● 正在翻译" : "● 未启动"
-                        color: root.workbench.running
-                               ? root.theme.refraLight ? "#FFFFFF" : root.theme.accentText
-                              : root.theme.refraLight ? "#EAF2FF" : root.theme.textSoft
-                        font.family: root.theme.uiFontFor(text)
-                        font.pixelSize: 15
-                        horizontalAlignment: Text.AlignHCenter
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.fillWidth: true
-                    }
-                }
-            }
-
-            Rectangle {
-                objectName: root.theme.active ? ("refraDarkHomeRule") : ""
-                Layout.fillWidth: true
-                Layout.preferredHeight: 1
-                color: root.theme.lineStrong
-                opacity: 0.76
-            }
-
-            RowLayout {
-                objectName: root.theme.active ? ("refraDarkHomeStatusBand") : ""
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.height * 0.21
-                Layout.minimumHeight: Math.max(
-                    126,
-                    profileSummaryContent.implicitHeight + 8,
-                    ocrSummaryContent.implicitHeight + 8,
-                    translationSummaryContent.implicitHeight + 8,
-                    lastRunSummaryContent.implicitHeight + 8
-                )
-                Layout.leftMargin: root.width < 1100 ? root.width * 0.065 : root.width * 0.175
-                Layout.rightMargin: root.width < 1100 ? root.width * 0.04 : root.width * 0.03
-                    Layout.topMargin: root.width < 1100 ? 6 : root.height * 0.018
-                spacing: 0
-
-                Item {
-                    objectName: root.theme.active ? ("refraDarkProfileSummary") : ""
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumWidth: 210
-                    Layout.preferredWidth: 270
-                    Layout.rightMargin: 18
-                    ColumnLayout {
-                        id: profileSummaryContent
-                        objectName: root.theme.active ? ("refraDarkProfileSummaryContent") : ""
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        spacing: root.width < 1100 ? 3 : 6
-                        Text {
-                            objectName: root.theme.active ? ("refraDarkProfileHeading") : ""
-                            text: "系统状态"
-                            color: root.theme.text
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: root.width < 1100 ? 16 : 18
-                            font.weight: Font.Bold
-                        }
-                        RowLayout {
-                            spacing: 7
-                            Rectangle {
-                                Layout.preferredWidth: 7
-                                Layout.preferredHeight: 7
-                                radius: 4
-                                color: root.workbench.runTone === "error" ? root.theme.danger
-                                     : root.workbench.runTone === "warning" ? root.theme.amber
-                                     : root.workbench.running ? root.theme.accent : root.theme.textDim
-                            }
-                            Text {
-                                objectName: root.theme.active ? ("refraDarkRunState") : ""
-                                text: root.workbench.runState
-                                color: root.workbench.runTone === "error" ? root.theme.danger
-                                     : root.workbench.runTone === "warning" ? root.theme.amber
-                                     : root.workbench.running ? root.theme.accentText : root.theme.text
-                                font.family: root.theme.uiFontFor(text)
-                                font.pixelSize: root.width < 1100 ? 18 : 20
-                                font.weight: Font.DemiBold
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                            }
-                        }
-                        PrismComboBox {
-                            objectName: root.theme.active ? ("refraDarkProfileSelector") : ""
-                            theme: root.theme
-                            accessibleName: "当前配置"
-                            settingDescription: "选择当前游戏的配置。"
-                            settingKey: "home-profile"
-                            model: root.workbench.profileNames
-                            currentIndex: root.workbench.currentProfileIndex
-                            enabled: model.length > 0
-                            implicitHeight: root.width < 1100 ? 36 : 42
-                            Layout.fillWidth: true
-                            onActivated: index => root.workbench.selectProfile(index)
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 5
-                            PrismButton {
-                                objectName: root.theme.active ? ("refraDarkRefreshProfiles") : ""
-                                theme: root.theme
-                                text: "刷新"
-                                implicitHeight: root.width < 1100 ? 34 : 42
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 45
-                                onClicked: root.workbench.refreshProfiles()
-                            }
-                            PrismButton {
-                                objectName: root.theme.active ? ("refraDarkCreateProfile") : ""
-                                theme: root.theme
-                                text: "新建"
-                                primary: true
-                                implicitHeight: root.width < 1100 ? 34 : 42
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 45
-                                onClicked: createProfileDialog.open()
-                            }
-                            PrismButton {
-                                objectName: root.theme.active ? ("refraDarkDeleteProfile") : ""
-                                theme: root.theme
-                                text: "删除"
-                                tone: "danger"
-                                implicitHeight: root.width < 1100 ? 34 : 42
-                                enabled: root.workbench.hasProfile && !root.workbench.running
-                                         && root.workbench.runPhase !== "stopping"
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 45
-                                onClicked: {
-                                    deleteProfileDialog.profileId = root.workbench.profileIds[root.workbench.currentProfileIndex]
-                                    deleteProfileDialog.profileName = root.workbench.currentProfileName
-                                    deleteProfileDialog.open()
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: root.theme.lineStrong; opacity: 0.75 }
-
-                Item {
-                    objectName: root.theme.active ? ("refraDarkOcrSummary") : ""
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumWidth: root.width < 1100 ? 135 : 170
-                    Layout.preferredWidth: root.width < 1100 ? 150 : 220
-                    Layout.leftMargin: 22
-                    Layout.rightMargin: 18
-                    ColumnLayout {
-                        id: ocrSummaryContent
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        spacing: 7
-                        Text { objectName: "refraDarkOcrHeading"; text: "OCR"; color: root.theme.accentText; font.family: root.theme.uiFontFor(text); font.pixelSize: 18; font.weight: Font.Bold }
-                        Text {
-                            objectName: root.theme.active ? ("refraDarkOcrStatus") : ""
-                            text: root.workbench.ocrStatus
-                            color: root.theme.text
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: root.width < 1100 ? 18 : 20
-                            font.weight: Font.Medium
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            Layout.fillWidth: true
-                        }
-                        Text {
-                            text: root.workbench.detectionQualitySummary
-                            color: root.theme.textSoft
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 14
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                    }
-                }
-
-                Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: root.theme.lineStrong; opacity: 0.75 }
-
-                Item {
-                    objectName: root.theme.active ? ("refraDarkTranslationSummary") : ""
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumWidth: root.width < 1100 ? 150 : 175
-                    Layout.leftMargin: 22
-                    Layout.rightMargin: 18
-                    ColumnLayout {
-                        id: translationSummaryContent
-                        anchors.fill: parent
-                        spacing: root.width < 1100 ? 3 : 6
-                        Text { objectName: "refraDarkTranslationHeading"; text: "翻译引擎"; color: root.theme.text; font.family: root.theme.uiFontFor(text); font.pixelSize: 18; font.weight: Font.Bold }
-                        Text {
-                            text: root.workbench.backend === "builtin" ? "内置本地模型" : "外部 API"
-                            color: root.theme.text
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: 20
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                        Flickable {
-                            objectName: root.theme.active ? ("refraDarkModelScroll") : ""
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.minimumHeight: root.width < 1100 ? 52 : 48
-                            contentWidth: width
-                            contentHeight: modelName.implicitHeight
-                            clip: true
-                            boundsBehavior: Flickable.StopAtBounds
-                            ScrollBar.vertical: Shared.PrismScrollBar { theme: root.theme }
-                            Text {
-                                id: modelName
-                                objectName: root.theme.active ? ("refraDarkModelName") : ""
-                                width: parent.width
-                                text: root.workbench.backend === "builtin" ? root.workbench.builtinModel : root.workbench.model
-                                color: root.theme.textSoft
-                                font.family: root.theme.monoFontFor(text)
-                                font.pixelSize: 14
-                                wrapMode: Text.Wrap
-                            }
-                        }
-                    }
-                }
-
-                Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: root.theme.lineStrong; opacity: 0.75 }
-
-                Item {
-                    objectName: root.theme.active ? ("refraDarkLastRunSummary") : ""
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumWidth: root.width < 1100 ? 160 : 190
-                    Layout.leftMargin: 22
-                    ColumnLayout {
-                        id: lastRunSummaryContent
-                        anchors.fill: parent
-                        spacing: root.width < 1100 ? 3 : 6
-                        Text { objectName: "refraDarkLastRunHeading"; text: "上次运行"; color: root.theme.text; font.family: root.theme.uiFontFor(text); font.pixelSize: 18; font.weight: Font.Bold }
-                        Text {
-                            objectName: root.theme.active ? ("refraDarkLastRunStatus") : ""
-                            text: root.workbench.lastRunAvailable ? root.workbench.lastRunStatus
-                                  : "尚无上次正常且有效的运行结果"
-                            color: root.workbench.lastRunAvailable ? root.theme.textSoft : root.theme.textDim
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: 15
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            Layout.fillWidth: true
-                        }
-                        Text {
-                            objectName: root.theme.active ? ("refraDarkLastRunMetrics") : ""
-                            text: root.workbench.lastRunAvailable
-                                  ? "OCR " + root.workbench.lastRunOcrPeakText + "\nLLM " + root.workbench.lastRunLlmPeakText
-                                  : "快捷键  " + root.workbench.hotkeyPreference
-                            color: root.theme.accentText
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: root.width < 1100 ? 13 : 14
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            Layout.fillWidth: true
-                        }
-                        Text {
-                            objectName: root.theme.active ? ("refraDarkLastRunHotkey") : ""
-                            visible: root.workbench.lastRunAvailable
-                            text: "快捷键  " + root.workbench.hotkeyPreference
-                            color: root.theme.textDim
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 13
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            Layout.fillWidth: true
-                        }
-                        Item {
-                            objectName: root.theme.active ? ("refraDarkLastRunBottomSpacer") : ""
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                objectName: root.theme.active ? ("refraDarkHomeActionRule") : ""
-                Layout.fillWidth: true
-                Layout.preferredHeight: 1
-                Layout.leftMargin: root.width < 1100 ? 22 : 42
-                Layout.rightMargin: root.width < 1100 ? 20 : 36
-                color: root.theme.line
-            }
-
-            RowLayout {
-                objectName: root.theme.active ? ("refraDarkHomeActions") : ""
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.height * 0.137
-                Layout.minimumHeight: 72
-                Layout.leftMargin: root.width < 1100 ? root.width * 0.065 : root.width * 0.175
-                Layout.rightMargin: root.width < 1100 ? root.width * 0.04 : root.width * 0.02
-                Layout.bottomMargin: 0
-                spacing: 8
-                PrismButton {
-                    objectName: root.theme.active ? ("refraDarkPreferencesButton") : ""
-                    theme: root.theme
-                    text: "工作台偏好"
-                    implicitWidth: 154
-                    implicitHeight: 44
-                    Layout.preferredWidth: 154
-                    Layout.preferredHeight: 44
-                    Layout.alignment: Qt.AlignVCenter
-                    onClicked: refraPreferencesDialog.open()
-                }
-                ColumnLayout {
-                    objectName: root.theme.active ? ("refraDarkHomeActionFeedback") : ""
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 110
-                    spacing: 2
-                    Text {
-                        text: "皮肤 · 主题 · 动效 · 自启动"
-                        color: root.theme.textDim
-                        font.family: root.theme.uiFontFor(text)
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                    }
-                    RowLayout {
-                        objectName: root.theme.active ? ("refraDarkHomeFeedbackRow") : ""
-                        Layout.fillWidth: true
-                        spacing: 5
-                        Rectangle {
-                            objectName: root.theme.active ? ("refraDarkHomeStatusDot") : ""
-                            Layout.preferredWidth: 6
-                            Layout.preferredHeight: 6
-                            radius: 3
-                            color: root.workbench.settingsDirty ? root.theme.amber
-                                 : root.workbench.statusTone === "error" ? root.theme.danger
-                                 : root.workbench.statusTone === "warning" ? root.theme.amber
-                                 : root.workbench.statusTone === "success" ? root.theme.accentText
-                                 : root.theme.textDim
-                        }
-                        Text {
-                            objectName: root.theme.active ? ("refraDarkHomeStatusText") : ""
-                            visible: !root.workbench.settingsDirty
-                            text: root.workbench.statusText
-                            color: root.workbench.statusTone === "error" ? root.theme.danger
-                                 : root.workbench.statusTone === "warning" ? root.theme.amber
-                                 : root.workbench.statusTone === "success" ? root.theme.accentText
-                                 : root.theme.textSoft
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: 13
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                        Text {
-                            objectName: root.theme.active ? ("refraDarkHomeUnsavedStatus") : ""
-                            visible: root.workbench.settingsDirty
-                            text: "有未应用更改"
-                            color: root.theme.amber
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: 13
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                    }
-                }
-                Item {
-                    id: homeStartActionSlot
-                    objectName: root.theme.active ? ("refraDarkStartActionSlot") : ""
-                    implicitWidth: root.width * 0.21
-                    implicitHeight: root.height * 0.073
-                    Layout.preferredWidth: implicitWidth
-                    Layout.preferredHeight: implicitHeight
-                    Layout.alignment: Qt.AlignVCenter
-                }
-                Item {
-                    id: homeApplyActionSlot
-                    objectName: root.theme.active ? ("refraDarkApplyActionSlot") : ""
-                    implicitWidth: root.width * 0.13
-                    implicitHeight: root.height * 0.073
-                    Layout.preferredWidth: implicitWidth
-                    Layout.preferredHeight: implicitHeight
-                    Layout.alignment: Qt.AlignVCenter
+                    objectName: root.theme.active ? "refraDarkNavigationSlot" + index : ""
+                    required property int index
+                    x: homeCanvas.width * root.p3MenuOffsetFractions[index]
+                    y: homeCanvas.height * (0.101 + index * 0.069)
+                    width: homeCanvas.width * (index === 7 ? 0.48 : 0.51)
+                    height: homeCanvas.height * 0.071
                 }
             }
         }
+
+        Image {
+            id: refraHeroArt
+            objectName: root.theme.active ? "refraDarkHeroImage" : ""
+            x: homeCanvas.width * 0.537
+            y: homeCanvas.height * 0.079
+            width: homeCanvas.width * 0.437
+            height: Math.min(homeCanvas.height * 0.34, width * 852 / 1846)
+            source: "../assets/refra-hero-dark.png"
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+        }
+
+        PrismHomeProfilePicker {
+            x: summary.x
+            y: homeCanvas.height * 0.812 - height / 2
+            width: Math.min(implicitWidth, homeCanvas.width * 0.46)
+            height: implicitHeight
+            scaleFactor: root.artScale
+            controller: root.workbench
+            theme: root.theme
+            onCreateRequested: createProfileDialog.open()
+            onDeleteRequested: (profileId, profileName) => {
+                deleteProfileDialog.profileId = profileId
+                deleteProfileDialog.profileName = profileName
+                deleteProfileDialog.open()
+            }
+        }
+
+        Item {
+            id: homeStartActionSlot
+            objectName: root.theme.active ? "refraDarkStartActionSlot" : ""
+            x: homeCanvas.width * 0.635
+            y: homeCanvas.height * 0.673
+            width: homeCanvas.width * 0.338
+            height: homeCanvas.height * 0.12
+        }
+
+        RowLayout {
+            id: summary
+            objectName: root.theme.active ? "refraDarkHomeSummary" : ""
+            x: homeCanvas.width * 0.039
+            y: homeCanvas.height * 0.919 - height / 2
+            width: Math.max(0, homeApplyActionSlot.x - x - spacing * 2)
+            height: implicitHeight
+            spacing: Math.max(10, Math.round(26 * root.artScale))
+
+            Text {
+                objectName: root.theme.active ? "refraDarkOcrStatus" : ""
+                text: "OCR " + (root.workbench.ocrDevice || root.workbench.ocrStatus)
+                      + " · " + root.workbench.detectionMaxSide + " px"
+                color: root.theme.text
+                font.family: root.theme.uiCjkFont
+                font.pixelSize: root.summaryFontSize
+                elide: Text.ElideRight
+                Layout.alignment: Qt.AlignBaseline
+                Layout.maximumWidth: summary.width * 0.27
+                ToolTip.visible: ocrHover.hovered
+                ToolTip.text: root.workbench.ocrStatus + " · " + root.workbench.detectionQualitySummary
+                HoverHandler { id: ocrHover }
+            }
+
+            Text {
+                text: "|"
+                color: root.theme.textSoft
+                font.family: root.theme.uiCjkFont
+                font.pixelSize: root.summaryFontSize
+                Layout.alignment: Qt.AlignBaseline
+            }
+
+            Text {
+                objectName: root.theme.active ? "refraDarkModelName" : ""
+                text: (root.workbench.backend === "builtin"
+                       ? root.workbench.builtinModel : root.workbench.model) || "未配置翻译模型"
+                color: root.theme.text
+                font.family: root.theme.uiCjkFont
+                font.pixelSize: root.summaryFontSize
+                elide: Text.ElideMiddle
+                Layout.alignment: Qt.AlignBaseline
+                Layout.minimumWidth: summary.width * 0.14
+                Layout.maximumWidth: summary.width * 0.32
+                ToolTip.visible: truncated && modelHover.hovered
+                ToolTip.text: text
+                HoverHandler { id: modelHover }
+            }
+
+            Text {
+                text: "|"
+                color: root.theme.textSoft
+                font.family: root.theme.uiCjkFont
+                font.pixelSize: root.summaryFontSize
+                Layout.alignment: Qt.AlignBaseline
+            }
+
+            Text {
+                objectName: root.theme.active ? "refraDarkLastRunMetrics" : ""
+                text: root.workbench.lastRunAvailable
+                      ? "上次运行 OCR " + root.workbench.lastRunOcrPeakText
+                        + " / LLM " + root.workbench.lastRunLlmPeakText
+                      : "上次运行 · 暂无结果"
+                color: root.workbench.lastRunAvailable ? root.theme.text : root.theme.textSoft
+                font.family: root.theme.uiCjkFont
+                font.pixelSize: root.summaryFontSize
+                elide: Text.ElideRight
+                Layout.alignment: Qt.AlignBaseline
+                Layout.fillWidth: true
+                ToolTip.visible: runHover.hovered
+                ToolTip.text: root.workbench.lastRunStatus
+                HoverHandler { id: runHover }
+            }
+        }
+
+        Item {
+            id: homeApplyActionSlot
+            objectName: root.theme.active ? "refraDarkApplyActionSlot" : ""
+            x: homeCanvas.width - homeCanvas.width * 0.032 - width
+            y: summary.y + (summary.height - height) / 2
+            width: Math.max(106, root.summaryFontSize * 7)
+            height: Math.max(34, root.summaryFontSize * 1.8)
+        }
+
+        RowLayout {
+            anchors.left: summary.left
+            anchors.right: homeApplyActionSlot.right
+            anchors.top: summary.bottom
+            anchors.topMargin: Math.max(4, Math.round(7 * root.artScale))
+            spacing: 7
+
+            Rectangle {
+                Layout.preferredWidth: 5
+                Layout.preferredHeight: 5
+                radius: width / 2
+                color: homeStatus.color
+                visible: homeStatus.text !== ""
+            }
+
+            Text {
+                id: homeStatus
+                objectName: root.theme.active ? "refraDarkHomeStatusText" : ""
+                text: root.workbench.statusText
+                color: root.workbench.statusTone === "error" ? root.theme.danger
+                     : root.workbench.statusTone === "warning" ? root.theme.amber
+                     : root.workbench.statusTone === "success" ? root.theme.accentText
+                     : root.theme.textSoft
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: Math.max(12, Math.round(15 * root.artScale))
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                ToolTip.visible: truncated && statusHover.hovered
+                ToolTip.text: text
+                HoverHandler { id: statusHover }
+            }
+
+            Text {
+                objectName: root.theme.active ? "refraDarkRunState" : ""
+                visible: root.workbench.running || root.workbench.runPhase === "stopping"
+                         || root.workbench.runPhase === "failed"
+                text: root.workbench.runState
+                color: root.workbench.runTone === "error" ? root.theme.danger
+                     : root.workbench.runTone === "warning" ? root.theme.amber
+                     : root.theme.accentText
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: homeStatus.font.pixelSize
+                Layout.maximumWidth: homeCanvas.width * 0.28
+                elide: Text.ElideRight
+                ToolTip.visible: truncated && runStateHover.hovered
+                ToolTip.text: text
+                HoverHandler { id: runStateHover }
+            }
+
+            Text {
+                objectName: root.theme.active ? "refraDarkHomeUnsavedStatus" : ""
+                visible: root.workbench.settingsDirty
+                text: "有未应用更改"
+                color: root.theme.amber
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: homeStatus.font.pixelSize
+            }
+        }
     }
-
-
 }

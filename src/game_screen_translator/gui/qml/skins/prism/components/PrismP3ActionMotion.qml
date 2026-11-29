@@ -11,6 +11,10 @@ Item {
     property string buttonObjectName: ""
     property string text: ""
     property bool primary: false
+    property bool homePresentation: false
+    property string homeStartTitle: "START"
+    property real homeScale: 1
+    property int homeSummaryFontSize: 21
     property bool positionMotionEnabled: false
     property real targetX: 0
     property real targetY: 0
@@ -72,6 +76,10 @@ Item {
         anchors.fill: parent
         theme: root.theme
         p3Action: true
+        p3HomeAction: root.homePresentation
+        p3HomeStartTitle: root.homeStartTitle
+        p3HomeScale: root.homeScale
+        p3HomeSummaryFontSize: root.homeSummaryFontSize
         primary: root.primary
         text: root.text
         enabled: root.enabled

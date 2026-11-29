@@ -386,7 +386,6 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
     QTest.qWait(20)
 
     expected_parts = {
-        "home-profile": {"control"},
         "home-skin": {"control"},
         "home-theme": {"control"},
         "home-motion": {"control"},
@@ -484,8 +483,7 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         ):
             assert item not in hint_targets
     for object_name in (
-        "refraDarkCreateProfile",
-        "refraDarkDeleteProfile",
+        "prismHomeProfileButton",
         "createProfileNameField",
         "ocrProbeAction",
         "openDeleteModelDialogButton",
@@ -1553,7 +1551,9 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
             assert hero_button is not None and hero_button.isVisible()
             expected_tilt = -3.8 if index % 2 == 0 else -5.7
             assert hero_button.property("rotation") == pytest.approx(expected_tilt)
-            assert 70 <= hero_button.height() <= 92
+            slot = _find_quick_item(window, f"refraDarkNavigationSlot{index}")
+            assert slot is not None
+            assert hero_button.height() == pytest.approx(slot.height())
             hero_center = hero_button.mapToScene(
                 QPointF(hero_button.width() / 2, hero_button.height() / 2),
             ).toPoint()
@@ -1949,18 +1949,12 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     assert window.width() >= 980
     assert window.height() >= 700
 
-    home_summary = _find_quick_item(window, "refraDarkLastRunSummary")
-    home_status = _find_quick_item(window, "refraDarkLastRunStatus")
+    home_summary = _find_quick_item(window, "refraDarkHomeSummary")
+    home_metrics = _find_quick_item(window, "refraDarkLastRunMetrics")
     assert home_summary is not None and home_summary.isVisible()
-    assert home_status is not None and home_status.isVisible()
+    assert home_metrics is not None and home_metrics.isVisible()
     assert controller.lastRunAvailable is True
-    assert home_status.property("text") == controller.lastRunStatus
-    visible_summary_lines = {
-        str(item.property("text"))
-        for item in home_summary.findChildren(QQuickItem)
-        if item.isVisible() and item.property("text") is not None
-    }
-    assert "OCR 400 ms\nLLM 2.50 s" in visible_summary_lines
+    assert home_metrics.property("text") == "上次运行 OCR 400 ms / LLM 2.50 s"
     controller._live_process = SimpleNamespace(poll=lambda: None)
     controller._set_run_state("正在翻译", "success", True)
     app.processEvents()
@@ -2093,7 +2087,7 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
         ("light", 1280, 820),
     ],
 )
-def test_prism_home_run_summary_wraps_and_model_can_scroll(
+def test_prism_home_summary_and_apply_share_a_baseline_with_long_model_names(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     theme_name: str,
@@ -2164,54 +2158,37 @@ def test_prism_home_run_summary_wraps_and_model_can_scroll(
         QTest.qWait(30)
         app.processEvents()
 
-        model_scroll = _find_quick_item(window, "refraDarkModelScroll")
         model_name = _find_quick_item(window, "refraDarkModelName")
-        translation_summary = _find_quick_item(window, "refraDarkTranslationSummary")
-        status_band = _find_quick_item(window, "refraDarkHomeStatusBand")
-        last_run_status = _find_quick_item(window, "refraDarkLastRunStatus")
+        summary = _find_quick_item(window, "refraDarkHomeSummary")
+        ocr = _find_quick_item(window, "refraDarkOcrStatus")
         metrics = _find_quick_item(window, "refraDarkLastRunMetrics")
-        hotkey = _find_quick_item(window, "refraDarkLastRunHotkey")
-        assert translation_summary is not None and translation_summary.isVisible()
-        assert status_band is not None and status_band.isVisible()
-        status_band_height = status_band.height()
-        assert model_scroll is not None and model_scroll.isVisible()
-        assert model_scroll.height() >= 52
-        assert model_name is not None and model_name.isVisible()
+        apply = _find_quick_item(window, "prismHomeApplyLabel")
+        assert all(item is not None and item.isVisible() for item in (summary, ocr, model_name, metrics, apply))
+        assert ocr.property("text") == f"OCR {controller.ocrDevice} · {controller.detectionMaxSide} px"
         assert model_name.property("text") == "Hy-MT2-1.8B-Q8_0.gguf"
-        assert float(model_scroll.property("contentHeight")) <= model_scroll.height() + 1
+        assert not model_name.property("truncated")
+        assert metrics.property("text") == "上次运行 OCR 2.23 s / LLM 45.67 s"
+        assert not metrics.property("truncated")
+        assert _find_quick_item(window, "refraDarkLastRunHotkey") is None
 
-        assert last_run_status is not None and last_run_status.isVisible()
-        assert last_run_status.property("text") == controller.lastRunStatus
-        assert re.fullmatch(
-            r"上次运行：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}",
-            str(last_run_status.property("text")),
-        )
-        assert metrics is not None and metrics.isVisible()
-        assert metrics.property("text") == "OCR 2.23 s\nLLM 45.67 s"
-        assert int(metrics.property("lineCount")) == 2
-        assert hotkey is not None and hotkey.isVisible()
-        assert hotkey.property("text") == "快捷键  Shift+S"
-        for label in (last_run_status, metrics, hotkey):
-            assert label.height() > 0
-            assert float(label.property("implicitHeight")) <= label.height() + 1
+        labels = (ocr, model_name, metrics, apply)
+        baselines = [
+            label.mapToScene(QPointF(0, label.property("baselineOffset"))).y()
+            for label in labels
+        ]
+        assert max(baselines) - min(baselines) <= 1
+        assert len({label.property("font").pixelSize() for label in labels}) == 1
+        assert all(label.property("lineCount") == 1 for label in labels)
 
-        # Exercise the same Flickable with a deliberately long external model
-        # identifier so the normal built-in name remains intact while overflow
-        # still has a real scroll path.
+        height_before = summary.height()
         long_model = "provider-region/Hy-MT2-1.8B-Q8_0.gguf/" * 12
         controller.setBackend("external")
         controller.setModel(long_model)
-        QTest.qWait(10)
         app.processEvents()
         assert model_name.property("text") == long_model
-        assert status_band.height() == pytest.approx(status_band_height)
-        content_height = float(model_scroll.property("contentHeight"))
-        assert content_height > model_scroll.height()
-        scroll_end = content_height - model_scroll.height()
-        model_scroll.setProperty("contentY", scroll_end)
-        app.processEvents()
-        assert float(model_scroll.property("contentY")) == pytest.approx(scroll_end)
-        assert model_name.mapToItem(model_scroll, QPointF(0, 0)).y() < -1
+        assert model_name.property("truncated")
+        assert summary.height() == pytest.approx(height_before)
+        assert not metrics.property("truncated")
         assert not qml_warnings
     finally:
         host.shutdown()
@@ -2311,35 +2288,31 @@ def test_nearly_fitting_pages_compact_spacing_before_requiring_scroll(
         assert theme is not None
         if theme.property("refraStyle") is True:
             dark_home = _find_quick_item(window, "refraDarkHome")
-            stage = _find_quick_item(window, "refraDarkHomeStage")
-            status_band = _find_quick_item(window, "refraDarkHomeStatusBand")
-            actions = _find_quick_item(window, "refraDarkHomeActions")
+            backdrop = _find_quick_item(window, "prismHomeBackdrop")
+            summary = _find_quick_item(window, "refraDarkHomeSummary")
+            picker = _find_quick_item(window, "prismHomeProfileButton")
             hero_image = _find_quick_item(window, "refraDarkHeroImage")
-            assert all(item is not None for item in (dark_home, stage, status_band, actions, hero_image))
+            assert all(item is not None for item in (dark_home, backdrop, summary, picker, hero_image))
             for size in ((980, 700), (1100, 760), (1280, 820)):
                 window.resize(*size)
                 _wait_for_page_layout(window, dark_home, app)
                 assert dark_home.isEnabled()
-                for item in (stage, status_band, actions):
+                assert (backdrop.width(), backdrop.height()) == pytest.approx(size)
+                for item in (summary, picker, hero_image):
                     assert item.isVisible() and item.height() > 0
                     origin = item.mapToItem(dark_home, QPointF(0, 0))
                     assert origin.x() >= -0.5 and origin.y() >= -0.5
                     assert origin.x() + item.width() <= dark_home.width() + 0.5
                     assert origin.y() + item.height() <= dark_home.height() + 0.5
-                assert hero_image.isVisible()
-                assert hero_image.width() > 0 and hero_image.height() > 0
-                assert hero_image.property("source").toString().endswith(
-                    "refra-hero-dark.png"
-                )
+                assert hero_image.property("source").toString().endswith("refra-hero-dark.png")
                 hero_image_ready = QQmlExpression(
                     host._engine.rootContext(), hero_image, "Number(status) === 1"
                 )
                 ready = hero_image_ready.evaluate()
                 assert not hero_image_ready.hasError()
                 assert ready == (True, False)
-                assert _find_quick_item(window, "refraDarkProfileSummary").isVisible()
-                for index in range(7):
-                    button = _find_quick_item(window, f"refraDarkNavigationButton{index}")
+                for name in [f"refraDarkNavigationButton{i}" for i in range(7)] + ["refraDarkPreferencesButton"]:
+                    button = _find_quick_item(window, name)
                     assert button is not None and button.isVisible() and button.width() > 0
         else:
             home_panel = _find_quick_item(window, "homePrimaryPanel")
@@ -2387,7 +2360,7 @@ def test_nearly_fitting_pages_compact_spacing_before_requiring_scroll(
 
 @pytest.mark.parametrize("theme_name", ("dark", "light"))
 @pytest.mark.parametrize("initial_size", ((980, 700), (1280, 820)))
-def test_prism_profile_actions_remain_inside_status_band_after_dohna_round_trip(
+def test_prism_profile_picker_and_footer_stay_aligned_after_dohna_round_trip(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     theme_name: str,
@@ -2429,53 +2402,20 @@ def test_prism_profile_actions_remain_inside_status_band_after_dohna_round_trip(
         QTest.qWait(50)
         app.processEvents()
 
-        def geometry() -> dict[str, object]:
+        def assert_home_layout() -> None:
             home = _find_quick_item(window, "refraDarkHome")
-            band = _find_quick_item(window, "refraDarkHomeStatusBand")
-            action_rule = _find_quick_item(window, "refraDarkHomeActionRule")
-            profile_content = _find_quick_item(
-                window,
-                "refraDarkProfileSummaryContent",
-            )
-            assert all(item is not None for item in (home, band, action_rule, profile_content))
-            rule_y = action_rule.mapToItem(home, QPointF(0, 0)).y()
-            buttons = {}
-            for name in (
-                "refraDarkRefreshProfiles",
-                "refraDarkCreateProfile",
-                "refraDarkDeleteProfile",
-            ):
-                button = _find_quick_item(window, name)
-                assert button is not None and button.isVisible()
-                origin = button.mapToItem(home, QPointF(0, 0))
-                buttons[name] = {
-                    "y": origin.y(),
-                    "height": button.height(),
-                    "bottom": origin.y() + button.height(),
-                }
-            return {
-                "window": [window.width(), window.height()],
-                "minimum_width": window.minimumWidth(),
-                "home": [home.width(), home.height()],
-                "band_y": band.mapToItem(home, QPointF(0, 0)).y(),
-                "band_height": band.height(),
-                "profile_content_implicit_height": profile_content.property("implicitHeight"),
-                "profile_content_height": profile_content.height(),
-                "rule_y": rule_y,
-                "profile_action_gap": rule_y - max(
-                    button["bottom"] for button in buttons.values()
-                ),
-                "buttons": buttons,
-            }
-
-        def assert_layout(record: dict[str, object]) -> None:
-            assert record["home"] == pytest.approx(record["window"]), record
-            assert record["profile_content_implicit_height"] <= record["band_height"] + 0.5, record
-            assert record["profile_action_gap"] >= 7.5, record
-            for name, button in record["buttons"].items():
-                assert button["bottom"] <= record["rule_y"] + 0.5, (
-                    f"{name} crosses the profile-strip rule: {record!r}"
-                )
+            summary = _find_quick_item(window, "refraDarkHomeSummary")
+            picker = _find_quick_item(window, "prismHomeProfileButton")
+            start = _find_quick_item(window, "refraDarkStartButton")
+            apply = _find_quick_item(window, "refraDarkApplyButton")
+            assert all(item is not None and item.isVisible() for item in (home, summary, picker, start, apply))
+            assert (home.width(), home.height()) == pytest.approx((window.width(), window.height()))
+            picker_rect = picker.mapRectToScene(picker.boundingRect())
+            summary_rect = summary.mapRectToScene(summary.boundingRect())
+            assert picker_rect.bottom() < summary_rect.top()
+            assert picker_rect.left() == pytest.approx(summary_rect.left())
+            assert start.mapRectToScene(start.boundingRect()).bottom() < summary_rect.top()
+            assert apply.mapRectToScene(apply.boundingRect()).left() > summary_rect.right()
 
         def choose_skin_through_combo(combo: QQuickItem, key: Qt.Key) -> None:
             combo.forceActiveFocus()
@@ -2489,8 +2429,7 @@ def test_prism_profile_actions_remain_inside_status_band_after_dohna_round_trip(
             QTest.qWait(50)
             app.processEvents()
 
-        initial = geometry()
-        assert_layout(initial)
+        assert_home_layout()
         for cycle in range(2):
             preferences = _find_quick_item(window, "refraDarkPreferencesButton")
             assert preferences is not None and preferences.isVisible()
@@ -2544,50 +2483,25 @@ def test_prism_profile_actions_remain_inside_status_band_after_dohna_round_trip(
             QTest.qWait(80)
             app.processEvents()
 
-            returned = geometry()
-            assert_layout(returned)
+            assert_home_layout()
 
             if cycle == 0:
                 for width, height in ((980, 700), (1280, 820), (980, 700)):
                     window.resize(width, height)
-                    QTest.qWait(30)
-                    app.processEvents()
-                    resized = geometry()
-                    assert_layout(resized)
+                    _wait_for_page_layout(window, _find_quick_item(window, "refraDarkHome"), app)
+                    assert_home_layout()
 
         model = _find_quick_item(window, "refraDarkModelName")
-        model_scroll = _find_quick_item(window, "refraDarkModelScroll")
-        last_run = _find_quick_item(window, "refraDarkLastRunStatus")
         metrics = _find_quick_item(window, "refraDarkLastRunMetrics")
-        hotkey = _find_quick_item(window, "refraDarkLastRunHotkey")
         assert model is not None and model.property("text") == "Hy-MT2-1.8B-Q8_0.gguf"
-        assert model_scroll is not None and model_scroll.height() >= 52
-        assert last_run is not None and last_run.isVisible()
-        assert last_run.property("text") == controller.lastRunStatus
-        assert metrics is not None and metrics.property("text") == "OCR 2.23 s\nLLM 45.67 s"
-        assert hotkey is not None and hotkey.property("text") == "快捷键  Shift+S"
+        assert metrics is not None and metrics.property("text") == "上次运行 OCR 2.23 s / LLM 45.67 s"
 
-        for name in ("refraDarkStartButton", "refraDarkApplyButton"):
-            action = _find_quick_item(window, name)
-            assert action is not None and action.isVisible()
-            action_origin = action.mapToScene(QPointF(0, 0))
-            assert action_origin.x() >= 0 and action_origin.y() >= 0
-            assert action_origin.x() + action.width() <= window.width() + 0.5
-            assert action_origin.y() + action.height() <= window.height() + 0.5
-
-        create_button = _find_quick_item(window, "refraDarkCreateProfile")
-        delete_button = _find_quick_item(window, "refraDarkDeleteProfile")
-        assert create_button is not None and create_button.isEnabled()
-        assert delete_button is not None and delete_button.isEnabled()
-        for button, dialog_name in (
-            (create_button, "createProfileDialog"),
-            (delete_button, "deleteProfileDialog"),
+        for name, dialog_name in (
+            ("prismHomeAddProfileButton", "createProfileDialog"),
+            ("prismHomeDeleteProfile_0", "deleteProfileDialog"),
         ):
-            center = button.mapToScene(
-                QPointF(button.width() / 2, button.height() / 2)
-            ).toPoint()
-            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
-            app.processEvents()
+            _click_quick_item(window, "prismHomeProfileButton")
+            _click_quick_item(window, name)
             dialog = window.findChild(QObject, dialog_name)
             assert dialog is not None and dialog.property("visible") is True
             QTest.keyClick(window, Qt.Key.Key_Escape)
@@ -2768,111 +2682,40 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                     )
                 if page == "HOME" and prism_style:
                     assert panel.isEnabled()
-                    for name in (
-                        "refraDarkHomeStage",
-                        "refraDarkHomeStatusBand",
-                        "refraDarkHomeActions",
-                    ):
-                        content = _find_quick_item(window, name)
-                        assert content is not None and content.isVisible()
-                        origin = content.mapToItem(panel, QPointF(0, 0))
-                        assert origin.x() >= -0.5 and origin.y() >= -0.5
-                        assert origin.x() + content.width() <= panel.width() + 0.5
-                        assert origin.y() + content.height() <= panel.height() + 0.5
                     backdrop = _find_quick_item(window, "prismHomeBackdrop")
-                    stage = _find_quick_item(window, "refraDarkHomeStage")
                     assert backdrop is not None and backdrop.isVisible()
-                    assert stage is not None and stage.isVisible()
                     assert backdrop.isEnabled() is False
-                    assert backdrop.width() == pytest.approx(stage.width())
-                    assert backdrop.height() == pytest.approx(stage.height())
+                    assert backdrop.width() == pytest.approx(panel.width())
+                    assert backdrop.height() == pytest.approx(panel.height())
                     assert backdrop.property("dark") is (theme_name == "dark")
-                    expected_edge_top = 0.66 if width < 1100 else 0.73
-                    expected_edge_bottom = 0.50 if width < 1100 else 0.53
-                    assert backdrop.property("edgeTop") == pytest.approx(expected_edge_top)
-                    assert backdrop.property("edgeBottom") == pytest.approx(expected_edge_bottom)
                     for layer_name in (
-                        "prismHomeBlueField",
-                        "prismHomeEdgeGlow",
-                        "prismHomeBlueFacets",
-                        "prismHomeLowerFacet",
-                        "prismHomeScatteredLight",
+                        "prismHomeBlueField", "prismHomeEdgeGlow", "prismHomeBlueFacets",
+                        "prismHomeLowerFacet", "prismHomeScatteredLight",
                     ):
                         layer = _find_quick_item(window, layer_name)
                         assert layer is not None and layer.isVisible(), layer_name
-                        assert layer.width() == pytest.approx(stage.width()), layer_name
-                        assert layer.height() == pytest.approx(stage.height()), layer_name
+                        assert layer.width() == pytest.approx(panel.width()), layer_name
+                        assert layer.height() == pytest.approx(panel.height()), layer_name
+                    assert _find_quick_item(window, "prismHomeHalftoneDots").isVisible()
+
                     hero = _find_quick_item(window, "refraDarkHeroImage")
                     assert hero is not None and hero.isVisible()
                     painted_width = float(hero.property("paintedWidth"))
                     painted_height = float(hero.property("paintedHeight"))
-                    expected_tip_x = (
-                        hero.x()
-                        + (hero.width() - painted_width) * 0.5
-                        + painted_width * float(hero.property("prismTipSourceX"))
-                    )
-                    expected_tip_y = (
-                        hero.y()
-                        + (hero.height() - painted_height) * 0.5
-                        + painted_height * float(hero.property("prismTipSourceY"))
-                    )
-                    assert backdrop.property("prismTipX") == pytest.approx(expected_tip_x)
-                    assert backdrop.property("prismTipY") == pytest.approx(expected_tip_y)
+                    assert painted_width / painted_height == pytest.approx(1846 / 852)
+                    # The optical origin is inside the PNG prism around (978, 541).
+                    expected_x = hero.x() + (hero.width() - painted_width) / 2 + painted_width * 0.53
+                    expected_y = hero.y() + (hero.height() - painted_height) / 2 + painted_height * 0.635
                     scattered_light = _find_quick_item(window, "prismHomeScatteredLight")
-                    assert scattered_light is not None
-                    assert scattered_light.property("rayOriginX") == pytest.approx(expected_tip_x)
-                    assert scattered_light.property("rayOriginY") == pytest.approx(expected_tip_y)
-                    status_band = _find_quick_item(window, "refraDarkHomeStatusBand")
-                    assert status_band is not None
-                    headings = [
-                        _find_quick_item(window, name)
-                        for name in (
-                            "refraDarkProfileHeading",
-                            "refraDarkOcrHeading",
-                            "refraDarkTranslationHeading",
-                            "refraDarkLastRunHeading",
-                        )
-                    ]
-                    assert all(heading is not None and heading.isVisible() for heading in headings)
-                    heading_y = [
-                        heading.mapToItem(status_band, QPointF(0, 0)).y()
-                        for heading in headings
-                    ]
-                    assert max(heading_y) - min(heading_y) <= 0.5, [
-                        (
-                            heading.objectName(),
-                            heading_y[index],
-                            heading.parentItem().objectName(),
-                            heading.parentItem().y(),
-                            heading.parentItem().height(),
-                        )
-                        for index, heading in enumerate(headings)
-                    ]
+                    assert scattered_light.property("rayOriginX") == pytest.approx(expected_x)
+                    assert scattered_light.property("rayOriginY") == pytest.approx(expected_y)
 
-                    ocr_status = _find_quick_item(window, "refraDarkOcrStatus")
-                    assert ocr_status is not None
-                    assert ocr_status.property("text") == controller.ocrStatus
-                    assert ocr_status.property("lineCount") <= 2
-                    status_origin = ocr_status.mapToItem(status_band, QPointF(0, 0))
-                    assert status_origin.y() + ocr_status.height() <= status_band.height() + 0.5
-
-                    footer_rule = _find_quick_item(window, "refraDarkHomeActionRule")
-                    assert footer_rule is not None
-                    footer_rule_y = footer_rule.mapToItem(panel, QPointF(0, 0)).y()
-                    for name in (
-                        "refraDarkRefreshProfiles",
-                        "refraDarkCreateProfile",
-                        "refraDarkDeleteProfile",
-                    ):
-                        profile_action = _find_quick_item(window, name)
-                        assert profile_action is not None and profile_action.isVisible()
-                        action_bottom = profile_action.mapToItem(
-                            panel,
-                            QPointF(0, profile_action.height()),
-                        ).y()
-                        assert action_bottom <= footer_rule_y + 0.5, (
-                            width, name, action_bottom, footer_rule_y,
-                        )
+                    summary = _find_quick_item(window, "refraDarkHomeSummary")
+                    picker = _find_quick_item(window, "prismHomeProfileButton")
+                    assert summary is not None and picker is not None
+                    assert picker.mapRectToScene(picker.boundingRect()).bottom() < summary.y()
+                    for old_name in ("refraDarkHomeStatusBand", "refraDarkHomeActionRule"):
+                        assert _find_quick_item(window, old_name) is None
                     page_panels = []
                 elif page == "HOME":
                     assert panel.isVisible()

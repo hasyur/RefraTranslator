@@ -1407,8 +1407,9 @@ def test_prism_navigation_highlight_follows_rendered_text_width(
                     button = _find_quick_item(window, f"{prefix}{index}")
                     assert button is not None
                     text_right = max(
-                        label.mapToItem(button, QPointF(0, 0)).x()
-                        + min(label.width(), float(label.property("contentWidth")))
+                        label.mapToItem(
+                            button, QPointF(min(label.width(), float(label.property("contentWidth"))), 0)
+                        ).x()
                         for name in ("navigationTitleLabel", "navigationSubtitleLabel")
                         if (label := button.findChild(QQuickItem, name)) is not None
                     )
@@ -1593,7 +1594,7 @@ def test_refra_dark_home_keeps_one_enabled_navigation_tree_and_shared_preference
         assert _find_quick_item(window, "homePrimaryPanel") is None
         assert _find_quick_item(window, "homePrimaryScroll") is None
         assert item("refraDarkHeroImage").isVisible()
-        assert item("refraDarkProfileSelector").isVisible()
+        assert item("prismHomeProfileButton").isVisible()
         assert item("refraDarkApplyButton").isEnabled()
 
         navigation = [item(f"refraDarkNavigationButton{i}") for i in range(7)]
@@ -1618,13 +1619,17 @@ def test_refra_dark_home_keeps_one_enabled_navigation_tree_and_shared_preference
         assert apply_button.isEnabled() is controller.hasProfile
         assert start_button.isEnabled() is (
             controller.runPhase != "stopping"
-            and not bool(item("homePage").property("startPreludePending"))
+            and not bool(window.property("startPreludePending"))
             and (controller.canStart or controller.running)
         )
+        assert item("prismHomeStartTitle").property("text") == "START"
+        assert item("prismHomeStartLabel").property("text") == "开始翻译"
         controller._set_run_state("正在停止", "warning", False)
         app.processEvents()
         assert controller.runPhase == "stopping"
         assert not start_button.isEnabled()
+        assert item("prismHomeStartTitle").property("text") == "STOP"
+        assert item("prismHomeStartLabel").property("text") == "正在保存并停止…"
         controller._set_run_state("待启动", "neutral", False)
         app.processEvents()
         assert start_button.isEnabled() is controller.canStart
@@ -1644,23 +1649,12 @@ def test_refra_dark_home_keeps_one_enabled_navigation_tree_and_shared_preference
         controller.setPage("HOME")
         app.processEvents()
 
-        # The overview keeps real long model text reachable instead of
-        # truncating it into an unreadable single line.
         long_model = "preview-model/" + "long-model-segment-" * 48
         controller.setModel(long_model)
         app.processEvents()
-        model_scroll = item("refraDarkModelScroll")
         model_text = item("refraDarkModelName")
         assert model_text.property("text") == long_model
-        model_max = max(
-            0.0,
-            float(model_scroll.property("contentHeight")) - model_scroll.height(),
-        )
-        assert model_max > 0
-        assert model_scroll.property("clip") is True
-        assert model_scroll.property("interactive") is True
-        model_origin = model_text.mapToItem(model_scroll, QPointF(0, 0))
-        assert 0 <= model_origin.y() < model_scroll.height()
+        assert model_text.property("truncated")
 
         controller._set_run_state("连接失败：" + "诊断信息较长。" * 12, "error", False)
         app.processEvents()
@@ -1678,14 +1672,17 @@ def test_refra_dark_home_keeps_one_enabled_navigation_tree_and_shared_preference
 
         assert _find_quick_item(window, "homeThemeSelector") is None
         preferences_button = item("refraDarkPreferencesButton")
-        position = preferences_button.mapToScene(
-            QPointF(preferences_button.width() / 2, preferences_button.height() / 2)
-        )
-        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position.toPoint())
+        assert preferences_button.property("navigationNumber") == "08"
+        assert preferences_button.property("text") == "PREFERENCES"
+        assert preferences_button.property("navigationSubtitle") == "工作台偏好"
+        preferences_button.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+        assert preferences_button.property("navigationHighlighted") is True
+        QTest.keyClick(window, Qt.Key.Key_Space)
         app.processEvents()
         preferences_dialog = window.findChild(QObject, "refraPreferencesDialog")
         assert preferences_dialog is not None
         assert preferences_dialog.property("visible") is True
+        assert controller.currentPage == "HOME"
         dark_theme_selector = item("refraHomeThemeSelector")
         dark_skin_selector = item("refraHomeSkinSelector")
         reduced_motion_toggle = item("refraHomeReducedMotionToggle")

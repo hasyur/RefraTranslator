@@ -15,7 +15,7 @@ Button {
     property bool angular: false
     property bool navigation: false
     // Hover previews the selected appearance without changing the current page.
-    readonly property bool navigationHighlighted: navigation && enabled && (primary || hovered)
+    readonly property bool navigationHighlighted: navigation && enabled && (primary || hovered || visualFocus)
     property string navigationNumber: ""
     property string navigationCode: ""
     property string navigationSubtitle: ""
@@ -27,7 +27,7 @@ Button {
     readonly property real navigationHeroProgress: navigationPresentationProgress
     // Measure rendered labels, including the Chinese subtitle, not the hit target.
     readonly property real navigationTextRight: contentItem.x + Math.max(
-        navigationTitleLabel.x + Math.min(navigationTitleLabel.width, navigationTitleLabel.contentWidth),
+        navigationTitleLabel.x + navigationTitleLabel.visualWidth,
         navigationSubtitleLabel.x + Math.min(navigationSubtitleLabel.width, navigationSubtitleLabel.contentWidth)
     )
     readonly property real navigationHighlightWidth: navigationTextRight + 24 + 12 * navigationHeroProgress
@@ -43,6 +43,10 @@ Button {
     property real navigationHeroFontSize: 0
     property bool navigationSlashVisible: false
     property bool p3Action: false
+    property bool p3HomeAction: false
+    property string p3HomeStartTitle: "START"
+    property real p3HomeScale: 1
+    property int p3HomeSummaryFontSize: 21
     property string tone: "neutral"
 
     implicitWidth: Math.max(112, contentItem.implicitWidth + 30)
@@ -85,7 +89,7 @@ Button {
             id: buttonLabel
             objectName: root.theme.active ? ("prismButtonLabel") : ""
             anchors.fill: parent
-            visible: !root.navigation
+            visible: !root.navigation && !root.p3HomeAction
             text: root.text
             color: !root.enabled ? root.theme.textDim
                   : root.tone === "danger" ? root.theme.danger
@@ -108,6 +112,86 @@ Button {
             elide: Text.ElideRight
         }
 
+        Item {
+            id: homeAction
+            visible: root.p3HomeAction
+            anchors.fill: parent
+            readonly property real scaleFactor: root.p3HomeScale
+            readonly property color streakColor: !root.enabled ? root.theme.textDim
+                                                 : root.visualFocus || root.hovered ? root.theme.accent
+                                                 : root.theme.accentText
+
+            Text {
+                objectName: root.theme.active && root.p3HomeAction && root.primary
+                            ? "prismHomeStartTitle" : ""
+                visible: root.primary
+                anchors.left: parent.left
+                anchors.right: homeActionLabel.left
+                anchors.rightMargin: Math.max(6, 10 * homeAction.scaleFactor)
+                height: parent.height
+                text: root.p3HomeStartTitle
+                color: homeAction.streakColor
+                font.family: "Arial Black"
+                font.pixelSize: Math.max(63, Math.round(116 * homeAction.scaleFactor))
+                font.weight: Font.Black
+                font.italic: true
+                font.letterSpacing: -4 * homeAction.scaleFactor
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 40
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignLeft
+                rotation: -4
+            }
+
+            Text {
+                id: homeActionLabel
+                objectName: root.theme.active && root.p3HomeAction
+                            ? (root.primary ? "prismHomeStartLabel" : "prismHomeApplyLabel") : ""
+                anchors.right: parent.right
+                anchors.rightMargin: root.primary ? 14 * homeAction.scaleFactor : 0
+                height: parent.height
+                width: root.primary ? Math.min(implicitWidth, parent.width * 0.47) : implicitWidth
+                text: root.text
+                color: !root.enabled ? root.theme.textDim
+                      : !root.primary && (root.hovered || root.visualFocus) ? root.theme.accentText
+                      : root.theme.text
+                font.family: root.theme.uiCjkFont
+                font.pixelSize: root.primary ? Math.max(23, Math.round(36 * homeAction.scaleFactor))
+                                : root.p3HomeSummaryFontSize
+                font.weight: root.primary ? Font.Bold : Font.Normal
+                fontSizeMode: root.primary ? Text.HorizontalFit : Text.FixedSize
+                minimumPixelSize: 15
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignRight
+            }
+
+            Shape {
+                id: p3HomeActionStreak
+                objectName: root.theme.active && root.p3HomeAction ? "prismHomeActionStreak" : ""
+                x: root.primary ? parent.width * 0.15 : 0
+                y: root.primary ? parent.height * 0.80 : (parent.height - height) / 2
+                width: root.primary ? parent.width - x : Math.max(15, 28 * homeAction.scaleFactor)
+                height: root.primary ? parent.height * 0.31 : Math.max(3, 5 * homeAction.scaleFactor)
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeColor: "transparent"
+                    fillColor: homeAction.streakColor
+                    startX: 0
+                    startY: p3HomeActionStreak.height
+                    PathLine {
+                        x: p3HomeActionStreak.width * 0.70
+                        y: p3HomeActionStreak.height * 0.18
+                    }
+                    PathLine { x: p3HomeActionStreak.width; y: 0 }
+                    PathLine {
+                        x: p3HomeActionStreak.width * 0.80
+                        y: p3HomeActionStreak.height * 0.36
+                    }
+                    PathLine { x: 0; y: p3HomeActionStreak.height }
+                }
+            }
+        }
+
         Text {
             objectName: root.theme.active ? ("navigationNumberLabel") : ""
             visible: root.navigation
@@ -117,7 +201,9 @@ Button {
             width: 34 * root.navigationHeroProgress + 24 * (1 - root.navigationHeroProgress)
             height: 28 * root.navigationHeroProgress + 18 * (1 - root.navigationHeroProgress)
             text: root.navigationNumber
-            color: root.navigationHighlighted ? root.theme.ink : root.theme.textDim
+            color: root.navigationHighlighted ? root.theme.ink
+                  : root.navigationHeroProgress > 0.5 ? root.theme.text
+                  : root.theme.textDim
             font.family: root.theme.monoFontFor(text)
             font.pixelSize: 16 * root.navigationHeroProgress + 12 * (1 - root.navigationHeroProgress)
             font.weight: Font.DemiBold
@@ -127,12 +213,14 @@ Button {
         Text {
             id: navigationTitleLabel
             objectName: root.theme.active ? ("navigationTitleLabel") : ""
+            readonly property real horizontalScale: 1 - 0.18 * root.navigationHeroProgress
+            readonly property real visualWidth: Math.min(width, contentWidth) * horizontalScale
             visible: root.navigation
             x: 54 * root.navigationHeroProgress + 37 * (1 - root.navigationHeroProgress)
                
             y: (1 - root.navigationHeroProgress)
                
-            width: Math.min(parent.width - x - 8,
+            width: Math.min((parent.width - x - 8) / horizontalScale,
                               navigationHeroTitleMetrics.tightBoundingRect.width + 6)
                      * root.navigationHeroProgress
                      + Math.max(0, parent.width - x - 10) * (1 - root.navigationHeroProgress)
@@ -156,6 +244,7 @@ Button {
                             
             font.weight: Font.Black 
             font.italic: true
+            transform: Scale { xScale: navigationTitleLabel.horizontalScale }
             font.letterSpacing: (-2.8 * root.navigationHeroProgress
                                    -1.4 * (1 - root.navigationHeroProgress)) 
             fontSizeMode: root.navigation
@@ -182,8 +271,7 @@ Button {
             }
             x: {
                 const heroX = Math.min(parent.width - implicitWidth - 5,
-                                       navigationTitleLabel.x
-                                       + navigationHeroTitleMetrics.tightBoundingRect.width + 12)
+                                       navigationTitleLabel.x + navigationTitleLabel.visualWidth + 12)
                 return 37 * (1 - root.navigationHeroProgress) + heroX * root.navigationHeroProgress
             }
             y: 35 * (1 - root.navigationHeroProgress)
@@ -199,7 +287,7 @@ Button {
             color: root.navigationHighlighted ? root.theme.ink
                   : root.navigationCool ? root.navigationTextCoolColor() : root.theme.text
             font.family: root.theme.uiFontFor(text)
-            font.pixelSize: 24 * root.navigationHeroProgress
+            font.pixelSize: Math.max(16, root.navigationHeroFontSize * 0.36) * root.navigationHeroProgress
                             + 14 * (1 - root.navigationHeroProgress)
             font.weight: Font.Bold
             verticalAlignment: Text.AlignVCenter
@@ -418,9 +506,9 @@ Button {
             opacity: root.navigationHeroProgress
             readonly property real edgePadding: 4
             x: 13 - edgePadding
-            y: 10 - edgePadding
+            y: 3 - edgePadding
             width: root.navigationHighlightWidth + edgePadding * 2
-            height: parent.height - 20 + edgePadding * 2
+            height: parent.height + 9 + edgePadding * 2
             rotation: -2.2
             preferredRendererType: Shape.CurveRenderer
             layer.enabled: true
@@ -462,9 +550,9 @@ Button {
             opacity: root.navigationHeroProgress
             readonly property real edgePadding: 4
             x: 3 - edgePadding
-            y: 3 - edgePadding
+            y: -5 - edgePadding
             width: root.navigationHighlightWidth + edgePadding * 2
-            height: parent.height - 16 + edgePadding * 2
+            height: parent.height + 10 + edgePadding * 2
             rotation: -2.2
             preferredRendererType: Shape.CurveRenderer
             layer.enabled: true
@@ -499,7 +587,7 @@ Button {
 
         Shape {
             objectName: root.theme.active ? ("prismP3ActionWedge") : ""
-            visible: root.p3Action && root.enabled
+            visible: root.p3Action && !root.p3HomeAction && root.enabled
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
@@ -520,7 +608,7 @@ Button {
         Shape {
             id: p3ActionLeadFacet
             objectName: root.theme.active ? ("prismP3ActionLeadFacet") : ""
-            visible: root.p3Action && root.primary && root.enabled
+            visible: root.p3Action && !root.p3HomeAction && root.primary && root.enabled
             x: 0
             y: 0
             width: 32
@@ -540,7 +628,7 @@ Button {
 
         Text {
             objectName: root.theme.active ? ("prismP3ActionPlayMark") : ""
-            visible: root.p3Action && root.primary
+            visible: root.p3Action && !root.p3HomeAction && root.primary
             x: 22
             y: 0
             width: 28

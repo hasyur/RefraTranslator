@@ -464,10 +464,15 @@ class WorkbenchController(QObject):
 
     detectionQualityIndex = _field_property(int, "_drafts.detection_quality_index", stateChanged)
 
+    @Property(int, notify=stateChanged)
+    def detectionMaxSide(self) -> int:
+        _label, scale = _DETECTION_QUALITY_PRESETS[self._drafts.detection_quality_index]
+        return _detection_max_side_for_display(self._selected_display_long_side(), scale)
+
     @Property(str, notify=stateChanged)
     def detectionQualitySummary(self) -> str:
-        label, scale = _DETECTION_QUALITY_PRESETS[self._drafts.detection_quality_index]
-        return f"{label} · {_detection_max_side_for_display(self._selected_display_long_side(), scale)} px"
+        label, _scale = _DETECTION_QUALITY_PRESETS[self._drafts.detection_quality_index]
+        return f"{label} · {self.detectionMaxSide} px"
 
     @Property(bool, notify=stateChanged)
     def textMergeAllowed(self) -> bool:

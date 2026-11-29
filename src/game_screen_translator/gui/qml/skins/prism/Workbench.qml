@@ -21,6 +21,7 @@ Item {
     readonly property var boundWorkbench: workbench
     // qmllint enable unqualified
     readonly property var pageOrder: ["HOME", "CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS"]
+    readonly property var homeNavigation: pageOrder.concat(["PREFERENCES"])
     readonly property bool animationsRunning: root.skinPresented
                                               && !boundWorkbench.reducedMotion
     property bool pageContentReady: true
@@ -176,7 +177,8 @@ Item {
             "TRANSLATION": "TRANSLATE",
             "OVERLAY": "OVERLAY",
             "CACHE": "CACHE",
-            "SETTINGS": "SETTINGS"
+            "SETTINGS": "SETTINGS",
+            "PREFERENCES": "PREFERENCES"
         }
         return titles[page] || String(page)
     }
@@ -202,7 +204,8 @@ Item {
             "TRANSLATION": "翻译",
             "OVERLAY": "覆盖层",
             "CACHE": "缓存",
-            "SETTINGS": "设置"
+            "SETTINGS": "设置",
+            "PREFERENCES": "工作台偏好"
         }
         return labels[page] || page
     }
@@ -744,14 +747,7 @@ Item {
                                 appShell: root.appShell
                                 workbench: root.boundWorkbench
                                 skinPresented: root.skinPresented
-                                startPreludePending: root.startPreludePending
-                                transitionSerial: root.pageTransitionSequence
-                                pageMotionEnabled: root.pageMotionEnabled
-                                onLiveToggleRequested: root.appShell.requestLiveToggle()
-                                onSaveRequested: {
-                                    root.boundWorkbench.saveAll()
-                                    root.pulseVisualAction("calibrate")
-                                }
+                                navigationPages: root.homeNavigation
                             }
                             CapturePage {
                                 id: capturePage
@@ -817,6 +813,7 @@ Item {
                     Rectangle {
                         id: tertiaryRail
                         objectName: prism.active ? ("pageTertiaryRail") : ""
+                        visible: !root.fullCanvasHome
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
@@ -908,18 +905,18 @@ Item {
 
         Repeater {
             id: sharedNavigationRepeater
-            model: root.pageOrder
+            model: root.homeNavigation
 
             PrismNavigationMotion {
                 required property int index
                 required property var modelData
+                readonly property bool opensPreferences: modelData === "PREFERENCES"
                 motionObjectName: "prismNavigationMotion" + index
-                // Keep the motion overlay's buttons distinct from the static
-                // controls used when the page is not HOME.
-                buttonObjectName: root.fullCanvasHome
-                                    ? "refraDarkNavigationButton" + index
-                                    : "navigationButton" + index
+                buttonObjectName: opensPreferences ? "refraDarkPreferencesButton"
+                                  : root.fullCanvasHome ? "refraDarkNavigationButton" + index
+                                  : "navigationButton" + index
                 theme: prism
+                visible: !opensPreferences || root.fullCanvasHome
                 positionMotionEnabled: root.navigationMotionEnabled
                 targetX: root.navigationTargetBounds(index, root.navigationGeometryRevision).x
                 targetY: root.navigationTargetBounds(index, root.navigationGeometryRevision).y
@@ -934,14 +931,16 @@ Item {
                 code: root.pageCode(String(modelData))
                 subtitle: root.navigationLabel(String(modelData))
                 cool: index % 2 === 1
-                heroFontSize: Math.max(
-                    58,
-                    Math.min(70, (root.width * 0.55 - 122) / 8.2)
-                )
+                heroFontSize: Math.max(38, (opensPreferences ? 68 : 76) * homePage.artScale)
                 text: root.navigationMenuTitle(String(modelData))
                 selected: root.boundWorkbench.currentPage === modelData
                 z: selected ? 2 : 1
-                onClicked: root.boundWorkbench.setPage(String(modelData))
+                onClicked: {
+                    if (opensPreferences)
+                        homePage.openPreferences()
+                    else
+                        root.boundWorkbench.setPage(String(modelData))
+                }
             }
         }
     }
@@ -969,6 +968,11 @@ Item {
                 targetWidth: root.actionTargetBounds(index, root.navigationGeometryRevision).width
                 targetHeight: root.actionTargetBounds(index, root.navigationGeometryRevision).height
                 primary: index === 0
+                homePresentation: root.fullCanvasHome
+                homeStartTitle: root.boundWorkbench.running || root.boundWorkbench.runPhase === "stopping"
+                                ? "STOP" : "START"
+                homeScale: homePage.artScale
+                homeSummaryFontSize: homePage.summaryFontSize
                 text: index === 0
                       ? (root.startPreludePending ? "正在启动…" : root.boundWorkbench.startButtonText)
                       : "应用更改"
