@@ -147,7 +147,7 @@ Item {
             return
         lastAnimatedPage = visualPage
         pageTransitionSequence += 1
-        if (reduceMotion || !visible) {
+        if (visualPage === "HOME" || reduceMotion || !visible) {
             dohnaPageTransitionAnimation.stop()
             pageContentReady = true
             settlePageTransition()
@@ -548,8 +548,6 @@ Item {
                                 workbench: root.boundWorkbench
                                 skinPresented: root.skinPresented
                                 startPreludePending: root.startPreludePending
-                                transitionSerial: root.pageTransitionSequence
-                                pageMotionEnabled: root.pageMotionEnabled
                                 onLiveToggleRequested: root.appShell.requestLiveToggle()
                                 onSaveRequested: {
                                     root.boundWorkbench.saveAll()

@@ -12,10 +12,22 @@ Item {
     required property var workbench
     required property var appShell
     property bool skinPresented: false
-    property int transitionSerial: 0
-    property bool pageMotionEnabled: false
     property bool startPreludePending: false
     property bool profilePickerOpen: false
+    property string pendingMenuAction: ""
+    property real menuProgress: 0
+    property Item preferencesFocusReturn: null
+    readonly property bool homePageSelected: root.workbench.currentPage === "HOME"
+    readonly property bool reducedMenuMotion: root.workbench.reducedMotion
+    readonly property bool menuInteractive: root.skinPresented && root.homePageSelected
+                                            && root.pendingMenuAction === ""
+                                            && root.menuProgress === 0 && !menuAnimation.running
+                                            && !refraPreferencesDialog.visible
+    readonly property real menuAngle: 14
+    readonly property real menuAngleRadians: menuAngle * Math.PI / 180
+    // Include the space beside the stage in wider windows so both strips fully exit.
+    readonly property real menuOverscan: stage.x / Math.max(stage.scale, 0.001)
+                                        / Math.cos(menuAngleRadians)
     readonly property string homeVariant: root.appShell.dohnaHomeVariant || "normal"
     readonly property bool compactOverview: height < 580
     readonly property var themeValues: ["system", "dark", "light"]
@@ -35,9 +47,44 @@ Item {
     }
 
     onSkinPresentedChanged: {
-        if (skinPresented && hotkeyRecording)
+        if (!skinPresented) {
+            menuAnimation.stop()
+            pendingMenuAction = ""
+            if (!refraPreferencesDialog.visible) {
+                menuProgress = homePageSelected ? 0 : 1
+                preferencesFocusReturn = null
+            }
+        } else if (hotkeyRecording) {
             Qt.callLater(resumeHotkeyCapture)
+        }
     }
+
+    onHomePageSelectedChanged: {
+        if (homePageSelected) {
+            restoreMenus()
+        } else {
+            menuAnimation.stop()
+            pendingMenuAction = ""
+            menuProgress = 1
+            preferencesFocusReturn = null
+            refraPreferencesDialog.close()
+        }
+    }
+
+    onReducedMenuMotionChanged: {
+        if (reducedMenuMotion) {
+            menuAnimation.stop()
+            menuProgress = homePageSelected ? 0 : 1
+            completeMenuAction()
+        }
+    }
+
+    onMenuInteractiveChanged: {
+        if (menuInteractive && preferencesFocusReturn)
+            Qt.callLater(restorePreferencesFocus)
+    }
+
+    Component.onCompleted: menuProgress = homePageSelected ? 0 : 1
 
     function hotkeyKeyName(key) {
         if (key >= Qt.Key_A && key <= Qt.Key_Z)
@@ -357,6 +404,8 @@ Item {
                 Qt.callLater(function() { refraHotkeyField.forceActiveFocus() })
         }
         onClosed: {
+            if (root.homePageSelected)
+                root.restoreMenus()
             if (preserveHotkeyRecording) {
                 preserveHotkeyRecording = false
                 return
@@ -367,13 +416,61 @@ Item {
 
 
 
-    function navigateHomeAction(action) {
+    function completeMenuAction() {
+        const action = root.pendingMenuAction
+        if (action === "")
+            return
         if (action === "preferences") {
             refraPreferencesDialog.open()
-            return
-        }
-        if (action.length > 0)
+        } else {
             root.workbench.setPage(action)
+        }
+        root.pendingMenuAction = ""
+    }
+
+    function requestMenuAction(action, source) {
+        if (!root.menuInteractive)
+            return
+        if (action === "preferences" && source.visualFocus)
+            root.preferencesFocusReturn = source
+        root.pendingMenuAction = action
+        if (root.reducedMenuMotion) {
+            root.completeMenuAction()
+        } else {
+            menuAnimation.to = 1
+            menuAnimation.duration = 180
+            menuAnimation.start()
+        }
+    }
+
+    function restoreMenus() {
+        menuAnimation.stop()
+        if (!root.skinPresented || root.reducedMenuMotion || root.menuProgress === 0) {
+            root.menuProgress = 0
+        } else {
+            menuAnimation.to = 0
+            menuAnimation.duration = 220
+            menuAnimation.start()
+        }
+    }
+
+    function restorePreferencesFocus() {
+        const button = root.preferencesFocusReturn
+        if (root.menuInteractive && button) {
+            button.forceActiveFocus(Qt.TabFocusReason)
+            // Popup can return focus itself before forceActiveFocus runs.
+            if (button.activeFocus && !button.visualFocus)
+                button.focusReason = Qt.TabFocusReason
+            root.preferencesFocusReturn = null
+        }
+    }
+
+    NumberAnimation {
+        id: menuAnimation
+        target: root
+        property: "menuProgress"
+        easing.type: Easing.OutCubic
+        onFinished: root.completeMenuAction()
     }
 
     function requestProfileDelete(profileId, profileName) {
@@ -386,6 +483,93 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: "#fffefa"
+    }
+
+    component MenuStrip: Item {
+        id: strip
+
+        required property string menuKey
+        required property string label
+        required property bool themeActive
+        property bool selected: false
+        property real hitTop: 0
+        property real hitHeight: height
+        property real leftTop: 0
+        property real leftBottom: 0
+        property real rightTop: width
+        property real rightBottom: width
+        signal activated(Item source)
+
+        Item {
+            objectName: strip.themeActive ? "dohnaHomeMenuArtwork_" + strip.menuKey : ""
+            anchors.fill: parent
+
+            Image {
+                anchors.fill: parent
+                source: "../assets/home/menu-" + strip.menuKey + ".png"
+                visible: !activeArtwork.visible
+                smooth: true
+                mipmap: true
+                antialiasing: true
+            }
+
+            Image {
+                id: activeArtwork
+                anchors.fill: parent
+                source: "../assets/home/menu-" + strip.menuKey + "-active.png"
+                visible: status === Image.Ready
+                         && (strip.selected || button.hovered || button.pressed || button.visualFocus)
+                smooth: true
+                mipmap: true
+                antialiasing: true
+            }
+        }
+
+        Button {
+            id: button
+            objectName: strip.themeActive ? "dohnaHomeMenuButton_" + strip.menuKey : ""
+            x: Math.min(strip.leftTop, strip.leftBottom)
+            y: strip.hitTop
+            width: Math.max(strip.rightTop, strip.rightBottom) - x
+            height: strip.hitHeight
+            text: strip.label
+            hoverEnabled: true
+            focusPolicy: Qt.StrongFocus
+            Accessible.name: strip.label
+            Accessible.description: "打开" + strip.label
+            containmentMask: QtObject {
+                // The source art is a trapezoid within the rotated strip.
+                function contains(point: point): bool {
+                    const yRatio = point.y / button.height
+                    const left = strip.leftTop + yRatio * (strip.leftBottom - strip.leftTop)
+                    const right = strip.rightTop + yRatio * (strip.rightBottom - strip.rightTop)
+                    const x = point.x + button.x
+                    return yRatio >= 0 && yRatio < 1 && x >= left && x < right
+                }
+            }
+            onClicked: strip.activated(button)
+            Keys.onReturnPressed: event => { if (!event.isAutoRepeat) strip.activated(button) }
+            Keys.onEnterPressed: event => { if (!event.isAutoRepeat) strip.activated(button) }
+            background: Item { }
+            contentItem: Item { }
+        }
+
+        Shape {
+            anchors.fill: parent
+            visible: button.visualFocus
+            antialiasing: true
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: "#20131e"
+                strokeWidth: 2
+                startX: strip.leftTop + 3
+                startY: strip.hitTop + 3
+                PathLine { x: strip.rightTop - 3; y: strip.hitTop + 3 }
+                PathLine { x: strip.rightBottom - 3; y: strip.hitTop + strip.hitHeight - 3 }
+                PathLine { x: strip.leftBottom + 3; y: strip.hitTop + strip.hitHeight - 3 }
+                PathLine { x: strip.leftTop + 3; y: strip.hitTop + 3 }
+            }
+        }
     }
 
     Item {
@@ -409,88 +593,50 @@ Item {
         }
 
         Item {
-            id: leftMenuGroup
             objectName: root.theme.active ? "dohnaHomeLeftMenuGroup" : ""
-            x: -86
-            y: 55
-            rotation: 14
+            readonly property real travel: root.menuProgress * (560 + root.menuOverscan)
+            x: -86 - travel * Math.cos(root.menuAngleRadians)
+            y: 55 - travel * Math.sin(root.menuAngleRadians)
+            rotation: root.menuAngle
             transformOrigin: Item.TopLeft
             z: 10
+            enabled: root.menuInteractive
 
             Repeater {
                 model: [
-                    { key: "capture", action: "CAPTURE", label: "画面捕获", hitWidth: 523, hitY: 16 },
-                    { key: "ocr", action: "OCR", label: "文字识别", hitWidth: 529, hitY: 0 },
-                    { key: "translation", action: "TRANSLATION", label: "译文设置", hitWidth: 535, hitY: 0 },
-                    { key: "overlay", action: "OVERLAY", label: "字幕叠加", hitWidth: 541, hitY: 0 }
+                    { key: "capture", action: "CAPTURE", label: "画面捕获", rightTop: 531, rightBottom: 516, hitTop: 16 },
+                    { key: "ocr", action: "OCR", label: "文字识别", rightTop: 529, rightBottom: 511, hitTop: 0 },
+                    { key: "translation", action: "TRANSLATION", label: "译文设置", rightTop: 535, rightBottom: 517, hitTop: 0 },
+                    { key: "overlay", action: "OVERLAY", label: "字幕叠加", rightTop: 541, rightBottom: 523, hitTop: 0 }
                 ]
-                delegate: Item {
+                delegate: MenuStrip {
                     required property int index
                     required property var modelData
-                    id: menuItem
-                    property real motionShift: root.workbench.reducedMotion ? 0
-                                               : menuButton.pressed ? 11
-                                               : menuButton.hovered ? 5 : 0
-                    x: 0
-                    y: index * 53 - (modelData.key === "capture" ? 16 : 0)
+                    menuKey: modelData.key
+                    label: modelData.label
+                    themeActive: root.theme.active
+                    selected: modelData.action === root.pendingMenuAction
+                    y: index * 53 - hitTop
                     width: 560
-                    height: modelData.key === "capture" ? 68 : 50
-                    z: 0
-                    Behavior on motionShift {
-                        enabled: !root.workbench.reducedMotion && root.skinPresented
-                        NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
-                    }
-                    Image {
-                        objectName: root.theme.active
-                                     ? "dohnaHomeMenuArtwork_" + menuItem.modelData.key : ""
-                        x: menuItem.motionShift
-                        y: 0
-                        width: parent.width
-                        height: parent.height
-                        source: "../assets/home/menu-" + menuItem.modelData.key + ".png"
-                        fillMode: Image.Stretch
-                        smooth: true
-                    }
-                    Rectangle {
-                        x: menuItem.motionShift
-                        y: menuItem.modelData.hitY
-                        width: menuItem.modelData.hitWidth
-                        height: 50
-                        color: "transparent"
-                        border.width: menuButton.activeFocus ? 2 : 0
-                        border.color: "#ffffff"
-                        z: 1
-                    }
-                    Button {
-                        id: menuButton
-                        objectName: root.theme.active
-                                     ? "dohnaHomeMenuButton_" + menuItem.modelData.key : ""
-                        x: 0
-                        y: menuItem.modelData.hitY
-                        width: menuItem.modelData.hitWidth
-                        height: 50
-                        hoverEnabled: true
-                        focusPolicy: Qt.StrongFocus
-                        checkable: menuItem.modelData.action !== "preferences"
-                        checked: menuItem.modelData.action === root.workbench.currentPage
-                        Accessible.name: menuItem.modelData.label
-                        Accessible.description: "打开" + menuItem.modelData.label + "页面"
-                        onClicked: root.navigateHomeAction(String(menuItem.modelData.action))
-                        background: Item { }
-                        contentItem: Item { }
-                    }
+                    height: modelData.key === "capture" ? 68 : hitHeight
+                    hitTop: modelData.hitTop
+                    hitHeight: 50
+                    rightTop: modelData.rightTop
+                    rightBottom: modelData.rightBottom
+                    onActivated: source => root.requestMenuAction(modelData.action, source)
                 }
             }
         }
 
         Item {
-            id: rightMenuGroup
             objectName: root.theme.active ? "dohnaHomeRightMenuGroup" : ""
-            x: 910
-            y: 438
-            rotation: 14
+            readonly property real travel: root.menuProgress * (475 + root.menuOverscan)
+            x: 910 + travel * Math.cos(root.menuAngleRadians)
+            y: 438 + travel * Math.sin(root.menuAngleRadians)
+            rotation: root.menuAngle
             transformOrigin: Item.TopLeft
             z: 10
+            enabled: root.menuInteractive
 
             Repeater {
                 model: [
@@ -498,63 +644,19 @@ Item {
                     { key: "settings", action: "SETTINGS", label: "高级设置" },
                     { key: "preferences", action: "preferences", label: "工作台偏好" }
                 ]
-                delegate: Item {
+                delegate: MenuStrip {
                     required property int index
                     required property var modelData
-                    id: menuItem
-                    property real motionShift: root.workbench.reducedMotion ? 0
-                                               : menuButton.pressed ? 11
-                                               : menuButton.hovered ? 5 : 0
-                    x: 0
+                    menuKey: modelData.key
+                    label: modelData.label
+                    themeActive: root.theme.active
+                    selected: modelData.action === root.pendingMenuAction
                     y: index * 69
                     width: 475
                     height: 64
-                    z: 0
-                    Behavior on motionShift {
-                        enabled: !root.workbench.reducedMotion && root.skinPresented
-                        NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
-                    }
-                    Image {
-                        objectName: root.theme.active
-                                     ? "dohnaHomeMenuArtwork_" + menuItem.modelData.key : ""
-                        x: menuItem.motionShift
-                        y: 0
-                        width: parent.width
-                        height: parent.height
-                        source: "../assets/home/menu-" + menuItem.modelData.key + ".png"
-                        fillMode: Image.Stretch
-                        smooth: true
-                    }
-                    Rectangle {
-                        x: menuButton.x + menuItem.motionShift
-                        y: 0
-                        width: menuButton.width
-                        height: 64
-                        color: "transparent"
-                        border.width: menuButton.activeFocus ? 2 : 0
-                        border.color: "#ffffff"
-                        z: 1
-                    }
-                    Button {
-                        id: menuButton
-                        objectName: root.theme.active
-                                     ? "dohnaHomeMenuButton_" + menuItem.modelData.key : ""
-                        x: 29 + menuItem.index * 9
-                        y: 0
-                        width: 446 - menuItem.index * 9
-                        height: 64
-                        hoverEnabled: true
-                        focusPolicy: Qt.StrongFocus
-                        checkable: menuItem.modelData.action !== "preferences"
-                        checked: menuItem.modelData.action === root.workbench.currentPage
-                        Accessible.name: menuItem.modelData.label
-                        Accessible.description: menuItem.modelData.action === "preferences"
-                                                ? "打开工作台偏好"
-                                                : "打开" + menuItem.modelData.label + "页面"
-                        onClicked: root.navigateHomeAction(String(menuItem.modelData.action))
-                        background: Item { }
-                        contentItem: Item { }
-                    }
+                    leftTop: 29 + index * 9
+                    leftBottom: 6 + index * 9
+                    onActivated: source => root.requestMenuAction(modelData.action, source)
                 }
             }
         }

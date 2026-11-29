@@ -524,9 +524,12 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
         QPointF(preferences_button.width() / 2, preferences_button.height() / 2),
     ).toPoint()
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=preferences_point)
-    app.processEvents()
     preferences_dialog = window.findChild(QObject, "refraPreferencesDialog")
-    assert preferences_dialog is not None and preferences_dialog.property("visible") is True
+    assert preferences_dialog is not None
+    preferences_deadline = time.monotonic() + 1
+    while not preferences_dialog.property("visible") and time.monotonic() < preferences_deadline:
+        QTest.qWait(10)
+    assert preferences_dialog.property("visible") is True
     skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
     assert skin_selector is not None and skin_selector.isVisible()
     selector_center = skin_selector.mapToScene(
