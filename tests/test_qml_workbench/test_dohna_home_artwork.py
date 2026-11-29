@@ -432,19 +432,36 @@ def test_sakuya_tea_flashes_once_and_reduced_motion_stays_on_catch_pose() -> Non
 
 
 def test_sakuya_timer_stops_on_leave_and_a_new_variant_selection_restarts_it() -> None:
-    app, engine, window, artwork, component = _create_scene()
+    app, engine, window, artwork, component = _create_scene(scene_presented=False)
     try:
         artwork.setProperty("variant", "sakuya-tea")
         timer = artwork.findChild(QObject, "dohnaHomeSakuyaOneShot")
-        assert timer is not None and timer.property("running") is True
+        assert timer is not None and timer.property("running") is False
+        assert artwork.property("sakuyaSequenceConsumed") is False
+
+        # Selecting the variant before the stage is presented must not start or
+        # consume its single appearance.
+        QTest.qWait(1100)
+        app.processEvents()
+        assert timer.property("running") is False
+        assert artwork.property("sakuyaSequenceConsumed") is False
+
+        artwork.setProperty("scenePresented", True)
+        assert timer.property("running") is True
+        assert artwork.property("sakuyaSpill") is True
+        assert artwork.property("sakuyaSequenceConsumed") is True
+        QTest.qWait(100)
 
         artwork.setProperty("scenePresented", False)
         assert timer.property("running") is False
-        assert artwork.property("sakuyaSequenceFinished") is False
+        assert artwork.property("sakuyaSpill") is False
+        assert artwork.property("sakuyaSequenceFinished") is True
         artwork.setProperty("scenePresented", True)
-        assert artwork.property("sakuyaSpill") is True
-        assert timer.property("running") is True
+        assert artwork.property("sakuyaSpill") is False
+        assert timer.property("running") is False
 
+        # Changing to another variant and selecting Sakuya again starts a new
+        # appearance round; ordinary page re-entry above did not.
         artwork.setProperty("variant", "normal")
         assert timer.property("running") is False
         artwork.setProperty("variant", "sakuya-tea")
@@ -455,12 +472,20 @@ def test_sakuya_timer_stops_on_leave_and_a_new_variant_selection_restarts_it() -
 
 
 def test_sakuya_reduced_motion_enters_directly_at_catch_without_replaying() -> None:
-    app, engine, window, artwork, component = _create_scene(motion_enabled=False)
+    app, engine, window, artwork, component = _create_scene(
+        motion_enabled=False,
+        scene_presented=False,
+    )
     try:
         artwork.setProperty("variant", "sakuya-tea")
         timer = artwork.findChild(QObject, "dohnaHomeSakuyaOneShot")
         assert timer is not None
+        assert timer.property("running") is False
+        assert artwork.property("sakuyaSequenceConsumed") is False
+
+        artwork.setProperty("scenePresented", True)
         assert artwork.property("sakuyaSpill") is False
+        assert artwork.property("sakuyaSequenceConsumed") is True
         assert artwork.property("sakuyaSequenceFinished") is True
         assert timer.property("running") is False
 

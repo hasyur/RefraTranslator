@@ -6,11 +6,12 @@ Item {
     readonly property int designWidth: 1280
     readonly property int designHeight: 820
     property bool motionEnabled: true
-    property bool scenePresented: true
+    property bool scenePresented: false
     property string variant: "normal"
     property real pointerX: 0.5
     property real pointerY: 0.5
     property bool sakuyaSpill: false
+    property bool sakuyaSequenceConsumed: false
     property bool sakuyaSequenceFinished: false
 
     objectName: "dohnaHomeArtwork"
@@ -33,8 +34,10 @@ Item {
     }
 
     function startSakuyaSequence() {
-        if (root.variant !== "sakuya-tea" || !root.scenePresented)
+        if (root.variant !== "sakuya-tea" || !root.scenePresented || !root.visible
+                || root.sakuyaSequenceConsumed)
             return
+        root.sakuyaSequenceConsumed = true
         if (!root.motionEnabled) {
             sakuyaTimer.stop()
             root.sakuyaSpill = false
@@ -75,6 +78,7 @@ Item {
             if (variant === "sakuya-tea" && scenePresented && visible) {
                 sakuyaTimer.stop()
                 sakuyaSpill = false
+                sakuyaSequenceConsumed = true
                 sakuyaSequenceFinished = true
             }
         }
@@ -84,8 +88,10 @@ Item {
         if (!scenePresented) {
             resetPointer()
             sakuyaTimer.stop()
-            if (variant === "sakuya-tea" && !sakuyaSequenceFinished)
+            if (variant === "sakuya-tea" && sakuyaSequenceConsumed) {
                 sakuyaSpill = false
+                sakuyaSequenceFinished = true
+            }
         } else {
             startSakuyaSequence()
         }
@@ -95,8 +101,10 @@ Item {
         if (!visible) {
             resetPointer()
             sakuyaTimer.stop()
-            if (variant === "sakuya-tea" && !sakuyaSequenceFinished)
+            if (variant === "sakuya-tea" && sakuyaSequenceConsumed) {
                 sakuyaSpill = false
+                sakuyaSequenceFinished = true
+            }
         } else if (motionEnabled && variant === "sakuya-tea") {
             startSakuyaSequence()
         }
@@ -104,6 +112,7 @@ Item {
 
     onVariantChanged: {
         sakuyaTimer.stop()
+        sakuyaSequenceConsumed = false
         sakuyaSequenceFinished = false
         if (variant === "sakuya-tea") {
             startSakuyaSequence()
