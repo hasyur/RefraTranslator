@@ -2343,7 +2343,8 @@ def test_run_keeps_config_duration_and_probe_compatibility(
             calls["controller_shutdown"] = calls.get("controller_shutdown", 0) + 1
 
     class HostStub:
-        def __init__(self, controller, *, application) -> None:
+        def __init__(self, controller, *, application, dohna_home) -> None:
+            assert dohna_home == "normal"
             calls["host"] = (controller, application)
             self.window = object()
 

@@ -82,6 +82,21 @@ def test_gui_parser_accepts_windows_logon_startup_mode() -> None:
     assert args.startup is True
 
 
+@pytest.mark.parametrize("variant", ["normal", "cirno-fumo", "sakuya-tea"])
+def test_gui_launches_the_requested_dohna_home(monkeypatch, variant):
+    from game_screen_translator.gui import qml_workbench
+
+    options = {}
+
+    def capture(config, **kwargs):
+        options.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(qml_workbench, "run", capture)
+    assert main(["gui", "--dohna-home", variant]) == 0
+    assert options.get("dohna_home", "normal") == variant
+
+
 @pytest.mark.parametrize(
     "arguments",
     (

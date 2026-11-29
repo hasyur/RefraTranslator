@@ -293,6 +293,7 @@ class QmlWorkbenchHost(QObject):
         *,
         application: QApplication | None = None,
         qml_path: Path | None = None,
+        dohna_home: str = "normal",
         engine_factory: Callable[[QObject], QQmlApplicationEngine] = QQmlApplicationEngine,
         selector_factory: Callable[[QScreen], RegionSelector] = RegionSelector,
         theme_applier: (
@@ -313,6 +314,7 @@ class QmlWorkbenchHost(QObject):
         self._controller = controller
         self._engine_factory = engine_factory
         self._source_path = (qml_path or _DEFAULT_QML_PATH).resolve()
+        self._dohna_home = dohna_home
         self._skin_sources = _SkinQmlSources(self._source_path.parent)
         self._selector_factory = selector_factory
         self._theme_applier = theme_applier or _apply_workbench_window_theme
@@ -395,6 +397,8 @@ class QmlWorkbenchHost(QObject):
         if isinstance(engine, QQmlApplicationEngine):
             engine.addUrlInterceptor(self._skin_sources)
         engine.rootContext().setContextProperty(_CONTEXT_PROPERTY, self._controller)
+        if self._dohna_home != "normal":
+            engine.setInitialProperties({"dohnaHomeVariant": self._dohna_home})
         engine.load(QUrl.fromLocalFile(str(self._source_path)))
         roots = engine.rootObjects()
         if len(roots) != 1 or not isinstance(roots[0], QQuickWindow):
@@ -768,6 +772,7 @@ def run(
     duration_seconds: float | None = None,
     probe_ocr_devices: bool = True,
     startup: bool = False,
+    dohna_home: str = "normal",
 ) -> int:
     """Run the native QML workbench with bounded test/probe controls."""
 
@@ -786,7 +791,7 @@ def run(
         probe_ocr_devices=probe_ocr_devices,
     )
     try:
-        host = QmlWorkbenchHost(controller, application=app)
+        host = QmlWorkbenchHost(controller, application=app, dohna_home=dohna_home)
     except Exception:
         controller.shutdown()
         raise

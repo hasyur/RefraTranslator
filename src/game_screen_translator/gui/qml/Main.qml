@@ -22,6 +22,7 @@ ApplicationWindow {
     readonly property var boundWorkbench: workbench
     // qmllint enable unqualified
     property bool startPreludePending: false
+    property string dohnaHomeVariant: "normal"
     property string translationSideMode: "settings"
     property bool hotkeyRecording: false
     property var scrollPositions: ({})

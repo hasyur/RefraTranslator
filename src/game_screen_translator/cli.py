@@ -42,6 +42,10 @@ def _parser() -> argparse.ArgumentParser:
     gui = commands.add_parser("gui", help="打开图形化 Profile、区域和启动管理器")
     gui.add_argument("--duration", type=float, help="指定秒数后自动关闭（用于测试）")
     gui.add_argument(
+        "--dohna-home", choices=("normal", "cirno-fumo", "sakuya-tea"),
+        default="normal", help="本次运行使用的 Dohna 首页画面",
+    )
+    gui.add_argument(
         "--startup",
         action="store_true",
         help="由 Windows 登录启动时静默进入托盘",
@@ -421,6 +425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.config,
                 duration_seconds=args.duration,
                 startup=args.startup,
+                dohna_home=args.dohna_home,
             )
         if args.command == "live":
             from game_screen_translator.live.runtime import run_live

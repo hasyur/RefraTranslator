@@ -10,6 +10,7 @@ def run_launcher(
     *,
     duration_seconds: float | None = None,
     startup: bool = False,
+    dohna_home: str = "normal",
 ) -> int:
     """Run the production QML workbench through the historical import path."""
 
@@ -18,6 +19,8 @@ def run_launcher(
     arguments = {"duration_seconds": duration_seconds}
     if startup:
         arguments["startup"] = True
+    if dohna_home != "normal":
+        arguments["dohna_home"] = dohna_home
     return run(config_path, **arguments)
 
 
