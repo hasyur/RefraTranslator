@@ -69,6 +69,7 @@ version = {attr = "game_screen_translator._version.__version__"}
   "qml/skins/dohna/pages/*.qml",
   "qml/skins/dohna/components/qmldir",
   "qml/skins/dohna/pages/qmldir",
+  "qml/skins/dohna/assets/home/*.png",
 ]
 
 [tool.pytest.ini_options]
