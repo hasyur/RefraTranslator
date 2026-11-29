@@ -1549,8 +1549,7 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
             app.processEvents()
             hero_button = _find_quick_item(window, f"refraDarkNavigationButton{index}")
             assert hero_button is not None and hero_button.isVisible()
-            expected_tilt = -3.8 if index % 2 == 0 else -5.7
-            assert hero_button.property("rotation") == pytest.approx(expected_tilt)
+            assert hero_button.property("rotation") == pytest.approx(-5)
             slot = _find_quick_item(window, f"refraDarkNavigationSlot{index}")
             assert slot is not None
             assert hero_button.height() == pytest.approx(slot.height())

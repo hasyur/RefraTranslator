@@ -400,7 +400,7 @@ Item {
                     objectName: root.theme.active ? "refraDarkNavigationSlot" + index : ""
                     required property int index
                     x: homeCanvas.width * root.p3MenuOffsetFractions[index]
-                    y: homeCanvas.height * (0.101 + index * 0.069)
+                    y: homeCanvas.height * (0.094 + index * 0.073)
                     width: homeCanvas.width * (index === 7 ? 0.48 : 0.51)
                     height: homeCanvas.height * 0.071
                 }

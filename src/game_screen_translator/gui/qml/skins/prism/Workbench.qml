@@ -923,8 +923,7 @@ Item {
                 targetWidth: root.navigationTargetBounds(index, root.navigationGeometryRevision).width
                 targetHeight: root.navigationTargetBounds(index, root.navigationGeometryRevision).height
                 targetPresentation: root.navigationTargetIsHero ? 1 : 0
-                targetTilt: root.navigationTargetIsHero
-                             ? (index % 2 === 0 ? -3.8 : -5.7)
+                targetTilt: root.navigationTargetIsHero ? -5
                              : (index % 2 === 0 ? -4 : -6.2)
                 slashVisible: [0, 1, 3, 5].indexOf(index) >= 0
                 number: String(index + 1).padStart(2, "0")

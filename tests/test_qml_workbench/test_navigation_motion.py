@@ -14,10 +14,11 @@ from PySide6.QtCore import (
     QObject,
     QPoint,
     QPointF,
+    QRectF,
     Qt,
     Slot,
 )
-from PySide6.QtGui import QColor, QFont, QFontInfo
+from PySide6.QtGui import QColor, QFont, QFontInfo, QFontMetricsF, QPolygonF
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
@@ -1447,6 +1448,78 @@ def test_prism_navigation_highlight_follows_rendered_text_width(
         assert shape.width() < longer_width
         assert button.width() == hit_width
         assert controller.currentPage == "HOME"
+    finally:
+        host.shutdown()
+
+
+@pytest.mark.parametrize("theme_name", ("light", "dark"))
+def test_prism_home_navigation_highlights_clear_adjacent_lettering(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    theme_name: str,
+) -> None:
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app = _application()
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    controller = WorkbenchController(config_path, probe_ocr_devices=False)
+    controller.setSkin(SKIN_PRISM)
+    controller.setTheme(theme_name)
+    controller.setReducedMotion(True)
+    host = QmlWorkbenchHost(controller, application=app)
+    try:
+        host.show()
+        window = host.window
+        assert window is not None
+        names = [f"refraDarkNavigationButton{i}" for i in range(7)] + ["refraDarkPreferencesButton"]
+
+        def scene_polygon(item: QQuickItem, rectangle: QRectF) -> QPolygonF:
+            return QPolygonF([
+                item.mapToScene(point) for point in (
+                    rectangle.topLeft(), rectangle.topRight(),
+                    rectangle.bottomRight(), rectangle.bottomLeft(),
+                )
+            ])
+
+        def assert_clear(badge_index: int) -> None:
+            button = buttons[badge_index]
+            for layer in ("prismNavigationHeroActiveWedge", "prismNavigationHeroMagentaWedge"):
+                badge = button.findChild(QQuickItem, layer)
+                assert badge is not None and badge.isVisible()
+                pad = badge.property("edgePadding")
+                outline = scene_polygon(badge, badge.boundingRect().adjusted(pad, pad, -pad, -pad))
+                for neighbor_index in (badge_index - 1, badge_index + 1):
+                    if not 0 <= neighbor_index < len(buttons):
+                        continue
+                    neighbor = buttons[neighbor_index]
+                    for label_name in ("navigationNumberLabel", "navigationTitleLabel", "navigationSubtitleLabel"):
+                        label = neighbor.findChild(QQuickItem, label_name)
+                        assert label is not None and label.isVisible()
+                        ink = QFontMetricsF(label.property("font")).tightBoundingRect(label.property("text"))
+                        ink.translate(0, label.property("baselineOffset"))
+                        assert outline.intersected(scene_polygon(label, ink)).isEmpty(), (
+                            size, layer, names[badge_index], names[neighbor_index], label_name
+                        )
+
+        for size in ((980, 700), (1100, 700), (1280, 820), (1551, 1014)):
+            window.resize(*size)
+            window.contentItem().forceActiveFocus()
+            QTest.mouseMove(window, QPoint(size[0] - 15, size[1] - 15))
+            QTest.qWait(50)
+            buttons = [_find_quick_item(window, name) for name in names]
+            assert all(button is not None and button.isVisible() for button in buttons)
+            assert_clear(0)
+            for index, button in enumerate(buttons):
+                button.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+                assert button.property("navigationHighlighted") is True
+                assert_clear(index)
+            window.contentItem().forceActiveFocus()
+            for index, button in enumerate(buttons):
+                center = button.mapToScene(button.boundingRect().center()).toPoint()
+                QTest.mouseMove(window, center)
+                app.processEvents()
+                assert button.property("hovered") is True
+                assert_clear(index)
     finally:
         host.shutdown()
 

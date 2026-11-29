@@ -31,6 +31,13 @@ Button {
         navigationSubtitleLabel.x + Math.min(navigationSubtitleLabel.width, navigationSubtitleLabel.contentWidth)
     )
     readonly property real navigationHighlightWidth: navigationTextRight + 24 + 12 * navigationHeroProgress
+    // Keep both layers within the title's ink plus padding. The common
+    // navigation tilt then keeps adjacent rows clear at short window heights.
+    readonly property real heroPlatePad: Math.max(3, navigationHeroFontSize * 0.08)
+    readonly property real heroPlateTop: contentItem.y + navigationTitleLabel.y
+                                         + navigationTitleLabel.baselineOffset
+                                         + navigationTitleLabel.inkBounds.y - heroPlatePad
+    readonly property real heroPlateHeight: navigationTitleLabel.inkBounds.height + 2 * heroPlatePad
     function navigationTextCoolColor() {
         const progress = Math.max(0, Math.min(1, root.navigationHeroProgress))
         const base = root.theme.text
@@ -213,6 +220,7 @@ Button {
         Text {
             id: navigationTitleLabel
             objectName: root.theme.active ? ("navigationTitleLabel") : ""
+            readonly property rect inkBounds: navigationHeroTitleMetrics.tightBoundingRect
             readonly property real horizontalScale: 1 - 0.18 * root.navigationHeroProgress
             readonly property real visualWidth: Math.min(width, contentWidth) * horizontalScale
             visible: root.navigation
@@ -506,10 +514,9 @@ Button {
             opacity: root.navigationHeroProgress
             readonly property real edgePadding: 4
             x: 13 - edgePadding
-            y: 3 - edgePadding
+            y: root.heroPlateTop + 1 - edgePadding
             width: root.navigationHighlightWidth + edgePadding * 2
-            height: parent.height + 9 + edgePadding * 2
-            rotation: -2.2
+            height: root.heroPlateHeight + edgePadding * 2
             preferredRendererType: Shape.CurveRenderer
             layer.enabled: true
             layer.smooth: true
@@ -550,10 +557,9 @@ Button {
             opacity: root.navigationHeroProgress
             readonly property real edgePadding: 4
             x: 3 - edgePadding
-            y: -5 - edgePadding
+            y: root.heroPlateTop - edgePadding
             width: root.navigationHighlightWidth + edgePadding * 2
-            height: parent.height + 10 + edgePadding * 2
-            rotation: -2.2
+            height: root.heroPlateHeight + edgePadding * 2
             preferredRendererType: Shape.CurveRenderer
             layer.enabled: true
             layer.smooth: true
