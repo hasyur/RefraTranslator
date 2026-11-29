@@ -1,202 +1,242 @@
 import QtQuick
 import QtQuick.Shapes
 
-// Static, decorative layers for the Prism HOME stage. The profile and
-// logo art sit above this layer; it has no input handlers or business state.
 Item {
     id: root
 
     required property bool dark
     required property real prismTipX
     required property real prismTipY
+    property real startTopY: height * 0.68
+
     objectName: "prismHomeBackdrop"
     enabled: false
     clip: true
 
-    readonly property real edgeTop: width < 1100 ? 0.66 : 0.73
-    readonly property real edgeBottom: width < 1100 ? 0.50 : 0.53
-    readonly property real edgeSpan: edgeTop - edgeBottom
-    readonly property real stageHeight: height
-    readonly property real scatterOriginX: prismTipX
-    readonly property real scatterOriginY: prismTipY
-    readonly property real scatterEndX: width + 1
-    readonly property real scatterEndY: stageHeight * 0.915
-    readonly property real scatterCenterX: (scatterOriginX + scatterEndX) * 0.5
-    readonly property real scatterCenterY: (scatterOriginY + scatterEndY) * 0.5
-    readonly property real scatterDeltaX: scatterEndX - scatterOriginX
-    readonly property real scatterDeltaY: scatterEndY - scatterOriginY
-    readonly property real scatterLength: Math.max(1, Math.sqrt(scatterDeltaX * scatterDeltaX
-                                                                + scatterDeltaY * scatterDeltaY))
-    readonly property real scatterNormalX: -scatterDeltaY / scatterLength
-    readonly property real scatterNormalY: scatterDeltaX / scatterLength
-    readonly property real scatterHalfSpan: stageHeight * 0.38
+    readonly property real cutLeftY: height * 0.79
+    readonly property real cutFootX: width * 0.27
+    readonly property real cutFootY: height + 1
+    readonly property real cutShoulderX: width * 0.66
+    readonly property real cutShoulderY: height * 0.785
+    readonly property real fanEndY: Math.max(prismTipY + height * 0.08,
+                                              Math.min(startTopY, height))
+    readonly property real fanLeftX: prismTipX - width * 0.145
+    readonly property real fanRightX: prismTipX + width * 0.17
 
     Rectangle {
         anchors.fill: parent
-        color: root.dark ? "#071a42" : "#f6f9ff"
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: root.dark ? "#020e48" : "#f5f8ff" }
+            GradientStop { position: 0.58; color: root.dark ? "#03104e" : "#f1f6ff" }
+            GradientStop { position: 1.0; color: root.dark ? "#020e46" : "#f5f8ff" }
+        }
     }
 
-    // The main field cuts down from the top-right and carries a blue spectrum
-    // that changes across both axes instead of reading as a flat panel.
     Shape {
         objectName: "prismHomeBlueField"
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
+
         ShapePath {
-            strokeColor: "transparent"
-            fillGradient: LinearGradient {
-                x1: root.width * 0.50
-                y1: root.stageHeight
-                x2: root.width * 0.91
-                y2: 0
-                GradientStop { position: 0.0; color: root.dark ? "#10366f" : "#33a2ff" }
-                GradientStop { position: 0.42; color: root.dark ? "#0b2a60" : "#187dff" }
-                GradientStop { position: 0.76; color: root.dark ? "#12479a" : "#075fff" }
-                GradientStop { position: 1.0; color: root.dark ? "#0a2a67" : "#0754ec" }
+            strokeWidth: -1
+            fillGradient: RadialGradient {
+                centerX: root.prismTipX; centerY: root.prismTipY
+                centerRadius: root.height * 0.52
+                focalX: centerX; focalY: centerY
+                GradientStop { position: 0.0; color: root.dark ? "#9d002bb9" : "#6077b6ff" }
+                GradientStop { position: 0.48; color: root.dark ? "#430028a5" : "#2377b6ff" }
+                GradientStop { position: 1.0; color: "#000028a5" }
             }
-            startX: root.width * root.edgeTop
-            startY: 0
-            PathLine { x: root.width + 2; y: 0 }
-            PathLine { x: root.width + 2; y: root.stageHeight + 2 }
-            PathLine { x: root.width * root.edgeBottom; y: root.stageHeight + 2 }
-            PathLine { x: root.width * root.edgeTop; y: 0 }
+            startX: 0; startY: 0
+            PathLine { x: root.width; y: 0 }
+            PathLine { x: root.width; y: root.height }
+            PathLine { x: 0; y: root.height }
+            PathLine { x: 0; y: 0 }
+        }
+
+        // The main cut crosses the width of the page and continues below the menu.
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: LinearGradient {
+                x1: root.prismTipX; y1: root.prismTipY
+                // Measure across the cut, perpendicular to the edge nearest START.
+                x2: x1 - (root.cutShoulderY - root.prismTipY) * 0.86
+                y2: y1 + (root.cutShoulderX - root.prismTipX) * 0.86
+                GradientStop { position: 0.0; color: "#00031a70" }
+                GradientStop { position: 0.12; color: root.dark ? "#37031a70" : "#2966a4ff" }
+                GradientStop { position: 0.46; color: root.dark ? "#cf041f8e" : "#82599bff" }
+                GradientStop { position: 0.70; color: root.dark ? "#a0041872" : "#5c73aaff" }
+                GradientStop { position: 1.0; color: root.dark ? "#40001067" : "#28b8d2ff" }
+            }
+            startX: 0; startY: root.cutLeftY
+            PathLine { x: root.prismTipX; y: root.prismTipY }
+            PathLine { x: root.cutShoulderX; y: root.cutShoulderY }
+            PathLine { x: root.cutFootX; y: root.cutFootY }
+            PathLine { x: 0; y: root.cutFootY }
+            PathLine { x: 0; y: root.cutLeftY }
         }
     }
 
-    // The gradient crosses the slanted edge at a right angle. Its cyan center
-    // fades on both sides before reaching the clipping edge of this shape.
-    Shape {
-        objectName: "prismHomeEdgeGlow"
-        anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: "transparent"
-            fillGradient: LinearGradient {
-                x1: root.width * (root.edgeTop + root.edgeBottom) * 0.5 - root.stageHeight * 0.5
-                y1: root.stageHeight * 0.5 - root.width * root.edgeSpan * 0.5
-                x2: root.width * (root.edgeTop + root.edgeBottom) * 0.5 + root.stageHeight * 0.5
-                y2: root.stageHeight * 0.5 + root.width * root.edgeSpan * 0.5
-                GradientStop { position: 0.0; color: "#00bcefff" }
-                GradientStop { position: 0.34; color: "#00bcefff" }
-                GradientStop { position: 0.5; color: root.dark ? "#3b72cfff" : "#5acaf0ff" }
-                GradientStop { position: 0.66; color: "#00bcefff" }
-                GradientStop { position: 1.0; color: "#00bcefff" }
-            }
-            startX: root.width * (root.edgeTop - 0.18)
-            startY: 0
-            PathLine { x: root.width * (root.edgeTop + 0.18); y: 0 }
-            PathLine { x: root.width * (root.edgeBottom + 0.18); y: root.stageHeight }
-            PathLine { x: root.width * (root.edgeBottom - 0.18); y: root.stageHeight }
-            PathLine { x: root.width * (root.edgeTop - 0.18); y: 0 }
-        }
-    }
-
-    // Long, transparent facets give the blue field depth without adding
-    // borders or card-like blocks behind the real HOME controls.
     Shape {
         objectName: "prismHomeBlueFacets"
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
+
+        // The upper-right face and the long lower face meet at the same optical point.
         ShapePath {
-            strokeColor: "transparent"
+            strokeWidth: -1
             fillGradient: LinearGradient {
-                x1: root.width * 0.7; y1: 0
-                x2: root.width * 0.7; y2: root.stageHeight
-                GradientStop { position: 0.0; color: "#00168bff" }
-                GradientStop { position: 0.22; color: root.dark ? "#0c168bff" : "#0f61adff" }
-                GradientStop { position: 0.68; color: root.dark ? "#17168bff" : "#1877c8ff" }
-                GradientStop { position: 0.92; color: root.dark ? "#09168bff" : "#0c77c8ff" }
-                GradientStop { position: 1.0; color: "#00168bff" }
+                x1: root.width * 0.91; y1: root.height * 0.035
+                x2: root.width; y2: root.height * 0.205
+                GradientStop { position: 0.0; color: root.dark ? "#d40e36ec" : "#7f4393ff" }
+                GradientStop { position: 0.30; color: root.dark ? "#7b0827a8" : "#46528fff" }
+                GradientStop { position: 0.72; color: root.dark ? "#460829a0" : "#35528fff" }
+                GradientStop { position: 1.0; color: root.dark ? "#ac0942ed" : "#77528fff" }
             }
-            startX: root.width * 0.79; startY: 0
-            PathLine { x: root.width * 0.87; y: 0 }
-            PathLine { x: root.width * 0.62; y: root.stageHeight }
-            PathLine { x: root.width * 0.54; y: root.stageHeight }
-            PathLine { x: root.width * 0.79; y: 0 }
-        }
-        ShapePath {
-            strokeColor: "transparent"
-            fillGradient: LinearGradient {
-                x1: root.width * 0.89; y1: 0
-                x2: root.width * 0.89; y2: root.stageHeight * 0.83
-                GradientStop { position: 0.0; color: "#00001b49" }
-                GradientStop { position: 0.24; color: root.dark ? "#11001b49" : "#0b004cff" }
-                GradientStop { position: 0.64; color: root.dark ? "#16001b49" : "#10004cff" }
-                GradientStop { position: 1.0; color: "#00001b49" }
-            }
-            startX: root.width * 0.89; startY: 0
+            startX: root.prismTipX; startY: root.prismTipY
+            PathLine { x: root.width * 0.977; y: 0 }
             PathLine { x: root.width + 1; y: 0 }
-            PathLine { x: root.width + 1; y: root.stageHeight * 0.83 }
-            PathLine { x: root.width * 0.76; y: root.stageHeight * 0.69 }
-            PathLine { x: root.width * 0.89; y: 0 }
+            PathLine { x: root.width + 1; y: root.height * 0.154 }
+            PathLine { x: root.prismTipX; y: root.prismTipY }
+        }
+
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: LinearGradient {
+                x1: root.prismTipX; y1: root.prismTipY
+                x2: root.width * 0.52; y2: root.height * 0.75
+                GradientStop { position: 0.0; color: root.dark ? "#8c0068ff" : "#614197ff" }
+                GradientStop { position: 0.31; color: root.dark ? "#710026f4" : "#414183ff" }
+                GradientStop { position: 0.72; color: root.dark ? "#1d001b9a" : "#164183ff" }
+                GradientStop { position: 1.0; color: "#00001b9a" }
+            }
+            startX: 0; startY: root.cutLeftY
+            PathLine { x: root.prismTipX; y: root.prismTipY }
+            PathLine { x: root.width * 0.535; y: root.height * 0.70 }
+            PathLine { x: 0; y: root.height * 0.89 }
+            PathLine { x: 0; y: root.cutLeftY }
         }
     }
 
-    // The lower diagonal answers the broad facet in the reference image and
-    // begins below the last menu row, keeping its lettering unobstructed.
     Shape {
         objectName: "prismHomeLowerFacet"
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
+
         ShapePath {
-            strokeColor: "transparent"
-            fillGradient: LinearGradient {
-                x1: root.width * 0.33
-                y1: root.stageHeight
-                x2: root.width
-                y2: root.stageHeight * 0.78
-                GradientStop { position: 0.0; color: root.dark ? "#123166" : "#86caff" }
-                GradientStop { position: 0.58; color: root.dark ? "#0d397e" : "#55adff" }
-                GradientStop { position: 1.0; color: root.dark ? "#0a2a67" : "#0b62f6" }
+            strokeWidth: -1
+            fillGradient: RadialGradient {
+                centerX: root.width * 0.55; centerY: root.height * 0.86
+                centerRadius: root.height * 0.21
+                focalX: centerX; focalY: centerY
+                GradientStop { position: 0.0; color: root.dark ? "#9c0034f5" : "#63528fff" }
+                GradientStop { position: 0.49; color: root.dark ? "#420020d0" : "#30528fff" }
+                GradientStop { position: 1.0; color: "#000020d0" }
             }
-            startX: root.width * 0.34; startY: root.stageHeight + 1
-            PathLine { x: root.width * 0.84; y: root.stageHeight * 0.78 }
-            PathLine { x: root.width + 1; y: root.stageHeight * 0.94 }
-            PathLine { x: root.width + 1; y: root.stageHeight + 1 }
-            PathLine { x: root.width * 0.34; y: root.stageHeight + 1 }
+            startX: root.width * 0.19; startY: root.cutFootY
+            PathLine { x: root.cutShoulderX; y: root.cutShoulderY - root.height * 0.06 }
+            PathLine { x: root.cutShoulderX; y: root.cutShoulderY }
+            PathLine { x: root.cutFootX; y: root.cutFootY }
+            PathLine { x: root.width * 0.19; y: root.cutFootY }
         }
     }
 
-    // A quiet blue wash fades along the broad lower fan. A second gradient
-    // crosses the fan so its center catches the light while both edges fade.
     Shape {
         objectName: "prismHomeScatteredLight"
         anchors.fill: parent
-        readonly property real rayOriginX: root.scatterOriginX
-        readonly property real rayOriginY: root.scatterOriginY
         preferredRendererType: Shape.CurveRenderer
+        readonly property real rayOriginX: root.prismTipX
+        readonly property real rayOriginY: root.prismTipY
+
         ShapePath {
-            strokeColor: "transparent"
+            strokeWidth: -1
             fillGradient: LinearGradient {
-                x1: root.scatterOriginX; y1: root.scatterOriginY
-                x2: root.width * 1.04; y2: root.stageHeight * 0.96
-                GradientStop { position: 0.0; color: root.dark ? "#0e00a9ff" : "#1600bfff" }
-                GradientStop { position: 0.24; color: root.dark ? "#16008dff" : "#1b178fff" }
-                GradientStop { position: 0.72; color: root.dark ? "#0c0065d9" : "#10005fd9" }
-                GradientStop { position: 1.0; color: "#00005fd9" }
+                x1: root.prismTipX; y1: root.prismTipY
+                x2: root.prismTipX; y2: root.fanEndY
+                GradientStop { position: 0.0; color: root.dark ? "#a00066ff" : "#7a237dff" }
+                GradientStop { position: 0.36; color: root.dark ? "#8d0057e5" : "#622b83ff" }
+                GradientStop { position: 0.72; color: root.dark ? "#810f23b6" : "#4e446aff" }
+                GradientStop { position: 1.0; color: "#000f23b6" }
             }
-            startX: root.scatterOriginX; startY: root.scatterOriginY
-            PathLine { x: root.width + 1; y: root.stageHeight * 0.82 }
-            PathLine { x: root.width + 1; y: root.stageHeight * 1.01 }
-            PathLine { x: root.scatterOriginX; y: root.scatterOriginY }
+            startX: root.prismTipX; startY: root.prismTipY
+            PathLine { x: root.fanLeftX; y: root.fanEndY }
+            PathLine { x: root.fanRightX; y: root.fanEndY }
+            PathLine { x: root.prismTipX; y: root.prismTipY }
         }
+
         ShapePath {
-            strokeColor: "transparent"
-            fillGradient: LinearGradient {
-                x1: root.scatterCenterX - root.scatterNormalX * root.scatterHalfSpan
-                y1: root.scatterCenterY - root.scatterNormalY * root.scatterHalfSpan
-                x2: root.scatterCenterX + root.scatterNormalX * root.scatterHalfSpan
-                y2: root.scatterCenterY + root.scatterNormalY * root.scatterHalfSpan
-                GradientStop { position: 0.0; color: "#0000bfff" }
-                GradientStop { position: 0.42; color: "#0000bfff" }
-                GradientStop { position: 0.5; color: root.dark ? "#347fcfff" : "#4d7feaff" }
-                GradientStop { position: 0.58; color: "#0000bfff" }
-                GradientStop { position: 1.0; color: "#0000bfff" }
+            strokeWidth: -1
+            fillGradient: RadialGradient {
+                centerX: root.prismTipX + root.width * 0.105
+                centerY: root.prismTipY + (root.fanEndY - root.prismTipY) * 0.70
+                centerRadius: (root.fanEndY - root.prismTipY) * 0.30
+                focalX: centerX; focalY: centerY
+                GradientStop { position: 0.0; color: root.dark ? "#861f00bb" : "#726a41ea" }
+                GradientStop { position: 0.50; color: root.dark ? "#511f00bb" : "#415639db" }
+                GradientStop { position: 1.0; color: "#001f00bb" }
             }
-            startX: root.scatterOriginX; startY: root.scatterOriginY
-            PathLine { x: root.width + 1; y: root.stageHeight * 0.82 }
-            PathLine { x: root.width + 1; y: root.stageHeight * 1.01 }
-            PathLine { x: root.scatterOriginX; y: root.scatterOriginY }
+            startX: root.prismTipX; startY: root.prismTipY
+            PathLine { x: root.fanLeftX; y: root.fanEndY }
+            PathLine { x: root.fanRightX; y: root.fanEndY }
+            PathLine { x: root.prismTipX; y: root.prismTipY }
+        }
+    }
+
+    Shape {
+        objectName: "prismHomeEdgeGlow"
+        anchors.fill: parent
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: LinearGradient {
+                x1: root.prismTipX; y1: root.prismTipY
+                x2: root.prismTipX; y2: root.fanEndY
+                GradientStop { position: 0.0; color: root.dark ? "#721ab1ff" : "#5775b5ff" }
+                GradientStop { position: 0.56; color: root.dark ? "#743842ff" : "#57647eff" }
+                GradientStop { position: 1.0; color: "#003842ff" }
+            }
+            startX: root.prismTipX; startY: root.prismTipY
+            PathLine { x: root.fanLeftX; y: root.fanEndY }
+            PathLine { x: root.fanLeftX + root.width * 0.006; y: root.fanEndY }
+            PathLine { x: root.prismTipX; y: root.prismTipY }
+        }
+    }
+
+    Canvas {
+        id: halftone
+        objectName: "prismHomeHalftoneDots"
+        y: root.height * 0.26
+        width: root.width * 0.10
+        height: root.height * 0.40
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+
+        Connections {
+            target: root
+            function onDarkChanged() { halftone.requestPaint() }
+        }
+
+        onPaint: {
+            const context = getContext("2d")
+            const spacing = Math.max(4.5, Math.min(8, root.width / 225))
+            context.clearRect(0, 0, width, height)
+            context.fillStyle = root.dark ? "#06baff" : "#126dff"
+            for (let row = 0; row * spacing < height; row++) {
+                const y = row * spacing
+                const vertical = Math.pow(Math.sin(Math.PI * y / height), 1.6)
+                for (let x = (row * 0.37 % 1) * spacing; x < width; x += spacing) {
+                    const strength = vertical * Math.pow(1 - x / width, 2.25)
+                    if (strength < 0.08)
+                        break
+                    const radius = spacing * (0.065 + 0.11 * strength)
+                    context.globalAlpha = strength * (root.dark ? 0.94 : 0.59)
+                    context.beginPath()
+                    context.ellipse(x - radius, y - radius, radius * 2, radius * 2)
+                    context.fill()
+                }
+            }
+            context.globalAlpha = 1
         }
     }
 }
