@@ -21,7 +21,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QFontInfo, QFontMetricsF, QWheelEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression, QQmlProperty
-from PySide6.QtQuick import QQuickItem
+from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
 from game_screen_translator.config import load_config
@@ -78,6 +78,28 @@ def _assert_scroll_thumb_inside_track(bar: QQuickItem) -> None:
     assert math.isclose(origin.x() + thumb.width() / 2, track.width() / 2, abs_tol=0.1)
 
 
+def _open_preferences_from_home(
+    window: QQuickWindow,
+    app: QCoreApplication,
+    skin: str,
+) -> QObject:
+    button_name = (
+        "dohnaHomeMenuButton_preferences"
+        if skin == SKIN_DOHNA
+        else "refraDarkPreferencesButton"
+    )
+    button = _find_quick_item(window, button_name)
+    assert button is not None and button.isVisible() and button.isEnabled()
+    center = button.mapToScene(
+        QPointF(button.width() / 2, button.height() / 2),
+    ).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
+    app.processEvents()
+    dialog = window.findChild(QObject, "refraPreferencesDialog")
+    assert dialog is not None and dialog.property("visible") is True
+    return dialog
+
+
 @pytest.mark.parametrize("skin", (SKIN_PRISM, SKIN_DOHNA))
 @pytest.mark.parametrize("hover_ms", (100, 450))
 def test_combo_box_opening_cancels_pending_and_visible_setting_hints(
@@ -92,19 +114,9 @@ def test_combo_box_opening_cancels_pending_and_visible_setting_hints(
     try:
         controller.setTheme("dark")
         controller.setSkin(skin)
-        if skin == SKIN_PRISM:
-            preferences_button = _find_quick_item(window, "refraDarkPreferencesButton")
-            assert preferences_button is not None and preferences_button.isVisible()
-            button_center = preferences_button.mapToScene(
-                QPointF(preferences_button.width() / 2, preferences_button.height() / 2),
-            ).toPoint()
-            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=button_center)
-            app.processEvents()
-            selector = _find_quick_item(window, "refraHotkeyBehaviorSelector")
-            scroll = _find_quick_item(window, "refraPreferencesScroll")
-        else:
-            selector = _find_quick_item(window, "homeHotkeyBehaviorSelector")
-            scroll = _find_quick_item(window, "homeSecondaryScroll")
+        _open_preferences_from_home(window, app, skin)
+        selector = _find_quick_item(window, "refraHotkeyBehaviorSelector")
+        scroll = _find_quick_item(window, "refraPreferencesScroll")
         assert selector is not None and scroll is not None
         assert selector.isVisible()
         hint = _setting_hint_for_target(window, selector)
@@ -154,20 +166,11 @@ def test_open_combo_box_stays_above_delayed_label_hint(
     try:
         controller.setSkin(skin)
         controller.setTheme("light")
-        if skin == SKIN_PRISM:
-            preferences_button = _find_quick_item(window, "refraDarkPreferencesButton")
-            assert preferences_button is not None
-            assert QMetaObject.invokeMethod(preferences_button, "click") is True
-            app.processEvents()
-            selector = _find_quick_item(window, "refraHotkeyBehaviorSelector")
-            scroll = _find_quick_item(window, "refraPreferencesScroll")
-        else:
-            selector = _find_quick_item(window, "homeHotkeyBehaviorSelector")
-            scroll = _find_quick_item(window, "homeSecondaryScroll")
-            hint = window.findChild(QObject, "settingHint-home-hotkey-behavior-label")
+        _open_preferences_from_home(window, app, skin)
+        selector = _find_quick_item(window, "refraHotkeyBehaviorSelector")
+        scroll = _find_quick_item(window, "refraPreferencesScroll")
         assert selector is not None and scroll is not None
-        if skin == SKIN_PRISM:
-            hint = _setting_hint_for_target(window, selector)
+        hint = _setting_hint_for_target(window, selector)
         assert selector is not None and hint is not None and scroll is not None
         # A longer explanation wraps far enough to overlap the first menu option.
         hint.setProperty("description", str(hint.property("description")) * 3)
@@ -230,14 +233,8 @@ def test_real_skin_dropdown_highlight_uses_skin_specific_surface(
 
     window = host.window
     assert window is not None
-    if skin == SKIN_PRISM:
-        preferences_button = _find_quick_item(window, "refraDarkPreferencesButton")
-        assert preferences_button is not None and preferences_button.isVisible()
-        assert QMetaObject.invokeMethod(preferences_button, "click") is True
-        app.processEvents()
-        selector = _find_quick_item(window, "refraHomeSkinSelector")
-    else:
-        selector = _find_quick_item(window, "homeSkinSelector")
+    _open_preferences_from_home(window, app, skin)
+    selector = _find_quick_item(window, "refraHomeSkinSelector")
     theme = _active_theme(window)
     assert isinstance(selector, QQuickItem)
     assert theme is not None
@@ -1313,6 +1310,89 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
         QTest.qWait(80)
         theme = window.findChild(QObject, "dohnaTheme")
         pages = ("HOME", "CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS")
+
+        # HOME now uses its own full-canvas slanted menu. Exercise all seven
+        # real hit targets before checking the persistent inner-page sidebar.
+        home_stage = _find_quick_item(window, "dohnaHomeStage")
+        left_menu = _find_quick_item(window, "dohnaHomeLeftMenuGroup")
+        right_menu = _find_quick_item(window, "dohnaHomeRightMenuGroup")
+        assert home_stage is not None and home_stage.isVisible()
+        assert left_menu is not None and left_menu.isVisible()
+        assert right_menu is not None and right_menu.isVisible()
+        assert left_menu.property("rotation") == pytest.approx(14)
+        assert right_menu.property("rotation") == pytest.approx(14)
+        for key, page in (
+            ("capture", "CAPTURE"),
+            ("ocr", "OCR"),
+            ("translation", "TRANSLATION"),
+            ("overlay", "OVERLAY"),
+            ("cache", "CACHE"),
+            ("settings", "SETTINGS"),
+            ("preferences", None),
+        ):
+            assert controller.currentPage == "HOME"
+            home_button = _find_quick_item(window, f"dohnaHomeMenuButton_{key}")
+            assert home_button is not None and home_button.isVisible() and home_button.isEnabled()
+            hit_point = home_button.mapToScene(
+                QPointF(home_button.width() / 2, home_button.height() / 2),
+            ).toPoint()
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=hit_point)
+            app.processEvents()
+            if page is None:
+                preferences = window.findChild(QObject, "refraPreferencesDialog")
+                assert preferences is not None and preferences.property("visible") is True
+                accept = _find_quick_item(window, "refraPreferencesDialogAcceptButton")
+                assert accept is not None and accept.isVisible()
+                accept_point = accept.mapToScene(
+                    QPointF(accept.width() / 2, accept.height() / 2),
+                ).toPoint()
+                QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=accept_point)
+                app.processEvents()
+                assert preferences.property("visible") is False
+            else:
+                assert controller.currentPage == page
+                home_sidebar = _find_quick_item(window, "navigationButton0")
+                assert home_sidebar is not None and home_sidebar.isVisible()
+                home_point = home_sidebar.mapToScene(
+                    QPointF(home_sidebar.width() / 2, home_sidebar.height() / 2),
+                ).toPoint()
+                QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=home_point)
+                app.processEvents()
+                assert controller.currentPage == "HOME"
+
+        profile_button = _find_quick_item(window, "dohnaHomeProfileButton")
+        bottom_bar = _find_quick_item(window, "dohnaHomeBottomBar")
+        assert profile_button is not None and profile_button.isVisible()
+        assert bottom_bar is not None and bottom_bar.isVisible()
+        profile_origin = profile_button.mapToItem(home_stage, QPointF(0, 0))
+        bottom_origin = bottom_bar.mapToItem(home_stage, QPointF(0, 0))
+        assert profile_origin.y() + profile_button.height() <= bottom_origin.y()
+        profile_point = profile_button.mapToScene(
+            QPointF(profile_button.width() / 2, profile_button.height() / 2),
+        ).toPoint()
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=profile_point)
+        app.processEvents()
+        profile_overlay = _find_quick_item(window, "dohnaHomeProfileOverlay")
+        current_profile = _find_quick_item(window, "dohnaHomeChooseProfile_0")
+        assert profile_overlay is not None and profile_overlay.isVisible()
+        assert current_profile is not None and current_profile.isVisible()
+        profile_choice_point = current_profile.mapToScene(
+            QPointF(current_profile.width() / 2, current_profile.height() / 2),
+        ).toPoint()
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=profile_choice_point)
+        app.processEvents()
+        assert controller.currentProfileName == "测试游戏"
+        assert profile_overlay.isVisible() is False
+
+        home_capture = _find_quick_item(window, "dohnaHomeMenuButton_capture")
+        assert home_capture is not None and home_capture.isVisible()
+        home_capture_point = home_capture.mapToScene(
+            QPointF(home_capture.width() / 2, home_capture.height() / 2),
+        ).toPoint()
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=home_capture_point)
+        app.processEvents()
+        assert controller.currentPage == "CAPTURE"
+
         menu_edges = []
         for index, page in enumerate(pages):
             button = _find_quick_item(window, f"navigationButton{index}")
@@ -1360,19 +1440,39 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
                 assert right.x() > rail_right
                 assert 0 <= left.y() <= window.height()
                 assert 0 <= right.y() <= window.height()
-            # The extended strips respond even at the visible sidebar edges.
-            start = button.mapToScene(QPointF(0, button.height() / 2))
-            end = button.mapToScene(QPointF(button.width(), button.height() / 2))
-            for x in (rail_left + 1, rail_right - 1):
-                y = start.y() + (x - start.x()) * (end.y() - start.y()) / (end.x() - start.x())
-                point = QPointF(x, y)
-                QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=point.toPoint())
+            # Keep the HOME entry in the geometry checks, but exercise the
+            # inner-page hit strips here. Selecting HOME switches to the new
+            # full-canvas menu, so the remaining sidebar targets are checked
+            # before that switch.
+            if index > 0:
+                start = button.mapToScene(QPointF(0, button.height() / 2))
+                end = button.mapToScene(QPointF(button.width(), button.height() / 2))
+                for x in (rail_left + 1, rail_right - 1):
+                    y = start.y() + (x - start.x()) * (end.y() - start.y()) / (end.x() - start.x())
+                    point = QPointF(x, y)
+                    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=point.toPoint())
+                    app.processEvents()
+                    assert controller.currentPage == page
+            else:
+                home_point = button.mapToScene(
+                    QPointF(button.width() / 2, button.height() / 2),
+                ).toPoint()
+                QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=home_point)
                 app.processEvents()
-                assert controller.currentPage == page
+                assert controller.currentPage == "HOME"
             path = button.findChild(QObject, "prismNavigationDohnaPath")
             assert path.property("strokeWidth") == 0
             assert QColor(path.property("fillColor")) == QColor(theme.property("violet"))
             assert QColor(label.property("color")) == QColor(theme.property("ink"))
+            if index == 0:
+                home_capture = _find_quick_item(window, "dohnaHomeMenuButton_capture")
+                assert home_capture is not None and home_capture.isVisible()
+                home_capture_point = home_capture.mapToScene(
+                    QPointF(home_capture.width() / 2, home_capture.height() / 2),
+                ).toPoint()
+                QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=home_capture_point)
+                app.processEvents()
+                assert controller.currentPage == "CAPTURE"
 
         # Preserve the actual space between slanted edges, including layout
         # rounding, rather than retaining only the unrotated layout spacing.
@@ -2404,7 +2504,40 @@ def test_prism_profile_actions_remain_inside_status_band_after_dohna_round_trip(
             choose_skin_through_combo(prism_selector, Qt.Key.Key_Down)
             assert controller.skinPreference == SKIN_DOHNA
             assert window.width() >= window.minimumWidth()
-            dohna_selector = _find_quick_item(window, "homeSkinSelector")
+            stage = _find_quick_item(window, "dohnaHomeStage")
+            profile_button = _find_quick_item(window, "dohnaHomeProfileButton")
+            bottom_bar = _find_quick_item(window, "dohnaHomeBottomBar")
+            assert all(
+                item is not None and item.isVisible()
+                for item in (stage, profile_button, bottom_bar)
+            )
+            profile_origin = profile_button.mapToItem(stage, QPointF(0, 0))
+            bar_origin = bottom_bar.mapToItem(stage, QPointF(0, 0))
+            assert profile_origin.y() + profile_button.height() <= bar_origin.y()
+            profile_center = profile_button.mapToScene(
+                QPointF(profile_button.width() / 2, profile_button.height() / 2),
+            ).toPoint()
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=profile_center)
+            app.processEvents()
+            profile_overlay = _find_quick_item(window, "dohnaHomeProfileOverlay")
+            current_profile = _find_quick_item(window, "dohnaHomeChooseProfile_0")
+            assert profile_overlay is not None and profile_overlay.isVisible()
+            assert current_profile is not None and current_profile.isVisible()
+            assert current_profile.property("text") == "换肤状态带验证"
+            current_profile_center = current_profile.mapToScene(
+                QPointF(current_profile.width() / 2, current_profile.height() / 2),
+            ).toPoint()
+            QTest.mouseClick(
+                window,
+                Qt.MouseButton.LeftButton,
+                pos=current_profile_center,
+            )
+            app.processEvents()
+            assert controller.currentProfileName == "换肤状态带验证"
+            assert profile_overlay.isVisible() is False
+
+            _open_preferences_from_home(window, app, SKIN_DOHNA)
+            dohna_selector = _find_quick_item(window, "refraHomeSkinSelector")
             assert dohna_selector is not None and dohna_selector.isVisible()
             choose_skin_through_combo(dohna_selector, Qt.Key.Key_Up)
             assert controller.skinPreference == SKIN_PRISM
@@ -2605,7 +2738,7 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
         assert window is not None
         prism_style = skin == SKIN_PRISM
         pages = (
-            ("HOME", "refraDarkHome" if prism_style else "homePrimaryPanel"),
+            ("HOME", "refraDarkHome" if prism_style else "dohnaHomeStage"),
             ("CAPTURE", "captureSecondaryPanel"),
             ("OCR", "ocrSecondaryPanel"),
             ("TRANSLATION", "translationSecondaryPanel"),
@@ -2741,6 +2874,125 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                             width, name, action_bottom, footer_rule_y,
                         )
                     page_panels = []
+                elif page == "HOME":
+                    assert panel.isVisible()
+                    assert panel.width() == pytest.approx(1280)
+                    assert panel.height() == pytest.approx(820)
+                    scale = float(panel.property("scale"))
+                    assert scale > 0
+                    stage_origin = panel.mapToItem(page_item, QPointF(0, 0))
+                    rendered_width = panel.width() * scale
+                    rendered_height = panel.height() * scale
+                    assert stage_origin.x() >= -0.5 and stage_origin.y() >= -0.5
+                    assert stage_origin.x() + rendered_width <= page_item.width() + 0.5
+                    assert stage_origin.y() + rendered_height <= page_item.height() + 0.5
+                    assert stage_origin.x() == pytest.approx(
+                        (page_item.width() - rendered_width) / 2,
+                        abs=0.5,
+                    )
+                    assert stage_origin.y() == pytest.approx(
+                        (page_item.height() - rendered_height) / 2,
+                        abs=0.5,
+                    )
+
+                    artwork = _find_quick_item(window, "dohnaHomeArtwork")
+                    assert artwork is not None and artwork.isVisible()
+                    figure_names = (
+                        "yukari", "marisa", "sakuya", "remilia",
+                        "flandre", "cirno", "reimu",
+                    )
+                    for figure_name in figure_names:
+                        figure = _find_quick_item(
+                            window,
+                            f"dohnaHomeFigure_{figure_name}",
+                        )
+                        assert figure is not None and figure.isVisible()
+                        assert figure.width() > 0 and figure.height() > 0
+                        portrait = figure.findChild(
+                            QObject,
+                            f"dohnaHomeFigure_{figure_name}Portrait",
+                        )
+                        silhouette = figure.findChild(
+                            QObject,
+                            f"dohnaHomeFigure_{figure_name}Silhouette",
+                        )
+                        assert portrait is not None and silhouette is not None
+                        for image in (portrait, silhouette):
+                            image_ready = QQmlExpression(
+                                host._engine.rootContext(),
+                                image,
+                                "Number(status) === 1",
+                            )
+                            ready = image_ready.evaluate()
+                            assert not image_ready.hasError()
+                            assert ready == (True, False), image.objectName()
+
+                    left_menu = _find_quick_item(window, "dohnaHomeLeftMenuGroup")
+                    right_menu = _find_quick_item(window, "dohnaHomeRightMenuGroup")
+                    assert left_menu is not None and left_menu.isVisible()
+                    assert right_menu is not None and right_menu.isVisible()
+                    assert left_menu.property("rotation") == pytest.approx(14)
+                    assert right_menu.property("rotation") == pytest.approx(14)
+                    menu_keys = (
+                        "capture", "ocr", "translation", "overlay",
+                        "cache", "settings", "preferences",
+                    )
+                    for key in menu_keys:
+                        button = _find_quick_item(
+                            window,
+                            f"dohnaHomeMenuButton_{key}",
+                        )
+                        assert button is not None and button.isVisible() and button.isEnabled()
+                        assert button.width() > 0 and button.height() > 0
+
+                    profile_button = _find_quick_item(
+                        window,
+                        "dohnaHomeProfileButton",
+                    )
+                    bottom_bar = _find_quick_item(window, "dohnaHomeBottomBar")
+                    assert profile_button is not None and profile_button.isVisible()
+                    assert bottom_bar is not None and bottom_bar.isVisible()
+                    profile_origin = profile_button.mapToItem(panel, QPointF(0, 0))
+                    bottom_origin = bottom_bar.mapToItem(panel, QPointF(0, 0))
+                    assert profile_origin.y() >= panel.height() * 0.8
+                    assert profile_origin.y() + profile_button.height() <= bottom_origin.y()
+                    profile_center = profile_button.mapToScene(
+                        QPointF(
+                            profile_button.width() / 2,
+                            profile_button.height() / 2,
+                        ),
+                    ).toPoint()
+                    QTest.mouseClick(
+                        window,
+                        Qt.MouseButton.LeftButton,
+                        pos=profile_center,
+                    )
+                    app.processEvents()
+                    profile_overlay = _find_quick_item(
+                        window,
+                        "dohnaHomeProfileOverlay",
+                    )
+                    profile_choice = _find_quick_item(
+                        window,
+                        "dohnaHomeChooseProfile_0",
+                    )
+                    assert profile_overlay is not None and profile_overlay.isVisible()
+                    assert profile_choice is not None and profile_choice.isVisible()
+                    choice_center = profile_choice.mapToScene(
+                        QPointF(
+                            profile_choice.width() / 2,
+                            profile_choice.height() / 2,
+                        ),
+                    ).toPoint()
+                    QTest.mouseClick(
+                        window,
+                        Qt.MouseButton.LeftButton,
+                        pos=choice_center,
+                    )
+                    app.processEvents()
+                    assert controller.currentProfileName == "测试游戏"
+                    assert profile_overlay.isVisible() is False
+                    page_panels = []
                 else:
                     page_panels = [
                         _find_quick_item(window, page.lower() + role + "Panel")
@@ -2810,6 +3062,8 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                     font_size = item.property("font").pixelSize()
                     minimum_font_size = (
                         10
+                        if item.objectName() == "dohnaHomeModelStatus"
+                        else 10
                         if prism_style and (
                             item.objectName() in {"captureAxisTick", "cacheAxisTick"}
                             or text in {"GAME SCREEN TRANSLATOR", "FPS", "50—1000 MS", "100—5000 MS"}

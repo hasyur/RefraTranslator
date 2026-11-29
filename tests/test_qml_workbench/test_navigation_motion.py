@@ -399,7 +399,9 @@ def test_real_dohna_titles_enter_opposite_content_on_every_page(tmp_path: Path) 
         title = window.findChild(QQuickItem, "pageDisplayTitleLight")
         header_bar = window.findChild(QObject, "pageHeaderBar")
         assert header_bar.property("clip") is True
-        for page in ("HOME", "CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS"):
+        # The new HOME canvas has no shared inner-page header title. Keep the
+        # opposite-direction title/content motion checks on the actual pages.
+        for page in ("CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS"):
             controller.setPage(page)
             QTest.qWait(10)
             assert window.property("pageTransitioning") is True
@@ -426,9 +428,13 @@ def test_real_dohna_titles_enter_opposite_content_on_every_page(tmp_path: Path) 
         QTest.qWait(20)
         assert window.property("pageTransitioning") is False
         assert header.property("x") == content.property("x") == 0
+        home_stage = _find_quick_item(window, "dohnaHomeStage")
+        assert home_stage is not None and home_stage.isVisible()
+        assert header_bar.isVisible() is False
         controller.setPage("CAPTURE")
         app.processEvents()
         assert header.property("x") == content.property("x") == 0
+        assert header_bar.isVisible() is True
         controller.setSkin(SKIN_PRISM)
         app.processEvents()
         assert header_bar.property("clip") is True
@@ -506,35 +512,23 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
         "dohnaStartImpactTag",
     ):
         assert not window.findChildren(QObject, decoration)
-    backdrop = window.findChild(QObject, "dohnaBackdrop")
-    assert backdrop is not None
-    assert backdrop.findChild(QObject, "dohnaPrintFacet").property("visible") is True
     assert feedback.property("motionEnabled") is True
     assert window.findChild(QObject, "pageTransitionSweep") is None
-    assert panel_body.property("visible") is True
-    assert panel_body.property("width") > 0
-    assert panel_body.property("height") > 0
     assert float(page_content.property("opacity")) == 1
     assert float(page_header.property("opacity")) == 1
-    assert float(panel_body.property("opacity")) == 1
     assert float(page_title.property("opacity")) == 1
-    assert toggle_cut.property("width") == 34
-    assert toggle_cut.property("height") == 18
-    for path_name in (
-        "prismToggleDohnaPathTopRight",
-        "prismToggleDohnaPathBottomRight",
-        "prismToggleDohnaPathBottomLeft",
-    ):
-        path = toggle_cut.findChild(QObject, path_name)
-        assert path is not None
-        assert 0 <= float(path.property("x")) <= float(toggle_cut.property("width"))
-        assert 0 <= float(path.property("y")) <= float(toggle_cut.property("height"))
-    dohna_shape = save_button.findChild(QObject, "prismButtonDohnaCut")
-    assert dohna_shape is not None
-    assert dohna_shape.property("visible") is True
 
-    skin_selector = window.findChild(QObject, "homeSkinSelector")
-    assert skin_selector is not None
+    preferences_button = _find_quick_item(window, "dohnaHomeMenuButton_preferences")
+    assert preferences_button is not None and preferences_button.isVisible()
+    preferences_point = preferences_button.mapToScene(
+        QPointF(preferences_button.width() / 2, preferences_button.height() / 2),
+    ).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=preferences_point)
+    app.processEvents()
+    preferences_dialog = window.findChild(QObject, "refraPreferencesDialog")
+    assert preferences_dialog is not None and preferences_dialog.property("visible") is True
+    skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
+    assert skin_selector is not None and skin_selector.isVisible()
     selector_center = skin_selector.mapToScene(
         QPointF(skin_selector.width() / 2, skin_selector.height() / 2)
     ).toPoint()
@@ -557,11 +551,23 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
     )
     QTest.keyClick(window, Qt.Key.Key_Escape)
     app.processEvents()
+    accept = _find_quick_item(window, "refraPreferencesDialogAcceptButton")
+    assert accept is not None and accept.isVisible()
+    accept_point = accept.mapToScene(
+        QPointF(accept.width() / 2, accept.height() / 2),
+    ).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=accept_point)
+    app.processEvents()
+    assert preferences_dialog.property("visible") is False
 
     controller.setPage("CAPTURE")
     app.processEvents()
     assert window.property("pageContentReady") is True
     assert window.property("pageTransitioning") is True
+    backdrop = window.findChild(QObject, "dohnaBackdrop")
+    assert backdrop is not None and backdrop.isVisible()
+    print_facet = backdrop.findChild(QObject, "dohnaPrintFacet")
+    assert print_facet is not None and print_facet.property("visible") is True
     capture_panels = [
         window.findChild(QObject, "capturePrimaryPanel"),
         window.findChild(QObject, "captureSecondaryPanel"),
@@ -638,6 +644,34 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
     assert float(page_content.property("opacity")) == 1
     assert float(page_header.property("opacity")) == 1
     assert float(page_title.property("opacity")) == 1
+
+    # The inner page is fully laid out now; its local component shapes remain
+    # at their designed size throughout the route from the full-canvas HOME.
+    assert panel_body.property("visible") is True
+    assert panel_body.property("width") > 0
+    assert panel_body.property("height") > 0
+    assert float(panel_body.property("opacity")) == 1
+    assert toggle_cut.property("width") == 34
+    assert toggle_cut.property("height") == 18
+    for path_name in (
+        "prismToggleDohnaPathTopRight",
+        "prismToggleDohnaPathBottomRight",
+        "prismToggleDohnaPathBottomLeft",
+    ):
+        path = toggle_cut.findChild(QObject, path_name)
+        assert path is not None
+        assert 0 <= float(path.property("x")) <= float(toggle_cut.property("width"))
+        assert 0 <= float(path.property("y")) <= float(toggle_cut.property("height"))
+    visible_save_buttons = [
+        item
+        for item in _find_quick_items(window, "saveAllButton")
+        if item.isVisible()
+    ]
+    assert len(visible_save_buttons) == 1
+    save_button = visible_save_buttons[0]
+    dohna_shape = save_button.findChild(QObject, "prismButtonDohnaCut")
+    assert dohna_shape is not None
+    assert dohna_shape.property("visible") is True
 
     # The selected navigation face and ordinary action face are both slanted;
     # pressing an ordinary real button gives a local offset without rotating
@@ -1722,7 +1756,9 @@ def test_refra_dark_home_keeps_one_enabled_navigation_tree_and_shared_preference
         dohna_theme = _theme_for_skin(window, SKIN_DOHNA)
         assert dohna_theme is not None
         assert dohna_theme.property("dohna") is True
-        assert item("homePrimaryPanel").isVisible()
+        assert item("dohnaHomeStage").isVisible()
+        profile_button = _find_quick_item(window, "dohnaHomeProfileButton")
+        assert profile_button is not None and profile_button.isVisible()
         controller.setSkin(SKIN_PRISM)
         controller.setTheme("dark")
         controller.setPage("HOME")

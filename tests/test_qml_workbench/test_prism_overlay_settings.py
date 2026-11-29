@@ -141,9 +141,16 @@ def test_overlay_text_style_controls_preview_and_apply(
 ) -> None:
     app, controller, host, window, _ = prism_window
     controller.setSkin(skin)
-    controller.setPage("OVERLAY")
     window.resize(width, 700)
     host.show()
+    app.processEvents()
+    if skin == SKIN_DOHNA:
+        overlay_menu = _item(window, "dohnaHomeMenuButton_overlay")
+        _click(window, overlay_menu)
+        assert controller.currentPage == "OVERLAY"
+    else:
+        controller.setPage("OVERLAY")
+        app.processEvents()
     sample = _item(window, "overlaySampleSubtitle")
     _wait_for_page_layout(window, sample, app)
     if skin == SKIN_PRISM:
@@ -226,7 +233,18 @@ def test_overlay_text_style_controls_preview_and_apply(
     assert controller.settingsDirty
     assert load_game_profile(machine_path, machine, profile_id).runtime_settings.preview == initial
 
-    _click(window, _item(window, apply_button))
+    def apply_from_workbench() -> None:
+        if skin == SKIN_DOHNA:
+            home_navigation = _item(window, "navigationButton0")
+            _click(window, home_navigation)
+            assert controller.currentPage == "HOME"
+        _click(window, _item(window, apply_button))
+        if skin == SKIN_DOHNA:
+            overlay_menu = _item(window, "dohnaHomeMenuButton_overlay")
+            _click(window, overlay_menu)
+            assert controller.currentPage == "OVERLAY"
+
+    apply_from_workbench()
     preview = load_game_profile(machine_path, machine, profile_id).runtime_settings.preview
     assert preview.font_path == initial.font_path
     assert preview.inline_font_path == str(font)
@@ -238,7 +256,7 @@ def test_overlay_text_style_controls_preview_and_apply(
     assert sample.property("font") == default_font
     assert _item(window, "overlayFontLabel").property("text") == "默认字体"
     assert controller.settingsDirty
-    _click(window, _item(window, apply_button))
+    apply_from_workbench()
     restored = load_game_profile(machine_path, machine, profile_id).runtime_settings.preview
     assert restored.inline_font_path == "" and not controller.settingsDirty
 
