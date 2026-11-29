@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import "../components"
 import "../../../shared" as Shared
 
@@ -14,6 +15,8 @@ Item {
     property int transitionSerial: 0
     property bool pageMotionEnabled: false
     property bool startPreludePending: false
+    property bool profilePickerOpen: false
+    readonly property string homeVariant: root.appShell.dohnaHomeVariant || "normal"
     readonly property bool compactOverview: height < 580
     readonly property var themeValues: ["system", "dark", "light"]
     readonly property var skinValues: ["prism", "dohna"]
@@ -27,7 +30,8 @@ Item {
         if (!root.hotkeyRecording || !root.skinPresented
                 || root.workbench.currentPage !== "HOME")
             return
-        homeHotkeyField.forceActiveFocus()
+        refraPreferencesDialog.open()
+        Qt.callLater(function() { refraHotkeyField.forceActiveFocus() })
     }
 
     onSkinPresentedChanged: {
@@ -170,11 +174,12 @@ Item {
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
-        onAccepted: root.workbench.deleteProfile(profileId)
+        onAccepted: root.workbench.deleteProfileById(profileId)
     }
 
     PrismDialog {
         id: refraPreferencesDialog
+        property bool preserveHotkeyRecording: false
         objectName: root.theme.active ? ("refraPreferencesDialog") : ""
         surfaceName: "refraPreferencesDialog"
         theme: root.theme
@@ -212,6 +217,7 @@ Item {
                     currentIndex: root.workbench.skinPreference === "dohna" ? 1 : 0
                     Layout.fillWidth: true
                     onActivated: index => {
+                        refraPreferencesDialog.preserveHotkeyRecording = root.hotkeyRecording
                         root.workbench.setSkin(index === 1 ? "dohna" : "prism")
                         refraPreferencesDialog.close()
                     }
@@ -348,591 +354,659 @@ Item {
             if (root.hotkeyRecording)
                 Qt.callLater(function() { refraHotkeyField.forceActiveFocus() })
         }
-        onClosed: root.appShell.setHotkeyRecording(false)
+        onClosed: {
+            if (preserveHotkeyRecording) {
+                preserveHotkeyRecording = false
+                return
+            }
+            root.appShell.setHotkeyRecording(false)
+        }
     }
 
 
 
-    RowLayout {
+    function navigateHomeAction(action) {
+        if (action === "preferences") {
+            refraPreferencesDialog.open()
+            return
+        }
+        if (action.length > 0)
+            root.workbench.setPage(action)
+    }
+
+    function requestProfileDelete(profileId, profileName) {
+        root.profilePickerOpen = false
+        deleteProfileDialog.profileId = profileId
+        deleteProfileDialog.profileName = profileName
+        deleteProfileDialog.open()
+    }
+
+    Rectangle {
         anchors.fill: parent
-        spacing: 16
+        color: "#fffefa"
+    }
 
-        PrismPanel {
-            objectName: root.theme.active ? ("homePrimaryPanel") : ""
-            theme: root.theme
-            padding: root.compactOverview ? 16 : 22
-            motionRole: "primary"
-            transitionSerial: root.transitionSerial
-            motionEnabled: root.pageMotionEnabled && root.visible
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumWidth: 390
+    Item {
+        id: stage
+        objectName: root.theme.active ? "dohnaHomeStage" : ""
+        width: 1280
+        height: 820
+        scale: Math.min(root.width / width, root.height / height)
+        x: (root.width - width * scale) / 2
+        y: (root.height - height * scale) / 2
+        transformOrigin: Item.TopLeft
 
-            Flickable {
-                objectName: root.theme.active ? ("homePrimaryScroll") : ""
-                anchors.fill: parent
-                contentWidth: width
-                contentHeight: homePrimaryContent.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: Shared.PrismScrollBar { id: homePrimaryBar; theme: root.theme }
+        DohnaHomeArtwork {
+            id: homeArtwork
+            objectName: root.theme.active ? "dohnaHomeArtwork" : ""
+            anchors.fill: parent
+            scenePresented: root.skinPresented && root.visible
+                            && root.workbench.currentPage === "HOME"
+            motionEnabled: !root.workbench.reducedMotion
+            variant: root.homeVariant
+        }
 
-                ColumnLayout {
-                    id: homePrimaryContent
-                    objectName: root.theme.active ? ("homePrimaryContent") : ""
-                    width: parent.width - homePrimaryBar.contentInset
-                    height: implicitHeight
-                    spacing: root.compactOverview ? 4 : 14
+        Item {
+            id: leftMenuGroup
+            objectName: root.theme.active ? "dohnaHomeLeftMenuGroup" : ""
+            x: -86
+            y: 55
+            rotation: 14
+            transformOrigin: Item.TopLeft
+            z: 10
 
-                SectionHeader {
-                    theme: root.theme
-                    title: "光学信号场" 
-                    meta: "LIVE CONTROL" 
-                    Layout.fillWidth: true
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: root.compactOverview ? 4 : 7
-                    Text {
-                        objectName: root.theme.active ? ("homeRunHero") : ""
-                        text: root.workbench.runState
-                        color: root.workbench.runTone === "error" ? root.theme.danger
-                             : root.workbench.runTone === "warning" ? root.theme.amber
-                             : root.workbench.running ? root.theme.accent : root.theme.text
-                        font.family: root.theme.displayFontFor(text)
-                        font.pixelSize: root.compactOverview ? 40 : 54
-                        font.weight: Font.Bold
+            Repeater {
+                model: [
+                    { key: "capture", action: "CAPTURE", label: "画面捕获", hitWidth: 523, hitY: 16 },
+                    { key: "ocr", action: "OCR", label: "文字识别", hitWidth: 529, hitY: 0 },
+                    { key: "translation", action: "TRANSLATION", label: "译文设置", hitWidth: 535, hitY: 0 },
+                    { key: "overlay", action: "OVERLAY", label: "字幕叠加", hitWidth: 541, hitY: 0 }
+                ]
+                delegate: Item {
+                    required property int index
+                    required property var modelData
+                    id: menuItem
+                    property real motionShift: root.workbench.reducedMotion ? 0
+                                               : menuButton.pressed ? 11
+                                               : menuButton.hovered ? 5 : 0
+                    x: 0
+                    y: index * 53 - (modelData.key === "capture" ? 16 : 0)
+                    width: 560
+                    height: modelData.key === "capture" ? 68 : 50
+                    z: 0
+                    Behavior on motionShift {
+                        enabled: !root.workbench.reducedMotion && root.skinPresented
+                        NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
                     }
-                    Text {
-                        objectName: root.theme.active ? ("homeProfileName") : ""
-                        text: root.workbench.currentProfileName
-                        color: root.theme.textSoft
-                        font.family: root.theme.uiFontFor(text)
-                        font.pixelSize: root.compactOverview ? 18 : 20
-                        font.weight: Font.Medium
+                    Image {
+                        objectName: root.theme.active
+                                     ? "dohnaHomeMenuArtwork_" + menuItem.modelData.key : ""
+                        x: menuItem.motionShift
+                        y: 0
+                        width: parent.width
+                        height: parent.height
+                        source: "../assets/home/menu-" + menuItem.modelData.key + ".png"
+                        fillMode: Image.Stretch
+                        smooth: true
                     }
-                }
-
-                RowLayout {
-                    objectName: root.theme.active ? ("homeSignalCards") : ""
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: root.compactOverview ? 100 : 132
-                    Layout.minimumHeight: Layout.preferredHeight
-                    spacing: 12
-
-                    Item {
-                        objectName: root.theme.active ? ("homeOcrSignalGroup") : ""
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        Rectangle {
-                            objectName: root.theme.active ? ("homeOcrSignalAccent") : ""
-                            width: 4
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            color: root.theme.accent
-                        }
-
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: root.compactOverview ? 10 : 18
-                            anchors.leftMargin: root.compactOverview ? 16 : 24
-                            spacing: 6
-                            Text {
-                                objectName: root.theme.active ? ("homeOcrSignalLabel") : ""
-                                text: "OCR"
-                                color: root.theme.accentText
-                                font.family: root.theme.monoFontFor(text)
-                                font.pixelSize: 13
-                                font.letterSpacing: 1.4
-                            }
-                            Text {
-                                objectName: root.theme.active ? ("homeOcrSignalValue") : ""
-                                text: root.workbench.ocrStatus
-                                color: root.theme.text
-                                font.family: root.theme.uiFontFor(text)
-                                font.pixelSize: 20
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                            }
-                            Text {
-                                text: root.workbench.detectionQualitySummary
-                                color: root.theme.textSoft
-                                font.family: root.theme.monoFontFor(text)
-                                font.pixelSize: 12
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                            }
-                            Item { Layout.fillHeight: true }
-                        }
+                    Rectangle {
+                        x: menuItem.motionShift
+                        y: menuItem.modelData.hitY
+                        width: menuItem.modelData.hitWidth
+                        height: 50
+                        color: "transparent"
+                        border.width: menuButton.activeFocus ? 2 : 0
+                        border.color: "#ffffff"
+                        z: 1
                     }
-
-                    Item {
-                        objectName: root.theme.active ? ("homeTranslationSignalGroup") : ""
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        Rectangle {
-                            objectName: root.theme.active ? ("homeTranslationSignalSpectrum") : ""
-                            width: 4
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            color: root.theme.spectrum
-                        }
-
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: root.compactOverview ? 10 : 18
-                            anchors.leftMargin: root.compactOverview ? 16 : 24
-                            spacing: 6
-                            Text {
-                                objectName: root.theme.active ? ("homeTranslationSignalLabel") : ""
-                                text: "TRANSLATION"
-                                color: root.theme.spectrumText
-                                font.family: root.theme.monoFontFor(text)
-                                font.pixelSize: 13
-                                font.letterSpacing: 1.4
-                            }
-                            Text {
-                                objectName: root.theme.active ? ("homeTranslationSignalValue") : ""
-                                text: root.workbench.backend === "builtin" ? "内置本地模型" : "外部 API"
-                                color: root.theme.text
-                                font.family: root.theme.uiFontFor(text)
-                                font.pixelSize: 20
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                            }
-                            Text {
-                                text: root.workbench.backend === "builtin" ? root.workbench.builtinModel : root.workbench.model
-                                color: root.theme.textSoft
-                                font.family: root.theme.monoFontFor(text)
-                                font.pixelSize: 12
-                                elide: Text.ElideMiddle
-                                Layout.fillWidth: true
-                            }
-                            Item { Layout.fillHeight: true }
-                        }
+                    Button {
+                        id: menuButton
+                        objectName: root.theme.active
+                                     ? "dohnaHomeMenuButton_" + menuItem.modelData.key : ""
+                        x: 0
+                        y: menuItem.modelData.hitY
+                        width: menuItem.modelData.hitWidth
+                        height: 50
+                        hoverEnabled: true
+                        focusPolicy: Qt.StrongFocus
+                        checkable: menuItem.modelData.action !== "preferences"
+                        checked: menuItem.modelData.action === root.workbench.currentPage
+                        Accessible.name: menuItem.modelData.label
+                        Accessible.description: "打开" + menuItem.modelData.label + "页面"
+                        onClicked: root.navigateHomeAction(String(menuItem.modelData.action))
+                        background: Item { }
+                        contentItem: Item { }
                     }
                 }
-
-                UnavailableState {
-                    objectName: root.theme.active ? ("homeLastRunUnavailable") : ""
-                    theme: root.theme
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: !root.workbench.lastRunAvailable
-                    eyebrow: "LAST RUN METRICS · UNAVAILABLE"
-                    title: "尚无上次运行结果"
-                    detail: root.workbench.lastRunStatus
-                }
-
-                Rectangle {
-                    objectName: root.theme.active ? ("homeLastRunMetrics") : ""
-                    visible: root.workbench.lastRunAvailable
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumHeight: 196
-                    implicitHeight: Math.max(
-                        196,
-                        homeLastRunMetricsContent.implicitHeight + 32
-                    )
-                    color: Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.025)
-                    border.color: root.theme.line
-                    ColumnLayout {
-                        id: homeLastRunMetricsContent
-                        objectName: root.theme.active ? ("homeLastRunMetricsContent") : ""
-                        anchors.fill: parent
-                        anchors.margins: 16
-                        spacing: root.compactOverview ? 8 : 12
-                        Text {
-                            objectName: root.theme.active ? ("homeLastRunStatus") : ""
-                            text: root.workbench.lastRunStatus
-                            color: root.theme.accentText
-                            font.family: root.theme.monoFontFor(text)
-                            font.pixelSize: 13
-                            font.letterSpacing: 1.1
-                            Layout.fillWidth: true
-                        }
-                        RowLayout {
-                            objectName: root.theme.active ? ("homePeakCards") : ""
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            spacing: 12
-
-                            Item {
-                                objectName: root.theme.active ? ("homeOcrPeakGroup") : ""
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.minimumHeight: 142
-                                ColumnLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 18
-                                    spacing: 7
-                                    Text {
-                                        text: "OCR 峰值"
-                                        color: root.theme.textSoft
-                                        font.family: root.theme.uiFontFor(text)
-                                        font.pixelSize: 14
-                                    }
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: 2
-                                        color: root.theme.accent
-                                        opacity: 0.6
-                                    }
-                                    Text {
-                                        objectName: root.theme.active ? ("homeOcrPeakValue") : ""
-                                        text: root.workbench.lastRunOcrPeakText
-                                        color: root.theme.accentText
-                                        font.family: root.theme.displayFontFor(text)
-                                        font.pixelSize: 44
-                                        font.weight: Font.Bold
-                                    }
-                                    Item { Layout.fillHeight: true }
-                                }
-                            }
-
-                            Item {
-                                objectName: root.theme.active ? ("homeLlmPeakGroup") : ""
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.minimumHeight: 142
-                                ColumnLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 18
-                                    spacing: 7
-                                    Text {
-                                        text: "LLM 峰值"
-                                        color: root.theme.textSoft
-                                        font.family: root.theme.uiFontFor(text)
-                                        font.pixelSize: 14
-                                    }
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: 2
-                                        color: root.theme.spectrumText
-                                        opacity: 0.6
-                                    }
-                                    Text {
-                                        objectName: root.theme.active ? ("homeLlmPeakValue") : ""
-                                        text: root.workbench.lastRunLlmPeakText
-                                        color: root.theme.spectrumText
-                                        font.family: root.theme.displayFontFor(text)
-                                        font.pixelSize: 44
-                                        font.weight: Font.Bold
-                                    }
-                                    Item { Layout.fillHeight: true }
-                                }
-                            }
-                        }
-                        Text {
-                            objectName: root.theme.active ? ("homeLastRunFootnote") : ""
-                            text: "仅统计上次正常且有效运行；未产生的单项显示“未产生”。"
-                            color: root.theme.textDim
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: 14
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                    }
-                }
-            }
             }
         }
 
-        PrismPanel {
-            objectName: root.theme.active ? ("homeSecondaryPanel") : ""
-            theme: root.theme
-            raised: true
-            motionRole: "secondary"
-            transitionSerial: root.transitionSerial
-            motionEnabled: root.pageMotionEnabled && root.visible
-            Layout.preferredWidth: 330
-            Layout.minimumWidth: 300
-            Layout.fillHeight: true
+        Item {
+            id: rightMenuGroup
+            objectName: root.theme.active ? "dohnaHomeRightMenuGroup" : ""
+            x: 910
+            y: 438
+            rotation: 14
+            transformOrigin: Item.TopLeft
+            z: 10
 
-            Flickable {
-                id: homeSecondaryScroll
-                objectName: root.theme.active ? ("homeSecondaryScroll") : ""
-                anchors.fill: parent
-                contentWidth: width
-                contentHeight: homeSecondaryContent.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: Shared.PrismScrollBar { id: homeSecondaryBar; theme: root.theme }
-
-                ColumnLayout {
-                    id: homeSecondaryContent
-                    width: homeSecondaryScroll.width - homeSecondaryBar.contentInset
-                    height: implicitHeight
-                spacing: 14
-
-                SectionHeader {
-                    theme: root.theme
-                    title: "工作台"
-                    meta: "PROFILE"
-                    Layout.fillWidth: true
-                }
-
-                Shared.SettingLabel {
-                    theme: root.theme
-                    title: "当前配置"
-                    meta: root.workbench.hasProfile ? "" : "REQUIRED"
-                    description: "选择要整套读取和保存捕获、OCR、翻译、覆盖层与运行参数的游戏配置。"
-                    settingKey: "home-profile"
-                }
-                PrismComboBox {
-                    objectName: root.theme.active ? ("homeProfileSelector") : ""
-                    theme: root.theme
-                    accessibleName: "当前配置"
-                    settingDescription: "选择要整套读取和保存捕获、OCR、翻译、覆盖层与运行参数的游戏配置。"
-                    settingKey: "home-profile"
-                    model: root.workbench.profileNames
-                    currentIndex: root.workbench.currentProfileIndex
-                    enabled: model.length > 0
-                    Layout.fillWidth: true
-                    onActivated: index => root.workbench.selectProfile(index)
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    PrismButton {
-                        theme: root.theme
-                        text: "刷新"
-                        Layout.fillWidth: true
-                        onClicked: root.workbench.refreshProfiles()
+            Repeater {
+                model: [
+                    { key: "cache", action: "CACHE", label: "翻译缓存" },
+                    { key: "settings", action: "SETTINGS", label: "高级设置" },
+                    { key: "preferences", action: "preferences", label: "工作台偏好" }
+                ]
+                delegate: Item {
+                    required property int index
+                    required property var modelData
+                    id: menuItem
+                    property real motionShift: root.workbench.reducedMotion ? 0
+                                               : menuButton.pressed ? 11
+                                               : menuButton.hovered ? 5 : 0
+                    x: 0
+                    y: index * 69
+                    width: 475
+                    height: 64
+                    z: 0
+                    Behavior on motionShift {
+                        enabled: !root.workbench.reducedMotion && root.skinPresented
+                        NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
                     }
-                    PrismButton {
-                        objectName: root.theme.active ? ("openCreateProfileDialogButton") : ""
-                        theme: root.theme
-                        primary: true
-                        text: "新建"
-                        Layout.fillWidth: true
-                        onClicked: createProfileDialog.open()
+                    Image {
+                        objectName: root.theme.active
+                                     ? "dohnaHomeMenuArtwork_" + menuItem.modelData.key : ""
+                        x: menuItem.motionShift
+                        y: 0
+                        width: parent.width
+                        height: parent.height
+                        source: "../assets/home/menu-" + menuItem.modelData.key + ".png"
+                        fillMode: Image.Stretch
+                        smooth: true
                     }
-                    PrismButton {
-                        objectName: root.theme.active ? ("openDeleteProfileDialogButton") : ""
-                        theme: root.theme
-                        text: "删除"
-                        tone: "danger"
-                        enabled: root.workbench.hasProfile && !root.workbench.running
-                                 && root.workbench.runPhase !== "stopping"
-                        Layout.fillWidth: true
-                        onClicked: {
-                            deleteProfileDialog.profileId = root.workbench.profileIds[root.workbench.currentProfileIndex]
-                            deleteProfileDialog.profileName = root.workbench.currentProfileName
-                            deleteProfileDialog.open()
-                        }
-                    }
-                }
-
-                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: root.theme.line }
-
-                Shared.SettingLabel {
-                    theme: root.theme
-                    title: "界面皮肤"
-                    meta: "PRISM / DOHNA"
-                    description: "选择工作台的视觉皮肤；Dohna 使用固定的明亮配色。"
-                    settingKey: "home-skin"
-                }
-                PrismComboBox {
-                    id: skinSelector
-                    objectName: root.theme.active ? ("homeSkinSelector") : ""
-                    theme: root.theme
-                    accessibleName: "界面皮肤"
-                    settingDescription: "选择工作台的视觉皮肤；Dohna 使用固定的明亮配色。"
-                    settingKey: "home-skin"
-                    model: ["Prism", "Dohna"]
-                    currentIndex: Math.max(0, root.skinValues.indexOf(root.workbench.skinPreference))
-                    Layout.fillWidth: true
-                    onActivated: index => {
-                        if (index >= 0 && index < root.skinValues.length)
-                            root.workbench.setSkin(root.skinValues[index])
-                    }
-                }
-
-                Shared.SettingLabel {
-                    theme: root.theme
-                    title: "界面主题"
-                    meta: "SYSTEM / DARK / LIGHT"
-                    description: "Dohna 使用固定的明亮配色；切回 Prism 后恢复此处保存的主题偏好。"
-                                 
-                    settingKey: "home-theme"
-                }
-                PrismComboBox {
-                    id: themeSelector
-                    objectName: root.theme.active ? ("homeThemeSelector") : ""
-                    theme: root.theme
-                    accessibleName: "界面主题"
-                    settingDescription: "选择工作台使用的颜色主题。"
-                    settingKey: "home-theme"
-                    model: ["跟随系统", "深色", "浅色"]
-                    currentIndex: Math.max(0, root.themeValues.indexOf( "light" ))
-                    enabled: false
-                    Layout.fillWidth: true
-                    onActivated: index => {
-                        if (index >= 0 && index < root.themeValues.length)
-                            root.workbench.setTheme(root.themeValues[index])
-                    }
-                }
-                Text {
-                    objectName: root.theme.active ? ("homeDohnaThemeHint") : ""
-                    visible: true
-                    text: "Dohna 使用固定的明亮配色"
-                    color: root.theme.amber
-                    font.family: root.theme.uiFontFor(text)
-                    font.pixelSize: 13
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-                PrismToggle {
-                    theme: root.theme
-                    text: "减少界面动效"
-                    settingDescription: "减少页面切换和反馈动画。"
-                    settingKey: "home-motion"
-                    checked: root.workbench.reducedMotion
-                    Layout.fillWidth: true
-                    onToggled: root.workbench.setReducedMotion(checked)
-                }
-
-                PrismToggle {
-                    objectName: root.theme.active ? ("homeStartupToggle") : ""
-                    theme: root.theme
-                    text: "开机自启动"
-                    settingDescription: "Windows 登录后静默启动 RefraTranslator，并在系统托盘驻留。"
-                    settingKey: "home-startup"
-                    checked: root.workbench.startWithWindows
-                    Layout.fillWidth: true
-                    onToggled: root.workbench.setStartWithWindows(checked)
-                }
-
-                Shared.SettingLabel {
-                    theme: root.theme
-                    title: "全局快捷键"
-                    meta: "START TRANSLATION"
-                    description: "软件运行或驻留托盘时，使用此快捷键启动实时翻译；具体行为由下方选项决定。"
-                    settingKey: "home-hotkey"
-                    Layout.topMargin: 4
-                }
-                Item {
-                    id: hotkeyField
-                    objectName: root.theme.active ? ("homeHotkeyField") : ""
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    focus: root.hotkeyRecording
-                    activeFocusOnTab: true
-                    Accessible.name: "全局翻译快捷键"
-                    Keys.onPressed: event => root.recordHotkey(event)
-
                     Rectangle {
-                        anchors.fill: parent
-                        color: root.theme.inputSurface
-                        border.color: hotkeyField.activeFocus
-                                      ? root.theme.selectionEdge
-                                      : root.theme.lineStrong
-                        border.width: hotkeyField.activeFocus ? 2 : 1
-                        clip: false
+                        x: menuButton.x + menuItem.motionShift
+                        y: 0
+                        width: menuButton.width
+                        height: 64
+                        color: "transparent"
+                        border.width: menuButton.activeFocus ? 2 : 0
+                        border.color: "#ffffff"
+                        z: 1
+                    }
+                    Button {
+                        id: menuButton
+                        objectName: root.theme.active
+                                     ? "dohnaHomeMenuButton_" + menuItem.modelData.key : ""
+                        x: 29 + menuItem.index * 9
+                        y: 0
+                        width: 446 - menuItem.index * 9
+                        height: 64
+                        hoverEnabled: true
+                        focusPolicy: Qt.StrongFocus
+                        checkable: menuItem.modelData.action !== "preferences"
+                        checked: menuItem.modelData.action === root.workbench.currentPage
+                        Accessible.name: menuItem.modelData.label
+                        Accessible.description: menuItem.modelData.action === "preferences"
+                                                ? "打开工作台偏好"
+                                                : "打开" + menuItem.modelData.label + "页面"
+                        onClicked: root.navigateHomeAction(String(menuItem.modelData.action))
+                        background: Item { }
+                        contentItem: Item { }
+                    }
+                }
+            }
+        }
 
-                        Text {
-                            objectName: root.theme.active ? ("homeHotkeyDisplay") : ""
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            text: root.workbench.hotkeyPreference
-                            color: root.theme.text
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: 15
-                            verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    Shared.SettingHint {
-                        theme: root.theme
-                        target: hotkeyField
-                        description: "按住 Ctrl、Alt、Shift 或 Win 中的至少一个，再按另一个键，例如 Ctrl+Alt+T。"
-                        settingKey: "home-hotkey"
-                    }
+        Button {
+            id: profileButton
+            objectName: root.theme.active ? "dohnaHomeProfileButton" : ""
+            x: 536
+            y: 714
+            width: 248
+            height: 32
+            padding: 0
+            hoverEnabled: true
+            focusPolicy: Qt.StrongFocus
+            Accessible.name: "当前配置：" + root.workbench.currentProfileName
+            Accessible.description: "打开时刷新游戏配置列表，可选择、删除或新建配置"
+            onClicked: {
+                if (!root.profilePickerOpen)
+                    root.workbench.refreshProfiles()
+                root.profilePickerOpen = !root.profilePickerOpen
+                if (root.profilePickerOpen)
+                    profileOverlay.forceActiveFocus()
+            }
+            background: Item {
+                Rectangle { anchors.fill: parent; color: "#fffefa" }
+                Rectangle {
+                    x: 76
+                    y: 25
+                    width: 172
+                    height: 1
+                    color: profileButton.activeFocus ? "#a70b59" : "#765b70"
                 }
-                Shared.SettingLabel {
-                    theme: root.theme
-                    title: "快捷键行为"
-                    meta: "HOTKEY ACTION"
-                    description: "选择翻译已经运行时再次按下全局快捷键的处理方式。"
-                    settingKey: "home-hotkey-behavior"
-                }
-                PrismComboBox {
-                    objectName: root.theme.active ? ("homeHotkeyBehaviorSelector") : ""
-                    theme: root.theme
-                    accessibleName: "快捷键行为"
-                    settingDescription: "选择翻译已经运行时再次按下全局快捷键的处理方式。"
-                    settingKey: "home-hotkey-behavior"
-                    model: root.hotkeyBehaviorLabels
-                    currentIndex: Math.max(0, root.hotkeyBehaviorValues.indexOf(
-                        root.workbench.hotkeyBehaviorPreference
-                    ))
-                    Layout.fillWidth: true
-                    onActivated: index => {
-                        if (index >= 0 && index < root.hotkeyBehaviorValues.length)
-                            root.workbench.setHotkeyBehavior(root.hotkeyBehaviorValues[index])
-                    }
-                }
+            }
+            contentItem: Item {
                 Text {
-                    objectName: root.theme.active ? ("homeHotkeyRecordingHint") : ""
-                    visible: root.hotkeyRecording
-                    text: "正在录制：按住 Ctrl、Alt、Shift 或 Win，再按另一个键；Esc 取消"
-                    color: root.theme.amber
+                    x: 0
+                    y: 4
+                    width: 76
+                    height: 22
+                    text: "当前配置"
+                    color: "#634d60"
                     font.family: root.theme.uiFontFor(text)
                     font.pixelSize: 13
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
+                    font.weight: Font.DemiBold
+                    verticalAlignment: Text.AlignVCenter
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    PrismButton {
-                        objectName: root.theme.active ? ("homeHotkeyRecordButton") : ""
-                        theme: root.theme
-                        primary: root.hotkeyRecording
-                        text: root.hotkeyRecording ? "按下组合键…" : "录制快捷键"
-                        Layout.fillWidth: true
-                        onClicked: {
-                            root.appShell.setHotkeyRecording(true)
-                            hotkeyField.forceActiveFocus()
-                        }
-                    }
-                    PrismButton {
-                        objectName: root.theme.active ? ("homeHotkeyDefaultButton") : ""
-                        theme: root.theme
-                        text: "恢复默认"
-                        Layout.fillWidth: true
-                        onClicked: {
-                            root.appShell.setHotkeyRecording(false)
-                            root.workbench.setHotkey("Ctrl+Alt+T")
-                        }
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
-
                 Text {
-                    text: root.workbench.hasProfile
-                          ? "配置切换会加载该游戏的真实区域、术语、提示词与缓存统计。"
-                          : "先创建配置，之后才能保存区域、术语和人工修订。"
-                    color: root.workbench.hasProfile ? root.theme.textDim : root.theme.amber
+                    x: 76
+                    y: 2
+                    width: 146
+                    height: 24
+                    text: root.workbench.currentProfileName
+                    color: "#201824"
+                    font.family: root.theme.uiFontFor(text)
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+                Shape {
+                    x: 230
+                    y: 12
+                    width: 8
+                    height: 6
+                    rotation: root.profilePickerOpen ? 180 : 0
+                    ShapePath {
+                        strokeColor: "#201824"
+                        strokeWidth: 1.5
+                        fillColor: "transparent"
+                        startX: 0
+                        startY: 1
+                        PathLine { x: 4; y: 5 }
+                        PathLine { x: 8; y: 1 }
+                    }
+                }
+            }
+        }
+
+        Item {
+            id: profileOverlay
+            objectName: root.theme.active ? "dohnaHomeProfileOverlay" : ""
+            anchors.fill: parent
+            visible: root.profilePickerOpen
+            enabled: visible
+            z: 30
+            focus: visible
+            Keys.onEscapePressed: event => {
+                event.accepted = true
+                root.profilePickerOpen = false
+                profileButton.forceActiveFocus()
+            }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                    root.profilePickerOpen = false
+                    profileButton.forceActiveFocus()
+                }
+            }
+            Rectangle {
+                id: profilePanel
+                objectName: root.theme.active ? "dohnaHomeProfilePanel" : ""
+                property int profileRowHeight: root.workbench.profileNames.length > 0
+                                               ? Math.min(4, root.workbench.profileNames.length) * 44 : 44
+                x: 604
+                y: Math.max(28, 714 - height - 12)
+                width: 238
+                height: profileRowHeight + 44
+                color: "#fffefa"
+                border.color: "#201824"
+                border.width: 1
+                z: 1
+                ListView {
+                    id: profileList
+                    objectName: root.theme.active ? "dohnaHomeProfileList" : ""
+                    x: 4
+                    y: 0
+                    width: parent.width - 8
+                    height: profilePanel.profileRowHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: root.workbench.profileNames
+                    delegate: Item {
+                        required property int index
+                        required property string modelData
+                        width: profileList.width
+                        height: 44
+                        Rectangle {
+                            anchors.fill: parent
+                            color: index === root.workbench.currentProfileIndex ? "#fbe6f0" : "transparent"
+                        }
+                        Rectangle {
+                            visible: index === root.workbench.currentProfileIndex
+                            x: 0
+                            y: 0
+                            width: 3
+                            height: parent.height
+                            color: "#d4146a"
+                        }
+                        Button {
+                            id: chooseProfileButton
+                            objectName: root.theme.active ? "dohnaHomeChooseProfile_" + index : ""
+                            x: 0
+                            y: 0
+                            width: parent.width - 44
+                            height: parent.height
+                            text: modelData
+                            Accessible.name: "选择配置：" + modelData
+                            Accessible.description: index === root.workbench.currentProfileIndex
+                                                    ? "当前配置"
+                                                    : "切换到此配置"
+                            hoverEnabled: true
+                            background: Rectangle {
+                                color: chooseProfileButton.pressed ? "#f6dbe8"
+                                     : chooseProfileButton.hovered
+                                       && index !== root.workbench.currentProfileIndex
+                                       ? "#f8eef3" : "transparent"
+                            }
+                            contentItem: Text {
+                                leftPadding: 13
+                                rightPadding: 8
+                                text: chooseProfileButton.text
+                                color: "#201824"
+                                font.family: root.theme.uiFontFor(text)
+                                font.pixelSize: index === root.workbench.currentProfileIndex ? 15 : 14
+                                font.weight: index === root.workbench.currentProfileIndex ? Font.Bold : Font.Normal
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                            onClicked: {
+                                root.workbench.selectProfile(index)
+                                root.profilePickerOpen = false
+                                profileButton.forceActiveFocus()
+                            }
+                        }
+                        Button {
+                            id: deleteProfileButton
+                            objectName: root.theme.active ? "dohnaHomeDeleteProfile_" + index : ""
+                            x: parent.width - 44
+                            y: 0
+                            width: 44
+                            height: parent.height
+                            enabled: root.workbench.hasProfile && !root.workbench.running
+                                     && root.workbench.runPhase !== "stopping"
+                            Accessible.name: "删除配置：" + modelData
+                            hoverEnabled: true
+                            background: Rectangle {
+                                color: deleteProfileButton.pressed ? "#f2cbdc"
+                                     : deleteProfileButton.hovered ? "#f8e4ec" : "transparent"
+                            }
+                            contentItem: Item {
+                                Rectangle {
+                                    x: 15
+                                    y: 20
+                                    width: 14
+                                    height: 1.5
+                                    color: deleteProfileButton.enabled ? "#6f626d" : "#a9a0a7"
+                                }
+                                Rectangle {
+                                    x: 18
+                                    y: 22
+                                    width: 8
+                                    height: 10
+                                    color: "transparent"
+                                    border.width: 1.3
+                                    border.color: deleteProfileButton.enabled ? "#6f626d" : "#a9a0a7"
+                                }
+                                Rectangle {
+                                    x: 19
+                                    y: 19
+                                    width: 6
+                                    height: 1.5
+                                    color: deleteProfileButton.enabled ? "#6f626d" : "#a9a0a7"
+                                }
+                            }
+                            onClicked: root.requestProfileDelete(
+                                           root.workbench.profileIds[index], modelData
+                                       )
+                        }
+                    }
+                }
+                Text {
+                    x: 4
+                    y: 0
+                    width: parent.width - 8
+                    height: 44
+                    visible: root.workbench.profileNames.length === 0
+                    text: "暂无配置"
+                    color: "#695769"
+                    font.family: root.theme.uiFontFor(text)
+                    font.pixelSize: 13
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                Button {
+                    id: addProfileButton
+                    objectName: root.theme.active ? "dohnaHomeAddProfileButton" : ""
+                    x: 4
+                    y: parent.height - 42
+                    width: parent.width - 8
+                    height: 42
+                    text: "＋  新建配置"
+                    Accessible.name: "新建游戏配置"
+                    hoverEnabled: true
+                    background: Rectangle {
+                        color: addProfileButton.pressed ? "#f3dce7"
+                             : addProfileButton.hovered ? "#f8eef3" : "transparent"
+                        Rectangle {
+                            anchors.top: parent.top
+                            width: parent.width
+                            height: 1
+                            color: "#ded7dd"
+                        }
+                    }
+                    contentItem: Text {
+                        leftPadding: 12
+                        text: addProfileButton.text
+                        color: "#201824"
+                        font.family: root.theme.uiFontFor(text)
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    onClicked: {
+                        root.profilePickerOpen = false
+                        createProfileDialog.open()
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            id: bottomBar
+            objectName: root.theme.active ? "dohnaHomeBottomBar" : ""
+            x: 0
+            y: 755
+            width: 1280
+            height: 65
+            color: "#231927"
+            z: 20
+            Rectangle { x: 0; y: 0; width: parent.width; height: 1; color: "#453448" }
+            Rectangle { x: 211; y: 17; width: 1; height: 32; color: "#735b70" }
+            Rectangle { x: 510; y: 17; width: 1; height: 32; color: "#735b70" }
+            Rectangle { x: 711; y: 17; width: 1; height: 32; color: "#735b70" }
+            Text {
+                x: 30; y: 10; width: 170; height: 18
+                text: "文字识别"
+                color: "#e8dce7"
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+            Text {
+                objectName: root.theme.active ? "dohnaHomeOcrStatus" : ""
+                x: 30; y: 33; width: 170; height: 20
+                text: root.workbench.ocrStatus
+                color: "#fffefa"
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 14
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
+            Text {
+                x: 239; y: 10; width: 254; height: 18
+                text: root.workbench.backend === "builtin" ? "内置本地模型" : "外部翻译模型"
+                color: "#e8dce7"
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+            Text {
+                objectName: root.theme.active ? "dohnaHomeTranslationModel" : ""
+                x: 239; y: 33; width: 254; height: 20
+                text: root.workbench.backend === "builtin" ? root.workbench.builtinModel : root.workbench.model
+                color: "#fffefa"
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 14
+                font.weight: Font.Medium
+                elide: Text.ElideMiddle
+            }
+            Text {
+                x: 539; y: 10; width: 150; height: 18
+                text: "上次运行"
+                color: "#e8dce7"
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+            Text {
+                objectName: root.theme.active ? "dohnaHomeLastRunStatus" : ""
+                x: 539; y: 33; width: 150; height: 20
+                text: root.workbench.lastRunAvailable ? root.workbench.lastRunStatus : "暂无结果"
+                color: "#fffefa"
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 14
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
+            Text {
+                x: 739; y: 10; width: 160; height: 18
+                text: "实时翻译"
+                color: "#e8dce7"
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+            Rectangle {
+                x: 739; y: 39; width: 6; height: 6; radius: 3
+                color: root.workbench.runTone === "error" ? root.theme.danger
+                     : root.workbench.runTone === "warning" ? root.theme.amber
+                     : root.workbench.running ? root.theme.accent : "#c890ad"
+            }
+            Text {
+                objectName: root.theme.active ? "dohnaHomeRunState" : ""
+                x: 753; y: 33; width: 145; height: 20
+                text: root.workbench.runState
+                color: "#fffefa"
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 14
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
+            Text {
+                objectName: root.theme.active ? "dohnaHomeDirtyStatus" : ""
+                x: 920; y: 49; width: 138; height: 14
+                visible: root.workbench.settingsDirty
+                text: "● 有未应用更改"
+                color: root.theme.amber
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 10
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+            }
+            Button {
+                id: saveAllButton
+                objectName: root.theme.active && root.workbench.currentPage === "HOME"
+                            ? "saveAllButton" : ""
+                x: 920; y: 15; width: 138; height: 33
+                enabled: root.workbench.hasProfile
+                text: "应用更改"
+                Accessible.name: "保存并应用更改"
+                hoverEnabled: true
+                onClicked: root.saveRequested()
+                background: Rectangle {
+                    color: saveAllButton.pressed ? "#e9dce7"
+                         : saveAllButton.hovered ? "#f0e7f0" : "#fffefa"
+                    border.width: saveAllButton.activeFocus ? 2 : 0
+                    border.color: "#d4146a"
+                }
+                contentItem: Text {
+                    text: saveAllButton.text
+                    color: "#201824"
                     font.family: root.theme.uiFontFor(text)
                     font.pixelSize: 14
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                 }
+            }
+            Button {
+                id: startLiveButton
+                objectName: root.theme.active && root.workbench.currentPage === "HOME"
+                            ? "startLiveButton" : ""
+                x: 1068; y: 15; width: 180; height: 33
+                enabled: root.workbench.runPhase !== "stopping"
+                         && !root.startPreludePending
+                         && (root.workbench.canStart || root.workbench.running)
+                text: root.startPreludePending ? "正在点亮光路…" : root.workbench.startButtonText
+                Accessible.name: text
+                hoverEnabled: true
+                onClicked: root.liveToggleRequested()
+                background: Rectangle {
+                    color: startLiveButton.pressed ? "#432b48"
+                         : startLiveButton.hovered ? "#704e78" : "#604066"
+                    border.width: startLiveButton.activeFocus ? 2 : 0
+                    border.color: "#fffefa"
                 }
+                contentItem: Text {
+                    text: startLiveButton.text
+                    color: "#fffefa"
+                    font.family: root.theme.uiFontFor(text)
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+            }
+            Text {
+                objectName: root.theme.active ? "dohnaHomeModelStatus" : ""
+                x: 1068; y: 49; width: 180; height: 14
+                visible: root.workbench.backend === "builtin" && !root.workbench.localModelReady
+                text: root.workbench.localModelStatus
+                color: root.theme.amber
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 10
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
+            }
+        }
+
+        HoverHandler {
+            id: artworkPointerHandler
+            blocking: false
+            acceptedDevices: PointerDevice.Mouse
+            enabled: homeArtwork.scenePresented && homeArtwork.motionEnabled
+            onPointChanged: {
+                const artPoint = homeArtwork.mapFromItem(stage, point.position)
+                homeArtwork.updatePointer(artPoint)
+            }
+            onHoveredChanged: {
+                if (!hovered)
+                    homeArtwork.resetPointer()
             }
         }
     }
+
 }

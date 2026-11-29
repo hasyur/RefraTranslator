@@ -391,14 +391,27 @@ class ProfileDrafts:
         self.refresh(profile.profile_id)
         self._notice(f"已创建 {profile.display_name}", "success")
 
-    def delete(self, profile_id: str, *, live_active: bool) -> None:
+    def delete(
+        self,
+        profile_id: str,
+        *,
+        live_active: bool,
+        allow_noncurrent: bool = False,
+    ) -> None:
         if live_active:
             self._show_error("删除配置失败", "请先停止翻译，再删除配置")
             return
-        if self.profile is None or self.profile.profile_id != profile_id:
+        if not allow_noncurrent and (
+            self.profile is None or self.profile.profile_id != profile_id
+        ):
             self._show_error("删除配置失败", "当前配置已改变，请重新选择并确认删除")
             return
-        name = self.profile.display_name
+        if not any(profile.profile_id == profile_id for profile in self.profiles):
+            self._show_error("删除配置失败", "配置列表已改变，请刷新后重试")
+            return
+        target = next(profile for profile in self.profiles if profile.profile_id == profile_id)
+        name = target.display_name
+        current_id = self.profile.profile_id if self.profile else ""
         cleanup_error = None
         try:
             self._delete_profile(self.config_path, self.machine_config, profile_id)
@@ -407,6 +420,30 @@ class ProfileDrafts:
         except (ProfileError, OSError, RuntimeError, ValueError) as exc:
             self._show_error("删除配置失败", exc)
             return
+
+        if allow_noncurrent and current_id != profile_id:
+            try:
+                profiles = self._list_profiles(self.config_path, self.machine_config)
+            except (ProfileError, OSError, RuntimeError, ValueError) as exc:
+                self._show_error("配置已删除，但列表刷新失败", exc)
+                return
+            current_index = next(
+                (index for index, profile in enumerate(profiles) if profile.profile_id == current_id),
+                -1,
+            ) if current_id else -1
+            if current_id and current_index < 0:
+                self._show_error("配置已删除，但当前配置已不存在", "请刷新配置列表")
+                return
+            self.profiles = profiles
+            self.current_profile_index = current_index
+            self._profiles_changed()
+            self._emit_state()
+            if cleanup_error is not None:
+                self._show_error("配置已移除，文件清理未完成", cleanup_error)
+            else:
+                self._notice(f"已删除 {name}", "success")
+            return
+
         self.clear()
         refreshed = self.refresh()
         if cleanup_error is not None:

@@ -12,7 +12,8 @@ Item {
     id: root
     required property var appShell
     readonly property bool skinPresented: appShell.visible && appShell.activeSkin === root
-    readonly property real minimumWorkbenchWidth: navigationRail.implicitWidth + 802
+    readonly property bool fullCanvasHome: boundWorkbench.currentPage === "HOME"
+    readonly property real minimumWorkbenchWidth: fullCanvasHome ? 980 : navigationRail.implicitWidth + 802
     objectName: prism.active ? "dohnaWorkbenchView" : ""
 
 
@@ -253,7 +254,7 @@ Item {
                          
             Layout.preferredWidth: implicitWidth
             Layout.fillHeight: true
-            visible: true
+            visible: !root.fullCanvasHome
             color: prism.navigationSurface
             border.color: prism.line
             clip: true
@@ -394,7 +395,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 12
                 theme: prism
-                visible: true
+                visible: !root.fullCanvasHome
             }
 
             ColumnLayout {
@@ -405,7 +406,7 @@ Item {
                     objectName: prism.active ? ("pageHeaderBar") : ""
                     clip: true
                     Layout.fillWidth: true
-                    visible: true
+                    visible: !root.fullCanvasHome
                     Layout.preferredHeight: Math.max(
                         root.height <= 820 ? 116 : 142,
                         pageHeaderTextColumn.implicitHeight + 16
@@ -493,7 +494,7 @@ Item {
                             font.pixelSize: 12
                         }
                         PrismButton {
-                            objectName: prism.active ? ("saveAllButton") : ""
+                            objectName: prism.active && !root.fullCanvasHome ? "saveAllButton" : ""
                             theme: prism
                             text: "应用更改"
                             enabled: root.boundWorkbench.hasProfile
@@ -504,7 +505,7 @@ Item {
                             }
                         }
                         PrismButton {
-                            objectName: prism.active ? ("startLiveButton") : ""
+                            objectName: prism.active && !root.fullCanvasHome ? "startLiveButton" : ""
                             theme: prism
                             primary: true
                             text: root.startPreludePending
@@ -536,7 +537,7 @@ Item {
                         StackLayout {
                             objectName: prism.active ? ("pageStack") : ""
                             anchors.fill: parent
-                            anchors.margins: root.width < 1100 ? 14 : 18
+                            anchors.margins: root.fullCanvasHome ? 0 : root.width < 1100 ? 14 : 18
                             currentIndex: root.pageIndex(root.boundWorkbench.currentPage)
 
                             HomePage {
@@ -622,7 +623,8 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
-                        height: 3 
+                        height: root.fullCanvasHome ? 0 : 3
+                        visible: !root.fullCanvasHome
                         color: prism.spectrum 
                         opacity: prism.tertiaryRailOpacity
                     }
@@ -630,7 +632,7 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    visible: true
+                    visible: !root.fullCanvasHome
                     Layout.preferredHeight: 34
                     color: prism.ink 
                     border.color: prism.line

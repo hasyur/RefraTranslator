@@ -240,19 +240,35 @@ def test_profile_delete_dialog_cancel_confirm_and_empty_state(tmp_path: Path, sk
         app.processEvents()
         window = host.window
         assert window is not None
-        delete_button_name = (
-            "refraDarkDeleteProfile" if skin == SKIN_PRISM
-            else "openDeleteProfileDialogButton"
-        )
-        selector_name = (
-            "refraDarkProfileSelector" if skin == SKIN_PRISM
-            else "homeProfileSelector"
-        )
-        delete_button = window.findChild(QObject, delete_button_name)
         dialog = window.findChild(QObject, "deleteProfileDialog")
-        assert delete_button is not None
         assert dialog is not None
-        _click_quick_item(window, delete_button_name)
+
+        if skin == SKIN_PRISM:
+            delete_button_name = "refraDarkDeleteProfile"
+            selector_name = "refraDarkProfileSelector"
+
+            def open_delete_dialog():
+                button = window.findChild(QObject, delete_button_name)
+                assert button is not None
+                _click_quick_item(window, delete_button_name)
+                return button
+
+        else:
+            profile_button_name = "dohnaHomeProfileButton"
+            profile_button = window.findChild(QObject, profile_button_name)
+            profile_overlay = window.findChild(QObject, "dohnaHomeProfileOverlay")
+            assert profile_button is not None and profile_overlay is not None
+
+            def open_delete_dialog():
+                if not profile_overlay.isVisible():
+                    _click_quick_item(window, profile_button_name)
+                delete_button_name = f"dohnaHomeDeleteProfile_{controller.currentProfileIndex}"
+                button = _find_quick_item(window, delete_button_name)
+                assert button is not None
+                _click_quick_item(window, delete_button_name)
+                return button
+
+        delete_button = open_delete_dialog()
         assert dialog.property("visible") is True
         assert dialog.property("profileId") == "game"
         assert dialog.property("profileName") == "测试游戏"
@@ -261,7 +277,7 @@ def test_profile_delete_dialog_cancel_confirm_and_empty_state(tmp_path: Path, sk
         assert controller.hasProfile is True
         assert dialog.property("visible") is False
 
-        _click_quick_item(window, delete_button_name)
+        delete_button = open_delete_dialog()
         controller._live_process = SimpleNamespace(poll=lambda: None)
         controller.stateChanged.emit()
         app.processEvents()
@@ -274,13 +290,75 @@ def test_profile_delete_dialog_cancel_confirm_and_empty_state(tmp_path: Path, sk
         assert dialog.property("visible") is False
         assert not profile.directory.exists()
         assert controller.hasProfile is False
-        assert delete_button.property("enabled") is False
-        selector = window.findChild(QObject, selector_name)
-        assert selector.property("currentIndex") == -1
-        assert selector.property("enabled") is False
+        if skin == SKIN_PRISM:
+            assert delete_button.property("enabled") is False
+            selector = window.findChild(QObject, selector_name)
+            assert selector.property("currentIndex") == -1
+            assert selector.property("enabled") is False
+        else:
+            _click_quick_item(window, "dohnaHomeProfileButton")
+            assert _find_quick_item(window, "dohnaHomeAddProfileButton").isVisible()
+            assert controller.profileNames == []
         assert load_gui_preferences(config_path).last_profile_id == ""
     finally:
         controller._live_process = None
+        host.shutdown()
+
+
+def test_dohna_profile_list_refresh_and_noncurrent_delete_preserve_current_drafts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app = _application()
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    machine_config = load_config(config_path)
+    current = create_game_profile(
+        config_path, machine_config, "current", display_name="当前配置"
+    )
+    other = create_game_profile(
+        config_path, machine_config, "other", display_name="其他配置"
+    )
+    controller = WorkbenchController(config_path, probe_ocr_devices=False)
+    controller.setSkin(SKIN_DOHNA)
+    controller.setReducedMotion(True)
+    controller.selectProfile(controller.profileIds.index(current.profile_id))
+    controller.setModel("未保存的模型草稿")
+    controller.setGlossaryDraft([{"source": "term", "target": "译词"}])
+    host = QmlWorkbenchHost(controller, application=app)
+    try:
+        host.show()
+        app.processEvents()
+        window = host.window
+        assert window is not None
+
+        _click_quick_item(window, "dohnaHomeProfileButton")
+        assert _find_quick_item(window, "dohnaHomeProfileOverlay").isVisible()
+        assert controller.currentProfileId == current.profile_id
+        assert controller.model == "未保存的模型草稿"
+        assert controller.settingsDirty and controller.glossaryDirty
+
+        other_index = controller.profileIds.index(other.profile_id)
+        delete_name = f"dohnaHomeDeleteProfile_{other_index}"
+        delete_button = _find_quick_item(window, delete_name)
+        assert delete_button is not None and delete_button.isEnabled()
+        _click_quick_item(window, delete_name)
+        dialog = window.findChild(QObject, "deleteProfileDialog")
+        assert dialog is not None and dialog.property("visible") is True
+        assert dialog.property("profileId") == other.profile_id
+        assert controller.currentProfileId == current.profile_id
+
+        _click_quick_item(window, "deleteProfileDialogAcceptButton")
+
+        assert not other.directory.exists()
+        assert controller.profileIds == [current.profile_id]
+        assert controller.currentProfileId == current.profile_id
+        assert controller.currentProfileIndex == 0
+        assert controller.model == "未保存的模型草稿"
+        assert controller.settingsDirty and controller.glossaryDirty
+        assert current.directory.is_dir()
+    finally:
         host.shutdown()
 
 
@@ -611,187 +689,132 @@ def test_real_dohna_skin_switches_from_home_and_keeps_prism_theme_preference(
     controller.setTheme("dark")
     controller.setReducedMotion(True)
     host = QmlWorkbenchHost(controller, application=app)
-    host.show()
-    app.processEvents()
-    window = host.window
-    assert window is not None
-    window.resize(980, 700)
-    app.processEvents()
-
-    dark_skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
-    dark_theme_selector = window.findChild(QObject, "refraHomeThemeSelector")
-    theme = window.findChild(QObject, "prismTheme")
-    motion_feedback = window.findChild(QObject, "prismMotionFeedback")
-    assert theme is not None
-    assert motion_feedback is not None
-    assert window.findChild(QObject, "opticalStage") is None
-    assert dark_skin_selector is not None
-    assert dark_theme_selector is not None
-    assert dark_skin_selector.property("visible") is False
-    assert dark_theme_selector.property("visible") is False
-    assert theme.property("dohna") is False
-    assert motion_feedback.property("visible") is False
-
-    for index in range(7):
-        navigation_button = _find_quick_item(window, f"refraDarkNavigationButton{index}")
-        assert navigation_button is not None
-        assert navigation_button.property("visible") is True
-        assert not _find_quick_items(window, f"navigationButton{index}")
-
-    preferences = window.findChild(QObject, "refraDarkPreferencesButton")
-    assert preferences is not None
-    center = preferences.mapToScene(
-        QPointF(preferences.width() / 2, preferences.height() / 2)
-    ).toPoint()
-    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
-    app.processEvents()
-    assert dark_skin_selector.property("visible") is True
-    assert dark_theme_selector.property("visible") is True
-    assert dark_skin_selector.property("currentIndex") == 0
-    assert dark_skin_selector.property("currentText") == "Prism"
-    assert dark_theme_selector.property("currentText") == "深色"
-    assert dark_theme_selector.property("enabled") is True
-    center = dark_skin_selector.mapToScene(
-        QPointF(dark_skin_selector.width() / 2, dark_skin_selector.height() / 2)
-    ).toPoint()
-    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
-    app.processEvents()
-    QTest.keyClick(window, Qt.Key.Key_Down)
-    QTest.keyClick(window, Qt.Key.Key_Return)
-    app.processEvents()
-
-    assert controller.skinPreference == SKIN_DOHNA
-    assert controller.themePreference == "dark"
-    assert controller.effectiveTheme == "light"
-    skin_selector = window.findChild(QObject, "homeSkinSelector")
-    theme_selector = window.findChild(QObject, "homeThemeSelector")
-    backdrop = window.findChild(QObject, "dohnaBackdrop")
-    dohna_theme = window.findChild(QObject, "dohnaTheme")
-    assert skin_selector is not None
-    assert theme_selector is not None
-    assert backdrop is not None
-    assert dohna_theme is not None
-    assert skin_selector.property("currentIndex") == 1
-    assert skin_selector.property("currentText") == "Dohna"
-    assert dark_skin_selector.property("currentIndex") == 1
-    assert theme.property("dohna") is False
-    assert theme.property("dark") is False
-    assert dohna_theme.property("dohna") is True
-    assert dohna_theme.property("dark") is False
-    for index in range(7):
-        navigation_button = _find_quick_item(window, f"navigationButton{index}")
-        assert navigation_button is not None
-        assert navigation_button.property("visible") is True
-    assert theme_selector is not None
-    assert theme_selector.property("enabled") is False
-    assert theme_selector.property("currentIndex") == 2
-    assert theme_selector.property("currentText") == "浅色"
-    assert motion_feedback.property("visible") is False
-    assert backdrop.property("visible") is True
-    assert window.findChild(QObject, "homeDohnaThemeHint").property("visible") is True
-    assert window.findChild(QObject, "pageDisplayTitleLight").property("text") == "翻译控制台"
-    skin_body = skin_selector.findChild(QObject, "prismComboBoxDohnaBody")
-    assert skin_body is not None
-    assert skin_body.property("visible") is True
-    assert skin_body.findChild(QObject, "prismComboBoxDohnaBodyPath").property("strokeWidth") == 0
-    assert skin_selector.findChild(QObject, "prismComboBoxDohnaArrowFace") is None
-    assert skin_selector.findChild(QObject, "prismComboBoxDohnaShadow") is None
-    assert skin_selector.findChild(QObject, "prismComboBoxDohnaCorner") is None
-
-    secondary_scroll = window.findChild(QObject, "homeSecondaryScroll")
-    assert secondary_scroll is not None
-    motion_toggle = next(
-        item
-        for item in window.findChildren(QQuickItem)
-        if item.property("settingKey") == "home-motion"
-    )
-    secondary_scroll.setProperty(
-        "contentY",
-        max(
-            0.0,
-            float(secondary_scroll.property("contentHeight"))
-            - float(secondary_scroll.property("height")),
-        ),
-    )
-    app.processEvents()
-    motion_origin = motion_toggle.mapToItem(secondary_scroll, QPointF(0, 0))
-    assert 0 <= motion_origin.y() <= secondary_scroll.height()
-
-    page_titles = {
-        "HOME": "翻译控制台",
-        "CAPTURE": "画面捕获",
-        "OCR": "文字识别",
-        "TRANSLATION": "译文设置",
-        "OVERLAY": "字幕叠加",
-        "CACHE": "翻译缓存",
-        "SETTINGS": "高级设置",
-    }
-    for page, title in page_titles.items():
-        controller.setPage(page)
+    try:
+        host.show()
         app.processEvents()
-        assert window.findChild(QObject, "pageDisplayTitleLight").property("text") == title
-
-    controller.setPage("HOME")
-    app.processEvents()
-    create_dialog = window.findChild(QObject, "createProfileDialog")
-    assert create_dialog is not None
-    _open_dialog(create_dialog)
-    _assert_prism_dialog_palette(window, dohna_theme, "createProfileDialog", dark=False)
-    _click_quick_item(window, "createProfileDialogRejectButton")
-
-    controller.setPage("CAPTURE")
-    app.processEvents()
-    assert window.findChild(QObject, "pageDisplayTitleLight").property("text") == "画面捕获"
-    controller.setPage("HOME")
-    controller.setSkin(SKIN_PRISM)
-    app.processEvents()
-    assert controller.themePreference == "dark"
-    preferences = window.findChild(QObject, "refraDarkPreferencesButton")
-    assert preferences is not None and preferences.isVisible()
-    center = preferences.mapToScene(
-        QPointF(preferences.width() / 2, preferences.height() / 2)
-    ).toPoint()
-    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
-    app.processEvents()
-    assert dark_theme_selector.property("visible") is True
-    assert dark_theme_selector.property("currentText") == "深色"
-    assert dark_theme_selector.property("enabled") is True
-    preferences_accept = window.findChild(QObject, "refraPreferencesDialogAcceptButton")
-    assert preferences_accept is not None and preferences_accept.isVisible()
-    _click_quick_item(window, "refraPreferencesDialogAcceptButton")
-    assert theme_selector.property("enabled") is False
-    assert theme.property("dohna") is False
-    assert theme.property("dark") is True
-    assert motion_feedback.property("visible") is False
-    assert motion_feedback.property("motionEnabled") is False
-    for saved_theme, label in (("system", "跟随系统"), ("light", "浅色")):
-        controller.setTheme(saved_theme)
-        controller.setSkin(SKIN_DOHNA)
+        window = host.window
+        assert window is not None
+        window.resize(980, 700)
         app.processEvents()
-        assert theme_selector.property("currentText") == "浅色"
+
+        dark_skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
+        dark_theme_selector = window.findChild(QObject, "refraHomeThemeSelector")
+        theme = window.findChild(QObject, "prismTheme")
+        motion_feedback = window.findChild(QObject, "prismMotionFeedback")
+        assert theme is not None and motion_feedback is not None
+        assert dark_skin_selector is not None and dark_theme_selector is not None
+        assert dark_skin_selector.property("visible") is False
+        assert dark_theme_selector.property("visible") is False
+        assert theme.property("dohna") is False
+        assert motion_feedback.property("visible") is False
+
+        preferences = _find_quick_item(window, "refraDarkPreferencesButton")
+        assert preferences is not None
+        assert QMetaObject.invokeMethod(preferences, "click") is True
+        app.processEvents()
+        assert dark_skin_selector.property("visible") is True
+        assert dark_theme_selector.property("visible") is True
+        assert dark_skin_selector.property("currentIndex") == 0
+        assert dark_skin_selector.property("currentText") == "Prism"
+        assert dark_theme_selector.property("currentText") == "深色"
+        assert dark_theme_selector.property("enabled") is True
+        assert QMetaObject.invokeMethod(
+            dark_skin_selector, "activated", Q_ARG(int, 1)
+        ) is True
+        QTest.qWait(40)
+        app.processEvents()
+
+        assert controller.skinPreference == SKIN_DOHNA
+        assert controller.themePreference == "dark"
+        assert controller.effectiveTheme == "light"
+        dohna_theme = window.findChild(QObject, "dohnaTheme")
+        home_stage = _find_quick_item(window, "dohnaHomeStage")
+        artwork = _find_quick_item(window, "dohnaHomeArtwork")
+        assert dohna_theme is not None and dohna_theme.property("dohna") is True
+        assert dohna_theme.property("dark") is False
+        assert home_stage is not None and home_stage.isVisible()
+        assert artwork is not None and artwork.isVisible()
+        assert window.findChild(QObject, "dohnaBackdrop").property("visible") is False
+        assert window.findChild(QObject, "pageDisplayTitleLight").property("visible") is False
+        assert motion_feedback.property("visible") is False
+
+        assert QMetaObject.invokeMethod(
+            _find_quick_item(window, "dohnaHomeMenuButton_preferences"), "click"
+        ) is True
+        app.processEvents()
+        dohna_preferences = window.findChild(QObject, "refraPreferencesDialog")
+        skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
+        theme_selector = window.findChild(QObject, "refraHomeThemeSelector")
+        assert dohna_preferences is not None and dohna_preferences.property("visible") is True
+        assert skin_selector is not None and skin_selector.property("currentIndex") == 1
+        assert theme_selector is not None and theme_selector.property("currentText") == "深色"
         assert theme_selector.property("enabled") is False
-        assert controller.themePreference == saved_theme
-        controller.setSkin(SKIN_PRISM)
+        assert motion_feedback.property("visible") is False
+
+        skin_body = skin_selector.findChild(QObject, "prismComboBoxDohnaBody")
+        assert skin_body is not None and skin_body.property("visible") is True
+        assert skin_body.findChild(QObject, "prismComboBoxDohnaBodyPath").property("strokeWidth") == 0
+        assert skin_selector.findChild(QObject, "prismComboBoxDohnaArrowFace") is None
+        assert skin_selector.findChild(QObject, "prismComboBoxDohnaShadow") is None
+        assert skin_selector.findChild(QObject, "prismComboBoxDohnaCorner") is None
+
+        page_titles = {
+            "CAPTURE": "画面捕获",
+            "OCR": "文字识别",
+            "TRANSLATION": "译文设置",
+            "OVERLAY": "字幕叠加",
+            "CACHE": "翻译缓存",
+            "SETTINGS": "高级设置",
+        }
+        for page, title in page_titles.items():
+            controller.setPage(page)
+            app.processEvents()
+            assert window.findChild(QObject, "pageDisplayTitleLight").property("text") == title
+
+        controller.setPage("HOME")
         app.processEvents()
-        if theme.property("refraStyle") is True:
-            assert theme_selector.property("visible") is False
+        _click_quick_item(window, "dohnaHomeProfileButton")
+        _click_quick_item(window, "dohnaHomeAddProfileButton")
+        create_dialog = window.findChild(QObject, "createProfileDialog")
+        assert create_dialog is not None and create_dialog.property("visible") is True
+        _assert_prism_dialog_palette(window, dohna_theme, "createProfileDialog", dark=False)
+        _click_quick_item(window, "createProfileDialogRejectButton")
+
+        controller.setPage("CAPTURE")
+        app.processEvents()
+        assert window.findChild(QObject, "pageDisplayTitleLight").property("text") == "画面捕获"
+        controller.setPage("HOME")
+        assert QMetaObject.invokeMethod(skin_selector, "activated", Q_ARG(int, 0)) is True
+        QTest.qWait(40)
+        app.processEvents()
+        assert controller.themePreference == "dark"
+        assert theme.property("dohna") is False
+        assert theme.property("dark") is True
+        assert motion_feedback.property("visible") is False
+        assert motion_feedback.property("motionEnabled") is False
+
+        for saved_theme, label in (("system", "跟随系统"), ("light", "浅色")):
+            controller.setTheme(saved_theme)
+            controller.setSkin(SKIN_DOHNA)
+            QTest.qWait(40)
+            app.processEvents()
+            assert controller.themePreference == saved_theme
+            assert theme_selector.property("currentText") == label
             assert theme_selector.property("enabled") is False
-            preferences = window.findChild(QObject, "refraDarkPreferencesButton")
+            controller.setSkin(SKIN_PRISM)
+            QTest.qWait(40)
+            app.processEvents()
+            assert theme.property("refraStyle") is True
+            preferences = _find_quick_item(window, "refraDarkPreferencesButton")
             assert preferences is not None and preferences.isVisible()
-            center = preferences.mapToScene(
-                QPointF(preferences.width() / 2, preferences.height() / 2)
-            ).toPoint()
-            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
+            assert QMetaObject.invokeMethod(preferences, "click") is True
             app.processEvents()
             assert dark_theme_selector.property("visible") is True
             assert dark_theme_selector.property("currentText") == label
             assert dark_theme_selector.property("enabled") is True
             _click_quick_item(window, "refraPreferencesDialogAcceptButton")
-        else:
-            assert theme_selector.property("visible") is True
-            assert theme_selector.property("currentText") == label
-            assert theme_selector.property("enabled") is True
-    host.shutdown()
+    finally:
+        host.shutdown()
 
 
 @pytest.mark.parametrize("display_size", [(1920, 1080), (1080, 1920), (5120, 1440)])
@@ -2046,12 +2069,20 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
         controller.setSkin(SKIN_DOHNA)
         QTest.qWait(30)
         app.processEvents()
-        record_button = _find_quick_item(window, "homeHotkeyRecordButton")
-        skin_selector = window.findChild(QObject, "homeSkinSelector")
+        preferences_menu = _find_quick_item(window, "dohnaHomeMenuButton_preferences")
+        assert preferences_menu is not None
+        assert QMetaObject.invokeMethod(preferences_menu, "click") is True
+        app.processEvents()
+        preferences = window.findChild(QObject, "refraPreferencesDialog")
+        record_button = _find_quick_item(window, "refraHotkeyRecordButton")
+        skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
+        assert preferences is not None and preferences.property("visible") is True
         assert record_button is not None and skin_selector is not None
         assert QMetaObject.invokeMethod(record_button, "click") is True
         app.processEvents()
         assert window.property("hotkeyRecording") is True
+        hotkey_field = window.findChild(QObject, "refraHotkeyField")
+        assert hotkey_field is not None and hotkey_field.property("activeFocus") is True
         assert QMetaObject.invokeMethod(
             skin_selector, "activated", Q_ARG(int, 0)
         ) is True

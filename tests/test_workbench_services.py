@@ -662,6 +662,38 @@ def test_profile_refresh_load_failure_keeps_list_and_selection(controller, monke
     assert "加载配置失败" in controller.statusText
 
 
+def test_deleting_noncurrent_profile_preserves_current_selection_and_drafts(controller):
+    config_path = controller._config_path
+    current_id = controller.currentProfileId
+    other = create_game_profile(
+        config_path, load_config(config_path), "other", display_name="其他配置"
+    )
+    controller.refreshProfiles()
+    controller.setModel("unsaved-model")
+    controller.setGlossaryDraft([{"source": "term", "target": "译词"}])
+    selection_revision = controller._drafts.selection_revision
+    current_directory = controller._drafts.profile.directory
+
+    controller.deleteProfileById(other.profile_id)
+
+    assert controller.currentProfileId == current_id
+    assert controller.profileIds == [current_id], (
+        controller.statusText,
+        other.profile_id,
+        controller._drafts.profile.profile_id,
+        [profile.profile_id for profile in controller._drafts.profiles],
+        other.directory.exists(),
+    )
+    assert controller.currentProfileIndex == 0
+    assert controller.model == "unsaved-model"
+    assert controller.settingsDirty
+    assert controller.glossaryDirty
+    assert controller._drafts.selection_revision == selection_revision
+    assert controller._drafts.profile.directory == current_directory
+    assert current_directory.is_dir()
+    assert not other.directory.exists()
+
+
 @pytest.mark.parametrize(
     ("getter", "setter", "dirty"),
     [

@@ -803,6 +803,15 @@ class WorkbenchController(QObject):
     def deleteProfile(self, profile_id: str) -> None:
         self._drafts.delete(profile_id, live_active=self.running or self._live.stop_requested)
 
+    @Slot(str)
+    def deleteProfileById(self, profile_id: str) -> None:
+        """Delete the exact profile entry confirmed from the home list."""
+        self._drafts.delete(
+            profile_id,
+            live_active=self.running or self._live.stop_requested,
+            allow_noncurrent=True,
+        )
+
     def _remember_profile(self, profile_id: str) -> None:
         if profile_id == self._last_profile_id:
             return
