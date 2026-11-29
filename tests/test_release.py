@@ -145,10 +145,12 @@ def test_release_metadata_bundles_the_native_qml_workbench() -> None:
         "qml/skins/dohna/pages/*.qml",
         "qml/skins/dohna/components/qmldir",
         "qml/skins/dohna/pages/qmldir",
+        "qml/skins/dohna/assets/home/*.png",
     }
     manifest = (PROJECT_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
     assert "recursive-include src/game_screen_translator/gui/qml *.qml qmldir" in manifest
     assert "recursive-include src/game_screen_translator/gui/qml/skins/prism/assets *.png" in manifest
+    assert "recursive-include src/game_screen_translator/gui/qml/skins/dohna/assets/home *.png" in manifest
     assert "include src/game_screen_translator/gui/assets/*.ico" in manifest
 
 
@@ -203,9 +205,18 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
         for path in qml_root.rglob("*")
         if path.is_file() and (path.suffix in {".qml", ".png", ".jpg"} or path.name == "qmldir")
     }
+    portraits = (
+        "cirno", "flandre", "marisa", "reimu", "remilia", "sakuya", "yukari",
+        "sakuya-spill", "sakuya-catch",
+    )
+    menu_actions = ("capture", "ocr", "translation", "overlay", "cache", "settings", "preferences")
+    dohna_art = {"paper", "wordmark", "cirno-fumo", *portraits}
+    dohna_art.update(f"{name}-ink" for name in portraits)
+    dohna_art.update(f"menu-{action}" for action in menu_actions)
     assert {name for name in expected if name.endswith(".png")} == {
         "skins/prism/assets/refra-hero-dark.png",
         "skins/prism/assets/refra-prism.png",
+        *(f"skins/dohna/assets/home/{name}.png" for name in dohna_art),
     }
     assert "skins/prism/assets/overlay-scene.jpg" not in expected
     assert "skins/prism/assets/overlay-scene-blurred.jpg" not in expected
