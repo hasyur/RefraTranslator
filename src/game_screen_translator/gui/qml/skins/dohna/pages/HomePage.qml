@@ -217,8 +217,10 @@ Item {
                     currentIndex: root.workbench.skinPreference === "dohna" ? 1 : 0
                     Layout.fillWidth: true
                     onActivated: index => {
-                        refraPreferencesDialog.preserveHotkeyRecording = root.hotkeyRecording
-                        root.workbench.setSkin(index === 1 ? "dohna" : "prism")
+                        const selectedSkin = index === 1 ? "dohna" : "prism"
+                        refraPreferencesDialog.preserveHotkeyRecording =
+                                root.hotkeyRecording && root.workbench.skinPreference !== selectedSkin
+                        root.workbench.setSkin(selectedSkin)
                         refraPreferencesDialog.close()
                     }
                 }
