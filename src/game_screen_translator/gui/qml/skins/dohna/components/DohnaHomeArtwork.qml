@@ -10,6 +10,9 @@ Item {
     property string variant: "normal"
     property real pointerX: 0.5
     property real pointerY: 0.5
+    readonly property bool parallaxEnabled: motionEnabled && scenePresented && visible
+    readonly property real parallaxX: parallaxEnabled ? (pointerX - 0.5) * 2 : 0
+    readonly property real parallaxY: parallaxEnabled ? (pointerY - 0.5) * 2 : 0
     property bool sakuyaSpill: false
     property bool sakuyaSequenceConsumed: false
     property bool sakuyaSequenceFinished: false
@@ -25,7 +28,7 @@ Item {
     }
 
     function setPointerNormalized(x, y) {
-        if (!root.motionEnabled || !root.scenePresented || !root.visible) {
+        if (!root.parallaxEnabled) {
             resetPointer()
             return
         }
@@ -52,24 +55,11 @@ Item {
     }
 
     function updatePointer(position) {
-        if (!root.motionEnabled || !root.scenePresented || !root.visible
-                || root.width <= 0 || root.height <= 0) {
+        if (!root.parallaxEnabled || root.width <= 0 || root.height <= 0) {
             resetPointer()
             return
         }
         setPointerNormalized(position.x / root.width, position.y / root.height)
-    }
-
-    function parallaxX(depth, amplitude) {
-        if (!root.motionEnabled || !root.scenePresented || !root.visible)
-            return 0
-        return (root.pointerX - 0.5) * 2 * amplitude * depth
-    }
-
-    function parallaxY(depth, amplitude) {
-        if (!root.motionEnabled || !root.scenePresented || !root.visible)
-            return 0
-        return (root.pointerY - 0.5) * 2 * amplitude * depth
     }
 
     onMotionEnabledChanged: {
@@ -125,7 +115,7 @@ Item {
         id: hoverHandler
         acceptedDevices: PointerDevice.Mouse
         blocking: false
-        enabled: root.motionEnabled && root.scenePresented && root.visible
+        enabled: root.parallaxEnabled
 
         onPointChanged: {
             if (hovered)
@@ -173,8 +163,11 @@ Item {
 
     DohnaHomeFigure {
         figureName: "yukari"
-        x: 331.667 + root.parallaxX(0.3, 6)
-        y: 79 + root.parallaxY(0.3, 4)
+        restX: 331.667
+        restY: 79
+        followX: root.parallaxX * 1.8
+        followY: root.parallaxY * 1.1
+        followDuration: 210
         width: 242.667
         height: 364
         inkOffsetX: -6
@@ -186,8 +179,11 @@ Item {
 
     DohnaHomeFigure {
         figureName: "marisa"
-        x: 540 + root.parallaxX(0.42, 6)
-        y: 12 + root.parallaxY(0.42, 4)
+        restX: 540
+        restY: 12
+        followX: root.parallaxX * 3.0
+        followY: root.parallaxY * 1.4
+        followDuration: 175
         width: 307
         height: 280.667
         inkOffsetX: 6
@@ -199,10 +195,11 @@ Item {
 
     DohnaHomeFigure {
         figureName: "sakuya"
-        x: (root.variant === "sakuya-tea" ? 850 : 846.667)
-           + root.parallaxX(0.58, 6)
-        y: (root.variant === "sakuya-tea" ? 83 : 159.667)
-           + root.parallaxY(0.58, 4)
+        restX: root.variant === "sakuya-tea" ? 850 : 846.667
+        restY: root.variant === "sakuya-tea" ? 83 : 159.667
+        followX: root.parallaxX * 3.4
+        followY: root.parallaxY * 2.1
+        followDuration: 185
         width: root.variant === "sakuya-tea" ? 425 : 325.667
         height: root.variant === "sakuya-tea" ? 390 : 488.333
         inkOffsetX: 5
@@ -222,8 +219,11 @@ Item {
 
     DohnaHomeFigure {
         figureName: "remilia"
-        x: 749.667 + root.parallaxX(0.7, 6)
-        y: 248 + root.parallaxY(0.7, 4)
+        restX: 749.667
+        restY: 248
+        followX: root.parallaxX * 3.8
+        followY: root.parallaxY * 2.8
+        followDuration: 165
         width: 259
         height: 388.667
         inkOffsetX: -4
@@ -235,8 +235,11 @@ Item {
 
     DohnaHomeFigure {
         figureName: "flandre"
-        x: 904.333 + root.parallaxX(0.75, 6)
-        y: 289 + root.parallaxY(0.75, 4)
+        restX: 904.333
+        restY: 289
+        followX: root.parallaxX * 4.4
+        followY: root.parallaxY * 2.3
+        followDuration: 170
         width: 221.333
         height: 331.667
         inkOffsetX: 5
@@ -248,8 +251,11 @@ Item {
 
     DohnaHomeFigure {
         figureName: "cirno"
-        x: 82 + root.parallaxX(0.87, 6)
-        y: 358.333 + root.parallaxY(0.87, 4)
+        restX: 82
+        restY: 358.333
+        followX: root.parallaxX * 5.2
+        followY: root.parallaxY * 3.4
+        followDuration: 155
         width: 233
         height: 289.333
         inkOffsetX: -5
@@ -264,8 +270,11 @@ Item {
 
     DohnaHomeFigure {
         figureName: "reimu"
-        x: 363 + root.parallaxX(1, 6)
-        y: 292.333 + root.parallaxY(1, 4)
+        restX: 363
+        restY: 292.333
+        followX: root.parallaxX * 6.0
+        followY: root.parallaxY * 4.0
+        followDuration: 150
         width: 400
         height: 400
         inkOffsetX: 7

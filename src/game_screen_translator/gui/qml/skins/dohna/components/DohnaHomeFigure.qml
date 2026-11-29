@@ -6,24 +6,31 @@ Item {
     required property string figureName
     required property url portraitSource
     required property url silhouetteSource
+    required property real restX
+    required property real restY
+    required property real followX
+    required property real followY
+    required property int followDuration
     property real inkOffsetX: 0
     property real inkOffsetY: 0
     property real facing: 1
     property bool motionEnabled: true
 
     objectName: "dohnaHomeFigure_" + figureName
+    x: root.restX + (root.motionEnabled ? root.followX : 0)
+    y: root.restY + (root.motionEnabled ? root.followY : 0)
 
-    Behavior on x {
+    Behavior on followX {
         enabled: root.motionEnabled && root.visible
         NumberAnimation {
-            duration: 180
+            duration: root.followDuration
             easing.type: Easing.OutCubic
         }
     }
-    Behavior on y {
+    Behavior on followY {
         enabled: root.motionEnabled && root.visible
         NumberAnimation {
-            duration: 180
+            duration: root.followDuration
             easing.type: Easing.OutCubic
         }
     }

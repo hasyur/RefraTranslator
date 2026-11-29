@@ -213,6 +213,7 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
     dohna_art = {"paper", "wordmark", "cirno-fumo", *portraits}
     dohna_art.update(f"{name}-ink" for name in portraits)
     dohna_art.update(f"menu-{action}" for action in menu_actions)
+    dohna_art.update(f"menu-{action}-active" for action in menu_actions)
     assert {name for name in expected if name.endswith(".png")} == {
         "skins/prism/assets/refra-hero-dark.png",
         "skins/prism/assets/refra-prism.png",

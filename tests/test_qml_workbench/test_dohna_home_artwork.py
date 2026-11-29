@@ -10,7 +10,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QSize, QUrl, Qt
-from PySide6.QtGui import QImageReader
+from PySide6.QtGui import QColor, QImage, QImageReader
 from PySide6.QtQml import QQmlComponent, QQmlContext, QQmlEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -54,6 +54,16 @@ FIGURE_GEOMETRY = {
     "flandre": (904.333, 289, 221.333, 331.667),
     "cirno": (82, 358.333, 233, 289.333),
     "reimu": (363, 292.333, 400, 400),
+}
+
+FIGURE_PARALLAX = {
+    "yukari": (1.8, 1.1, 210),
+    "marisa": (3.0, 1.4, 175),
+    "sakuya": (3.4, 2.1, 185),
+    "remilia": (3.8, 2.8, 165),
+    "flandre": (4.4, 2.3, 170),
+    "cirno": (5.2, 3.4, 155),
+    "reimu": (6.0, 4.0, 150),
 }
 
 
@@ -162,6 +172,44 @@ def test_dohna_home_artwork_assets_are_in_sdist_and_wheel_metadata() -> None:
         in manifest
     )
     assert "qml/skins/dohna/assets/home/*.png" in package_data
+
+
+@pytest.mark.parametrize(
+    ("action", "size", "icon", "label"),
+    [
+        ("capture", (1120, 136), (289, 57), (371, 45)),
+        ("ocr", (1120, 100), (315, 25), (418, 11)),
+        ("translation", (1120, 100), (376, 28), (427, 12)),
+        ("overlay", (1120, 100), (367, 29), (468, 11)),
+        ("cache", (950, 128), (149, 41), (249, 21)),
+        ("settings", (950, 128), (196, 43), (289, 21)),
+        ("preferences", (950, 128), (217, 43), (303, 27)),
+    ],
+)
+def test_menu_highlight_keeps_shape_and_recolors_label_and_icon(
+    action: str,
+    size: tuple[int, int],
+    icon: tuple[int, int],
+    label: tuple[int, int],
+) -> None:
+    normal = QImageReader(str(ASSETS / f"menu-{action}.png")).read()
+    active = QImageReader(str(ASSETS / f"menu-{action}-active.png")).read()
+    assert normal.size() == active.size() == QSize(*size)
+    assert normal.hasAlphaChannel() and active.hasAlphaChannel()
+
+    normal_alpha = normal.convertToFormat(QImage.Format.Format_Alpha8)
+    active_alpha = active.convertToFormat(QImage.Format.Format_Alpha8)
+    assert normal_alpha == active_alpha
+    assert not any(active_alpha.constScanLine(0)[: active.width()])
+    if action != "capture":
+        assert 0 < active.pixelColor(135, 1).alpha() < 255
+
+    face = (135, 38 if action == "capture" else 8)
+    assert normal.pixelColor(*face) == QColor("#201824" if size[0] == 1120 else "#D4146A")
+    assert active.pixelColor(*face) == QColor("#65EBE1")
+    for mark in (icon, label):
+        assert normal.pixelColor(*mark).lightness() > 240
+        assert active.pixelColor(*mark) == QColor("#0B1115")
 
 
 def test_cirno_fumo_export_changes_only_the_clipped_face_area() -> None:
@@ -398,6 +446,82 @@ Item {
         engine.deleteLater()
         del artwork_component
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.parametrize("variant", ["normal", "cirno-fumo", "sakuya-tea"])
+def test_parallax_varies_by_figure_and_recenters_with_reduced_motion(
+    variant: str,
+) -> None:
+    app, engine, window, artwork, component = _create_scene(scene_presented=False)
+    try:
+        artwork.setProperty("variant", variant)
+        _wait_for_images(app, artwork)
+        artwork.setProperty("scenePresented", True)
+        QTest.mouseMove(window, QPoint(640, 410))
+        figures = {
+            name: artwork.findChild(QQuickItem, f"dohnaHomeFigure_{name}")
+            for name in FIGURE_PARALLAX
+        }
+        backgrounds = [
+            artwork.findChild(QQuickItem, name)
+            for name in ("dohnaHomePaper", "dohnaHomeWordmark")
+        ]
+        fixed_positions = [(item.x(), item.y()) for item in backgrounds]
+        centers = {name: geometry[:2] for name, geometry in FIGURE_GEOMETRY.items()}
+        if variant == "sakuya-tea":
+            centers["sakuya"] = (850, 83)
+        _wait_until(
+            app,
+            lambda: all(
+                (figure.x(), figure.y()) == pytest.approx(centers[name], abs=0.04)
+                for name, figure in figures.items()
+            ),
+        )
+        paired_layers = {
+            name: tuple(
+                figure.findChild(QQuickItem, f"dohnaHomeFigure_{name}{layer}")
+                for layer in ("Portrait", "Silhouette")
+            )
+            for name, figure in figures.items()
+        }
+        for name, figure in figures.items():
+            assert figure.property("followDuration") == FIGURE_PARALLAX[name][2]
+            assert all(layer.parentItem() is figure for layer in paired_layers[name])
+        ink_offsets = {
+            name: (ink.x() - portrait.x(), ink.y() - portrait.y())
+            for name, (portrait, ink) in paired_layers.items()
+        }
+
+        for point in (QPoint(1200, 780), QPoint(80, 40)):
+            QTest.mouseMove(window, point)
+            normalized_x = point.x() * 2 / 1280 - 1
+            normalized_y = point.y() * 2 / 820 - 1
+            expected = {
+                name: (x + normalized_x * dx, y + normalized_y * dy)
+                for name, (dx, dy, _) in FIGURE_PARALLAX.items()
+                for x, y in [centers[name]]
+            }
+            _wait_until(
+                app,
+                lambda: all(
+                    (figure.x(), figure.y()) == pytest.approx(expected[name], abs=0.04)
+                    for name, figure in figures.items()
+                ),
+            )
+            for name, (portrait, ink) in paired_layers.items():
+                assert (ink.x() - portrait.x(), ink.y() - portrait.y()) == ink_offsets[name]
+            assert [(item.x(), item.y()) for item in backgrounds] == fixed_positions
+
+        QTest.mouseMove(window, QPoint(1200, 780))
+        QTest.qWait(30)
+        artwork.setProperty("motionEnabled", False)
+        app.processEvents()
+        QTest.mouseMove(window, QPoint(100, 100))
+        assert artwork.property("pointerX") == artwork.property("pointerY") == 0.5
+        for name, figure in figures.items():
+            assert (figure.x(), figure.y()) == pytest.approx(centers[name], abs=0.04)
+    finally:
+        _close_scene(engine, window, artwork, component)
 
 
 def test_sakuya_tea_flashes_once_and_reduced_motion_stays_on_catch_pose() -> None:
