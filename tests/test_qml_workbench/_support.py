@@ -113,7 +113,7 @@ def _wait_for_page_layout(
     timeout_ms: int = 2500,
 ) -> None:
     deadline = time.monotonic() + timeout_ms / 1000
-    previous_geometry: tuple[float, float] | None = None
+    previous_geometry = None
     stable_frames = 0
     while time.monotonic() < deadline:
         app.processEvents()
@@ -122,11 +122,8 @@ def _wait_for_page_layout(
             and window.property("pageContentReady")
             and item.isVisible()
         )
-        geometry = (
-            float(item.property("width")),
-            float(item.property("height")),
-        )
-        if settled and min(geometry) > 0:
+        geometry = item.mapRectToScene(item.boundingRect())
+        if settled and not geometry.isEmpty():
             if geometry == previous_geometry:
                 stable_frames += 1
                 if stable_frames >= 2:

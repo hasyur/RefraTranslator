@@ -1819,12 +1819,20 @@ def test_refra_dark_home_surfaces_save_state_and_preferences_hotkey_feedback(
         display = item("refraHotkeyDisplay")
         record = item("refraHotkeyRecordButton")
         recording_hint = item("refraHotkeyRecordingHint")
+        preferences_scroll = item("refraPreferencesScroll")
         assert dialog is not None and dialog.property("visible") is True
         assert field.isVisible() and display.isVisible() and record.isVisible()
 
-        click(record)
-        assert recording_hint.isVisible()
-        assert field.property("activeFocus") is True
+        def start_recording() -> None:
+            # Hiding the recording hint queues a layout pass that moves the button.
+            _wait_for_page_layout(window, record, app)
+            center = record.mapToItem(preferences_scroll, record.boundingRect().center())
+            assert preferences_scroll.contains(center), center
+            click(record)
+            assert recording_hint.isVisible()
+            assert field.hasActiveFocus()
+
+        start_recording()
         QTest.keyClick(window, Qt.Key.Key_Backspace, Qt.KeyboardModifier.ControlModifier)
         app.processEvents()
         assert controller.hotkeyPreference == "Ctrl+Backspace"
@@ -1832,8 +1840,7 @@ def test_refra_dark_home_surfaces_save_state_and_preferences_hotkey_feedback(
         assert recording_hint.isVisible() is False
 
         old_hotkey = controller.hotkeyPreference
-        click(record)
-        assert recording_hint.isVisible()
+        start_recording()
         QTest.keyClick(window, Qt.Key.Key_Escape)
         app.processEvents()
         assert controller.hotkeyPreference == old_hotkey
@@ -1844,7 +1851,7 @@ def test_refra_dark_home_surfaces_save_state_and_preferences_hotkey_feedback(
             raise runtime_module.GuiRuntimeError("快捷键已被其他程序占用")
 
         controller.set_hotkey_registrar(reject_hotkey)
-        click(record)
+        start_recording()
         QTest.keyClick(
             window,
             Qt.Key.Key_K,
