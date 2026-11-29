@@ -339,6 +339,16 @@ def test_dohna_profile_list_refresh_and_noncurrent_delete_preserve_current_draft
         assert controller.model == "未保存的模型草稿"
         assert controller.settingsDirty and controller.glossaryDirty
 
+        current_index = controller.profileIds.index(current.profile_id)
+        _click_quick_item(window, f"dohnaHomeChooseProfile_{current_index}")
+        assert not _find_quick_item(window, "dohnaHomeProfileOverlay").isVisible()
+        assert controller.currentProfileId == current.profile_id
+        assert controller.currentProfileIndex == current_index
+        assert controller.model == "未保存的模型草稿"
+        assert controller.settingsDirty and controller.glossaryDirty
+
+        _click_quick_item(window, "dohnaHomeProfileButton")
+        assert _find_quick_item(window, "dohnaHomeProfileOverlay").isVisible()
         other_index = controller.profileIds.index(other.profile_id)
         delete_name = f"dohnaHomeDeleteProfile_{other_index}"
         delete_button = _find_quick_item(window, delete_name)

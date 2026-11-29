@@ -724,7 +724,9 @@ Item {
                                 elide: Text.ElideRight
                             }
                             onClicked: {
-                                root.workbench.selectProfile(index)
+                                const selectedProfileId = root.workbench.profileIds[index]
+                                if (selectedProfileId !== root.workbench.currentProfileId)
+                                    root.workbench.selectProfile(index)
                                 root.profilePickerOpen = false
                                 profileButton.forceActiveFocus()
                             }
