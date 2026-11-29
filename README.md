@@ -48,7 +48,7 @@ RefraTranslator 是一款 Windows 游戏屏幕翻译工具：它自动识别画�
 
 ![RefraTranslator Prism 浅色工作台首页](docs/images/prism-light-home.png)
 
-**Dohna** 首页使用七人立绘和左右斜菜单。人物与各自的剪影随鼠标轻微移动。打开「工作台偏好」里的「减少界面动效」可以关闭跟随。
+**Dohna** 首页使用七人立绘和左右斜菜单。悬停时菜单亮青，选中后向两侧滑出，返回首页或关闭工作台偏好时滑回。人物与各自的剪影随鼠标轻微移动。开启「减少界面动效」后，菜单即时切换，人物停止跟随。
 
 默认显示普通主页。选用 Dohna 皮肤后，退出工作台，在安装目录运行 `RefraTranslator.exe --dohna-home cirno-fumo` 可预览琪露诺的 FUMO 表情，`RefraTranslator.exe --dohna-home sakuya-tea` 可预览咲夜闪现接茶。咲夜只闪现一次，接住后停在落点。开启「减少界面动效」会直接显示接茶姿势。
 
