@@ -56,7 +56,10 @@ def estimate_legacy_overlay_geometry(
     if min(saved_screen_size) > 0:
         if frame_size == saved_screen_size:
             width, height = saved_screen_size
-            return SnapshotCaptureGeometry(saved_screen_size, (0, 0, width, height)), ""
+            return (
+                SnapshotCaptureGeometry(saved_screen_size, (0, 0, width, height)),
+                "旧记录按当前显示器尺寸推算。",
+            )
         region = region_to_pixels(saved_region_ratio, saved_screen_size)
         geometry = SnapshotCaptureGeometry(saved_screen_size, region)
         if frame_size == geometry.canvas_size:

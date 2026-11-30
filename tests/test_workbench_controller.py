@@ -707,7 +707,7 @@ def test_legacy_overlay_screen_results_require_matching_saved_geometry(
     if canvas == (1920, 1080):
         assert results[0]["left"] == pytest.approx(10 / 1920)
         assert results[0]["top"] == pytest.approx(20 / 1080)
-        assert note == ""
+        assert note == "旧记录按当前显示器尺寸推算。"
     elif canvas == (800, 300):
         assert results[0]["left"] == pytest.approx(110 / 1920)
         assert results[0]["top"] == pytest.approx(220 / 1080)
