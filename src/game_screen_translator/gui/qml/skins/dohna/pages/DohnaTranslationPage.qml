@@ -15,7 +15,6 @@ Item {
     readonly property string sideMode: appShell.translationSideMode
     readonly property bool compact: height < 580
     readonly property bool builtin: workbench.backend === "builtin"
-    property bool showHistory: false
     property int transitionSerial: 0
     property bool pageMotionEnabled: false
     property alias settingsScroll: translationFormScroll
@@ -25,14 +24,6 @@ Item {
         root.workbench.setBackend(index === 0 ? "builtin" : "external")
         root.visualAction("trace")
     }
-
-    function selectTab(mode) {
-        root.showHistory = mode === "history"
-        if (!root.showHistory)
-            root.appShell.setTranslationSideMode(mode)
-    }
-
-    onSideModeChanged: root.showHistory = false
 
     component SettingRow: DohnaInputRow {
         theme: root.theme
@@ -55,6 +46,13 @@ Item {
         Layout.minimumWidth: 0
         Layout.preferredHeight: 36
         leftPadding: 4
+    }
+    component SectionTitle: Text {
+        color: root.theme.innerInk
+        font.family: root.theme.uiFontFor(text)
+        font.pixelSize: root.compact ? 18 : 22
+        font.bold: true
+        Layout.fillWidth: true
     }
 
     PrismDialog {
@@ -101,14 +99,13 @@ Item {
                     objectName: root.theme.active ? "translationTab-" + mode : ""
                     theme: root.theme
                     compact: root.compact
-                    selected: root.showHistory ? mode === "history" : mode === root.sideMode
+                    selected: mode === root.sideMode
                     Layout.fillHeight: true
-                    onClicked: root.selectTab(mode)
+                    onClicked: root.appShell.setTranslationSideMode(mode)
                 }
 
                 ModeTab { mode: "settings"; text: "翻译设置" }
-                ModeTab { mode: "glossary"; text: "术语表" }
-                ModeTab { mode: "history"; text: "上次译文" }
+                ModeTab { mode: "glossary"; text: "术语与上次译文" }
             }
 
             Rectangle {
@@ -122,7 +119,7 @@ Item {
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: root.showHistory ? 2 : root.sideMode === "glossary" ? 1 : 0
+            currentIndex: root.sideMode === "glossary" ? 1 : 0
 
             DohnaInputScroll {
                 id: translationFormScroll
@@ -494,28 +491,84 @@ Item {
                 }
             }
 
-            PairEditor {
-                objectName: root.theme.active ? "glossaryEditor" : ""
-                theme: root.theme
-                initialEntries: root.workbench.glossaryEntries
-                initialDirty: root.workbench.glossaryDirty
-                revisionKey: root.workbench.currentProfileId + ":" + root.workbench.profileRevision
-                flatRows: true
-                glossaryLayout: true
-                sourceTitle: "原文 / 术语"
-                targetTitle: "固定译法"
-                saveText: "保存术语表"
-                settingDescription: "编辑当前游戏的原文与固定译文对应关系。"
-                settingKey: "translation-glossary"
-                enabled: root.workbench.hasProfile
-                onDraftChanged: entries => root.workbench.setGlossaryDraft(entries)
-                onSaveRequested: entries => root.workbench.saveGlossary(entries)
-            }
+            ColumnLayout {
+                objectName: root.theme.active ? "translationGlossaryAndHistory" : ""
+                spacing: root.compact ? 8 : 12
 
-            DohnaInputResults {
-                theme: root.theme
-                workbench: root.workbench
-                translation: true
+                SectionTitle {
+                    objectName: root.theme.active ? "translationHistoryHeading" : ""
+                    text: "上次译文"
+                    Layout.topMargin: root.compact ? 16 : 21
+                }
+
+                DohnaInputResults {
+                    id: history
+                    theme: root.theme
+                    workbench: root.workbench
+                    translation: true
+                    compactPresentation: true
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: history.hasResults ? 88 : 76
+                    Layout.preferredHeight: history.hasResults
+                                            ? Math.max(88, Math.min(history.resultsContentHeight,
+                                                                    root.compact ? 145 : 178))
+                                            : 78
+                    Layout.maximumHeight: Layout.preferredHeight
+                    Layout.bottomMargin: 5
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: root.theme.innerRule
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 3
+
+                    SectionTitle {
+                        objectName: root.theme.active ? "translationGlossaryHeading" : ""
+                        text: "术语表"
+                    }
+                    Text {
+                        visible: root.workbench.hasProfile
+                        text: glossary.entryCount + " 条"
+                        color: root.theme.innerMuted
+                        font.family: root.theme.uiFontFor(text)
+                        font.pixelSize: 13
+                    }
+                }
+
+                PairEditor {
+                    id: glossary
+                    objectName: root.theme.active ? "glossaryEditor" : ""
+                    theme: root.theme
+                    initialEntries: root.workbench.glossaryEntries
+                    initialDirty: root.workbench.glossaryDirty
+                    revisionKey: root.workbench.currentProfileId + ":" + root.workbench.profileRevision
+                    flatRows: true
+                    glossaryLayout: true
+                    correctionTable: true
+                    compactTable: true
+                    sourceTitle: "原文 / 术语"
+                    targetTitle: "固定译法"
+                    saveText: "保存术语表"
+                    settingDescription: "编辑当前游戏的原文与固定译文对应关系。"
+                    settingKey: "translation-glossary"
+                    enabled: root.workbench.hasProfile
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 152
+                    Layout.preferredHeight: 46 + Math.min(root.compact ? 3 : 4, Math.max(1, entryCount))
+                                            * correctionRowHeight + 57
+                                            + (dirty || errorText.length > 0 ? 23 : 0)
+                    Layout.maximumHeight: Layout.preferredHeight
+                    onDraftChanged: entries => root.workbench.setGlossaryDraft(entries)
+                    onSaveRequested: entries => root.workbench.saveGlossary(entries)
+                }
+
+                Item { Layout.fillHeight: true }
             }
         }
     }

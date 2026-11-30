@@ -1960,7 +1960,7 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     assert _visible_text_items(dohna_ocr, f"{controller.lastRunStatus} · 3 条识别结果")
 
     _click_quick_item(window, "navigationButton3")
-    _click_quick_item(window, "translationTab-history")
+    _click_quick_item(window, "translationTab-glossary")
     dohna_translation = _find_quick_item(window, "translationLastRunList")
     assert dohna_translation is not None and dohna_translation.isVisible()
     assert _visible_text_items(dohna_translation, f"{controller.lastRunStatus} · 3 条译文")

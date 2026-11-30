@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Shapes
+import "../../../shared" as Shared
 
 Item {
     id: root
@@ -23,6 +24,9 @@ Item {
     property bool dirty: false
     property string errorText: ""
     readonly property int entryCount: rows.count
+    readonly property bool inlineGlossary: glossaryLayout && correctionTable
+    readonly property bool standaloneGlossary: glossaryLayout && !correctionTable
+    readonly property real scrollLane: inlineGlossary ? glossaryBar.width + 6 : 0
     readonly property int cellSpacing: correctionTable ? 0 : 8
     readonly property int sourcePadding: correctionTable ? 15 : glossaryLayout ? 12 : 18
     readonly property int targetPadding: correctionTable ? 15 : glossaryLayout ? 12 : 6
@@ -145,7 +149,7 @@ Item {
         spacing: root.correctionTable ? 0 : root.flatRows ? 12 : 10
 
         RowLayout {
-            visible: root.glossaryLayout
+            visible: root.standaloneGlossary
             Layout.fillWidth: true
             Layout.topMargin: 12
             Layout.bottomMargin: 20
@@ -174,7 +178,7 @@ Item {
 
             Rectangle { anchors.fill: parent; color: "#e9e4e1"; visible: root.correctionTable }
             Rectangle {
-                x: parent.width / 2
+                x: (parent.width - root.scrollLane) / 2
                 width: 1
                 height: parent.height
                 color: "#ccc4c4"
@@ -198,7 +202,7 @@ Item {
                 id: targetHeading
                 anchors.verticalCenter: parent.verticalCenter
                 x: root.flatRows
-                   ? root.sourceCellWidth(columnLabels.width) + root.cellSpacing + root.targetPadding
+                   ? root.sourceCellWidth(columnLabels.width - root.scrollLane) + root.cellSpacing + root.targetPadding
                    : (columnLabels.width + 10
                       + sourceHeading.implicitWidth - implicitWidth) / 2
                 width: Math.max(0, columnLabels.width - x)
@@ -215,8 +219,8 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredHeight: root.glossaryLayout ? rows.count * 60 : -1
-            Layout.maximumHeight: root.glossaryLayout && rows.count > 0
+            Layout.preferredHeight: root.standaloneGlossary ? rows.count * 60 : -1
+            Layout.maximumHeight: root.standaloneGlossary && rows.count > 0
                                   ? rows.count * 60 : Number.POSITIVE_INFINITY
             color: "transparent"
             border.color: root.theme.line
@@ -224,7 +228,8 @@ Item {
 
             ListView {
                 id: list
-                objectName: root.theme.active && root.correctionTable ? "correctionTableRows" : ""
+                objectName: !root.theme.active || !root.correctionTable ? ""
+                            : root.inlineGlossary ? "glossaryTableRows" : "correctionTableRows"
                 anchors.fill: parent
                 anchors.margins: root.flatRows ? 0 : 1
                 clip: !root.flatRows || contentHeight > height + 1
@@ -239,7 +244,7 @@ Item {
                     required property string target
                     required property bool selected
 
-                    width: list.width
+                    width: list.width - root.scrollLane
                     height: root.correctionTable ? root.correctionRowHeight : root.flatRows ? 59 : 54
                     color: root.flatRows ? "transparent" : selected
                            ? Qt.rgba(root.theme.accent.r, root.theme.accent.g, root.theme.accent.b, 0.08)
@@ -385,7 +390,27 @@ Item {
                     }
                 }
 
-                ScrollIndicator.vertical: ScrollIndicator { }
+                ScrollIndicator.vertical: ScrollIndicator { visible: !root.inlineGlossary }
+
+                ScrollBar.vertical: Shared.PrismScrollBar {
+                    id: glossaryBar
+                    theme: root.theme
+                    policy: root.inlineGlossary ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                }
+
+                WheelHandler {
+                    enabled: root.inlineGlossary && list.contentHeight > list.height
+                    target: null
+                    onWheel: event => {
+                        const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y / 3
+                        if (delta === 0)
+                            return
+                        const minimum = list.originY
+                        const maximum = minimum + Math.max(0, list.contentHeight - list.height)
+                        list.contentY = Math.max(minimum, Math.min(maximum, list.contentY - delta))
+                        event.accepted = true
+                    }
+                }
             }
 
             UnavailableState {
@@ -401,7 +426,9 @@ Item {
             Text {
                 anchors.centerIn: parent
                 visible: rows.count === 0 && root.correctionTable
-                text: "尚无人工修订。添加一行后填写原文和译文。"
+                text: root.inlineGlossary
+                      ? (root.enabled ? "尚无术语。添加一行后填写原文和固定译法。" : "请先在总览选择配置。")
+                      : "尚无人工修订。添加一行后填写原文和译文。"
                 color: "#655e69"
                 font.family: root.theme.uiFontFor(text)
                 font.pixelSize: 14
@@ -461,13 +488,15 @@ Item {
                 onClicked: root.addRow()
             }
             TableAction {
-                objectName: root.theme.active && root.correctionTable ? "deleteCorrectionRow" : ""
+                objectName: !root.theme.active || !root.correctionTable ? ""
+                            : root.inlineGlossary ? "deleteGlossaryRow" : "deleteCorrectionRow"
                 text: "删除选中行"
                 onClicked: root.deleteSelected()
             }
             Item { Layout.fillWidth: true }
             TableAction {
-                objectName: root.theme.active && root.correctionTable ? "saveCorrectionsAction" : ""
+                objectName: !root.theme.active || !root.correctionTable ? ""
+                            : root.inlineGlossary ? "saveGlossaryAction" : "saveCorrectionsAction"
                 text: root.saveText
                 filled: true
                 onClicked: root.save()
@@ -475,13 +504,13 @@ Item {
         }
 
         Item {
-            visible: root.glossaryLayout
+            visible: root.standaloneGlossary
             Layout.fillHeight: true
         }
 
         PrismButton {
-            visible: root.glossaryLayout
-            objectName: root.theme.active && root.glossaryLayout ? "saveGlossaryAction" : ""
+            visible: root.standaloneGlossary
+            objectName: root.theme.active && root.standaloneGlossary ? "saveGlossaryAction" : ""
             theme: root.theme
             text: root.saveText
             primary: true
