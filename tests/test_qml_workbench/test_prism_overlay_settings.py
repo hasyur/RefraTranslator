@@ -194,7 +194,7 @@ def test_overlay_text_style_controls_preview_and_apply(
     assert any(pixel.red() > 180 and pixel.green() < 70 and pixel.blue() > 160 for pixel in outlined)
 
     toggle = _item(window, "overlayOutlineToggle")
-    panel = _item(window, "overlaySecondaryPanel" if skin == SKIN_DOHNA else "overlayPrimaryPanel")
+    panel = _item(window, "overlayPage" if skin == SKIN_DOHNA else "overlayPrimaryPanel")
     toggle_bottom = toggle.mapToScene(QPointF(0, toggle.height())).y()
     panel_bottom = panel.mapToScene(QPointF(0, panel.height())).y()
     assert toggle_bottom <= panel_bottom
@@ -234,15 +234,8 @@ def test_overlay_text_style_controls_preview_and_apply(
     assert load_game_profile(machine_path, machine, profile_id).runtime_settings.preview == initial
 
     def apply_from_workbench() -> None:
-        if skin == SKIN_DOHNA:
-            home_navigation = _item(window, "navigationButton0")
-            _click(window, home_navigation)
-            assert controller.currentPage == "HOME"
         _click(window, _item(window, apply_button))
-        if skin == SKIN_DOHNA:
-            overlay_menu = _item(window, "dohnaHomeMenuButton_overlay")
-            _click(window, overlay_menu)
-            assert controller.currentPage == "OVERLAY"
+        assert controller.currentPage == "OVERLAY"
 
     apply_from_workbench()
     preview = load_game_profile(machine_path, machine, profile_id).runtime_settings.preview

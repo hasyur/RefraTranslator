@@ -2000,6 +2000,10 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
             controller.setPage(page)
             QTest.qWait(30)
             app.processEvents()
+            if scroll_name == "settingsProfileScroll":
+                _click_quick_item(window, "settingsDiagnosticsTab")
+            elif scroll_name == "settingsFormScroll":
+                _click_quick_item(window, "settingsScheduleTab")
             dohna_scroll = find_flickable(scroll_name)
             _wait_for_page_layout(window, dohna_scroll, app)
             wait_for_restored_scroll(dohna_scroll, source_position, scroll_name)

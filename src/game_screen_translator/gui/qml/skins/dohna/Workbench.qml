@@ -313,7 +313,7 @@ Item {
                         pageMotionEnabled: root.pageMotionEnabled
                         onVisualAction: action => root.pulseVisualAction(action)
                     }
-                    OverlayPage {
+                    DohnaOverlayPage {
                         objectName: dohnaTheme.active ? "overlayPage" : ""
                         theme: dohnaTheme
                         appShell: root.appShell

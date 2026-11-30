@@ -1959,6 +1959,40 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     app.processEvents()
     home = _find_quick_item(window, "refraDarkHome")
     assert home is not None and home.isVisible()
+
+    controller.setReducedMotion(True)
+    controller.setSkin(SKIN_DOHNA)
+    window.resize(980, 700)
+    app.processEvents()
+    _click_quick_item(window, "dohnaHomeMenuButton_ocr")
+    _click_quick_item(window, "dohnaOcrHistoryTab")
+    dohna_ocr = _find_quick_item(window, "ocrLastRunList")
+    assert dohna_ocr is not None and dohna_ocr.isVisible()
+    assert _visible_text_items(dohna_ocr, f"{controller.lastRunStatus} · 3 条识别结果")
+
+    _click_quick_item(window, "navigationButton3")
+    _click_quick_item(window, "translationTab-history")
+    dohna_translation = _find_quick_item(window, "translationLastRunList")
+    assert dohna_translation is not None and dohna_translation.isVisible()
+    assert _visible_text_items(dohna_translation, f"{controller.lastRunStatus} · 3 条译文")
+
+    _click_quick_item(window, "navigationButton4")
+    _click_quick_item(window, "overlayLastRunTab")
+    dohna_entries = _find_quick_items(window, "overlayLastRunEntry")
+    assert len(dohna_entries) == 3
+    assert all(entry.isVisible() and entry.width() > 0 and entry.height() > 0 for entry in dohna_entries)
+
+    _click_quick_item(window, "navigationButton5")
+    disclosure = _find_quick_item(window, "cacheToggleLastRun")
+    cache_scroll = _find_quick_item(window, "cachePageScroll")
+    assert disclosure is not None and cache_scroll is not None
+    _scroll_control_into_view(window, cache_scroll, disclosure, app)
+    _click_quick_item(window, "cacheToggleLastRun")
+    dohna_hits = _find_quick_item(window, "cacheLastRunHits")
+    assert dohna_hits is not None and dohna_hits.isVisible()
+    hit_sources = _find_quick_items(dohna_hits, "cacheHitSource")
+    assert any(item.isVisible() and item.property("text") == "缓存原文 0" for item in hit_sources)
+    assert qml_warnings == []
     host.shutdown()
 
 

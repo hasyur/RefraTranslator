@@ -24,6 +24,11 @@ Item {
     readonly property bool mouseTrigger: workbench.triggerMethodIndex === 2
     readonly property var diagnostics: workbench.latencyDiagnostics
 
+    function canRememberScroll(tab) {
+        return workbench.currentPage === "SETTINGS" && workbench.skinPreference === "dohna"
+            && selectedTab === tab && appShell.visible
+    }
+
     component FormHeading: Text {
         color: "#211b27"
         font.family: root.theme.uiFontFor(text)
@@ -168,7 +173,7 @@ Item {
         Connections {
             target: viewport.contentItem
             function onContentYChanged() {
-                if (positionSync.active && !positionSync.restoring) {
+                if (root.canRememberScroll(2) && positionSync.active && !positionSync.restoring) {
                     root.appShell.rememberScrollPosition("SETTINGS", viewport.scrollKey,
                                                          viewport.contentItem.contentY)
                 }
@@ -221,7 +226,7 @@ Item {
                     FormWheel { flickable: scheduleFormScroll }
 
                     onContentYChanged: {
-                        if (scheduleScrollSync.active && !scheduleScrollSync.restoring)
+                        if (root.canRememberScroll(0) && scheduleScrollSync.active && !scheduleScrollSync.restoring)
                             root.appShell.rememberScrollPosition("SETTINGS", "scheduleForm", contentY)
                     }
                     Shared.ScrollPositionSync {
