@@ -30,6 +30,9 @@ Item {
     readonly property bool showExample: viewport.projection.frames.length === 0
     readonly property int historyFontSize: 15
     readonly property int labelPadding: 5
+    readonly property int historyGroupCount: viewport.projection.groupCount
+    property int requestedHistoryGroup: 0
+    readonly property int historyGroup: Math.min(requestedHistoryGroup, historyGroupCount - 1)
     readonly property string placementNote: workbench.lastRunOverlayPlacementNote
     readonly property string sourceLabel: viewport.projection.historical
         ? (workbench.lastRunStatus + " · " + viewport.projection.frames.length + " 处覆盖 · "
@@ -37,6 +40,10 @@ Item {
            + viewport.projection.screenWidth + " × " + viewport.projection.screenHeight)
         : ((workbench.lastRunAvailable ? workbench.lastRunStatus + " · 未记录可绘制位置" : "尚无上次覆盖结果")
            + " · 所选屏幕 " + viewport.projection.screenWidth + " × " + viewport.projection.screenHeight)
+
+    onHistoryKeyChanged: requestedHistoryGroup = 0
+    onHistoryGroupCountChanged:
+        requestedHistoryGroup = Math.min(requestedHistoryGroup, historyGroupCount - 1)
 
     function intersects(a, b) {
         return a.x < b.x + b.width && a.x + a.width > b.x
@@ -53,6 +60,27 @@ Item {
                        Math.max(0, Math.min(size.height - height, y)), width, height)
     }
 
+    function freeLabelPosition(width, height, size, occupied) {
+        // A free rectangle can slide up until it meets the screen edge or the
+        // bottom of an obstacle. Check those rows for the first open span.
+        const rows = [0, ...occupied.map(rect => rect.y + rect.height)].sort((a, b) => a - b)
+        const leftToRight = occupied.slice().sort((a, b) => a.x - b.x)
+        for (const y of rows) {
+            if (y + height > size.height)
+                break
+            let x = 0
+            for (const rect of leftToRight) {
+                if (x + width <= rect.x)
+                    break
+                if (y < rect.y + rect.height && y + height > rect.y)
+                    x = Math.max(x, rect.x + rect.width)
+            }
+            if (x + width <= size.width)
+                return Qt.rect(x, y, width, height)
+        }
+        return null
+    }
+
     function calloutPosition(frame, width, height, size, frames, labels) {
         const centerX = frame.x + frame.width / 2
         const centerY = frame.y + frame.height / 2
@@ -66,36 +94,16 @@ Item {
             )
         }
 
-        let fallback = candidates[0]
-        let bestRank = 3
+        let fallback = null
         for (const candidate of candidates) {
-            const rank = labels.some(label => intersects(label, candidate)) ? 2
-                       : frames.some(other => intersects(other, candidate)) ? 1 : 0
-            if (rank === 0)
+            if (labels.some(label => intersects(label, candidate)))
+                continue
+            if (!frames.some(other => intersects(other, candidate)))
                 return candidate
-            if (rank < bestRank) {
-                bestRank = rank
-                fallback = candidate
-            }
+            fallback = fallback || candidate
         }
-        if (bestRank === 2) {
-            // A tight cluster can exhaust nearby slots. Try the remaining rows
-            // before allowing two labels to share space.
-            for (let y = 0; y < size.height; y += height + 4) {
-                for (let x = 0; x < size.width; x += width + 4) {
-                    const candidate = fitLabel(x, y, width, height, size)
-                    if (labels.some(label => intersects(label, candidate)))
-                        continue
-                    if (!frames.some(other => intersects(other, candidate)))
-                        return candidate
-                    if (bestRank === 2) {
-                        bestRank = 1
-                        fallback = candidate
-                    }
-                }
-            }
-        }
-        return fallback
+        return freeLabelPosition(width, height, size, labels.concat(frames))
+            || fallback || freeLabelPosition(width, height, size, labels)
     }
 
     function historyFrames(records, size) {
@@ -124,27 +132,37 @@ Item {
             })
         }
 
-        const labels = []
+        const groups = []
         const ordered = frames.slice().sort((a, b) => b.width * b.height - a.width * a.height
                                             || a.y - b.y || a.x - b.x || a.text.localeCompare(b.text))
         const height = Math.min(size.height, Math.ceil(historyMetrics.height) + 6)
         for (const frame of ordered) {
             const width = Math.min(size.width, Math.ceil(historyMetrics.advanceWidth(frame.text))
                                                 + labelPadding * 2 + 1)
-            const inside = frame.width >= width + 6 && frame.height >= height + 4
+            const inlineSlots = frame.width >= width + 6 && frame.height >= height + 4
                 ? [(frame.height - height) / 2, 2, frame.height - height - 2]
                   .map(offset => Qt.rect(frame.x + 3, frame.y + offset, width, height))
-                  .find(candidate => !labels.some(label => intersects(label, candidate))
-                                     && !frames.some(other => other !== frame && intersects(other, candidate)))
-                : null
-            frame.detached = !inside
-            frame.label = inside || calloutPosition(frame, width, height, size, frames, labels)
-            labels.push(frame.label)
+                  .filter(candidate => !frames.some(other => other !== frame && intersects(other, candidate)))
+                : []
+            for (let index = 0; index <= groups.length; ++index) {
+                const labels = groups[index] || []
+                const inside = inlineSlots.find(candidate => !labels.some(label => intersects(label, candidate)))
+                const position = inside || calloutPosition(frame, width, height, size, frames, labels)
+                if (!position)
+                    continue
+                frame.detached = !inside
+                frame.label = position
+                frame.group = index
+                if (index === groups.length)
+                    groups.push(labels)
+                labels.push(position)
+                break
+            }
         }
         return frames
     }
 
-    function maskPaths(frames) {
+    function maskPaths(frames, group) {
         function corners(rect) {
             const right = rect.x + rect.width
             const bottom = rect.y + rect.height
@@ -155,7 +173,7 @@ Item {
         const paths = []
         for (const frame of frames) {
             paths.push(corners(frame))
-            if (frame.detached)
+            if (frame.detached && frame.group === group)
                 paths.push(corners(frame.label))
         }
         return paths
@@ -169,12 +187,13 @@ Item {
             const frames = historyFrames(historyRecords, size)
             if (frames.length > 0)
                 return {size: size, frames: frames, screenWidth: historyWidth,
-                        screenHeight: historyHeight, historical: true}
+                        screenHeight: historyHeight, historical: true,
+                        groupCount: frames.reduce((count, frame) => Math.max(count, frame.group + 1), 1)}
         }
         const screenWidth = Math.max(1, captureScreenWidth)
         const screenHeight = Math.max(1, captureScreenHeight)
         return {size: fitScreen(width, height, screenWidth, screenHeight), frames: [],
-                screenWidth: screenWidth, screenHeight: screenHeight, historical: false}
+                screenWidth: screenWidth, screenHeight: screenHeight, historical: false, groupCount: 1}
     }
 
     function exampleRect(size) {
@@ -287,7 +306,7 @@ Item {
                             fillRule: Qt.WindingFill
                             fillColor: Qt.rgba(0, 0, 0, root.workbench.overlayOpacity)
                             strokeWidth: -1
-                            PathMultiline { paths: root.maskPaths(viewport.projection.frames) }
+                            PathMultiline { paths: root.maskPaths(viewport.projection.frames, root.historyGroup) }
                         }
                     }
 
@@ -299,6 +318,7 @@ Item {
                             objectName: root.theme.active ? "overlayLastRunEntry" : ""
                             required property var modelData
                             readonly property real maskOpacity: root.workbench.overlayOpacity
+                            readonly property bool showLabel: modelData.group === root.historyGroup
                             x: modelData.x
                             y: modelData.y
                             width: modelData.width
@@ -307,7 +327,7 @@ Item {
                             Item {
                                 parent: maskLayer
                                 objectName: root.theme.active ? "overlayHistoryLabelMask" : ""
-                                visible: coverage.modelData.detached
+                                visible: coverage.showLabel && coverage.modelData.detached
                                 x: coverage.modelData.label.x
                                 y: coverage.modelData.label.y
                                 width: coverage.modelData.label.width
@@ -318,7 +338,7 @@ Item {
                                 id: leader
                                 parent: outlineLayer
                                 objectName: root.theme.active ? "overlayHistoryLeader" : ""
-                                visible: coverage.modelData.detached && width > 0
+                                visible: coverage.showLabel && coverage.modelData.detached && width > 0
                                 readonly property rect label: coverage.modelData.label
                                 readonly property point labelPoint: Qt.point(
                                     Math.max(label.x, Math.min(label.x + label.width, coverage.x + coverage.width / 2)),
@@ -351,6 +371,7 @@ Item {
                                 id: historySubtitle
                                 objectName: root.theme.active ? "overlayHistorySubtitle" : ""
                                 parent: subtitleLayer
+                                visible: coverage.showLabel
                                 x: coverage.modelData.label.x + root.labelPadding
                                 y: coverage.modelData.label.y
                                 width: Math.max(0, coverage.modelData.label.width - root.labelPadding * 2)
@@ -360,22 +381,20 @@ Item {
                                 workbench: root.workbench
                                 text: coverage.modelData.text
                                 subtitlePixelSize: root.historyFontSize
-                                activeFocusOnTab: truncated
+                                activeFocusOnTab: visible
+                                Accessible.role: Accessible.Button
                                 Accessible.name: coverage.modelData.fullText
-                                Accessible.description: truncated ? "查看完整译文" : ""
+                                Accessible.description: "查看完整译文"
 
                                 function showFullText() {
                                     translationDialog.translation = coverage.modelData.fullText
                                     Qt.callLater(translationDialog.open)
                                 }
 
-                                Keys.onReturnPressed: {
-                                    if (truncated)
-                                        showFullText()
-                                }
+                                Keys.onReturnPressed: showFullText()
+                                Keys.onEnterPressed: showFullText()
                                 MouseArea {
                                     anchors.fill: parent
-                                    enabled: historySubtitle.truncated
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: historySubtitle.showFullText()
                                 }
@@ -430,6 +449,37 @@ Item {
                 font.family: root.theme.uiFontFor(text)
                 font.pixelSize: 12
                 Layout.alignment: Qt.AlignTop
+            }
+
+            RowLayout {
+                visible: root.historyGroupCount > 1
+                Layout.alignment: Qt.AlignTop
+                spacing: 8
+
+                DohnaOutputAction {
+                    objectName: root.theme.active ? "overlayHistoryPreviousGroup" : ""
+                    theme: root.theme
+                    text: "上一组"
+                    implicitHeight: 22
+                    enabled: root.historyGroup > 0
+                    onClicked: root.requestedHistoryGroup = root.historyGroup - 1
+                }
+                Text {
+                    objectName: root.theme.active ? "overlayHistoryGroupNumber" : ""
+                    text: (root.historyGroup + 1) + " / " + root.historyGroupCount
+                    color: root.theme.innerMuted
+                    font.family: root.theme.monoFontFor(text)
+                    font.pixelSize: 13
+                    Accessible.name: "译文组 " + text
+                }
+                DohnaOutputAction {
+                    objectName: root.theme.active ? "overlayHistoryNextGroup" : ""
+                    theme: root.theme
+                    text: "下一组"
+                    implicitHeight: 22
+                    enabled: root.historyGroup + 1 < root.historyGroupCount
+                    onClicked: root.requestedHistoryGroup = root.historyGroup + 1
+                }
             }
 
             Item {

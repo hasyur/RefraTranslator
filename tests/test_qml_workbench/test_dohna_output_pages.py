@@ -91,6 +91,7 @@ def test_dohna_overlay_sample_controls_and_history_empty_state(
         assert canvas.width() / canvas.height() == pytest.approx(display_size[0] / display_size[1])
         assert _find_quick_item(window, "overlayLastRunTab") is None
         assert _find_quick_item(window, "overlayLastRunEntry") is None
+        assert not _item(window, "overlayHistoryGroupNumber").isVisible()
 
         saved_opacity = saved_preview().overlay_opacity
         position = _slider_scene_point(slider, 0.79)
@@ -205,6 +206,7 @@ def test_dohna_overlay_keeps_real_boxes_and_readable_labels_on_fitted_screen(
                 {"译文 0", "译文 1"} if tiny_only else {"译文 0", "译文 1", "译文 3", "译文 4"}
             )
             assert not example.isVisible()
+            assert not _item(page, "overlayHistoryGroupNumber").isVisible()
             assert all(label.property("subtitlePixelSize") >= 14 and not label.property("truncated")
                        for label in texts)
             label_rects = [label.mapRectToItem(canvas, label.boundingRect()) for label in texts]
@@ -355,6 +357,105 @@ def test_dohna_overlay_elided_translation_opens_complete_text(tmp_path: Path) ->
         assert full_text.property("readOnly")
         _mouse_click(window, _item(window, "overlayHistoryTranslationDialogAcceptButton"))
         assert not full_text.isVisible()
+    finally:
+        host.shutdown()
+
+
+def test_dohna_overlay_pages_dense_portrait_history_without_losing_records(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    profile = create_game_profile(config_path, load_config(config_path), "dense-portrait")
+    screen = (1080, 1920)
+    entries = []
+    for index in range(16):
+        left, top = 480 + index % 3 * 6, 1100 + index // 3 * 6
+        entries.append(SnapshotEntry(
+            f"line-{index}", index, "历史原文",
+            f"逐条历史回放第{index + 1}条字幕需要显示完整内容", 0.9,
+            (left, top, left + 3, top + 3),
+        ))
+    save_snapshot(
+        profile.directory,
+        new_snapshot(
+            tuple(entries), (), ocr_peak_seconds=None, llm_peak_seconds=None,
+            canvas_size=screen,
+            capture_geometry=SnapshotCaptureGeometry(screen_size=screen, region=(0, 0, *screen)),
+        ),
+    )
+    _, host = _host_for_page(config_path, "OVERLAY")
+    try:
+        window = host.window
+        assert window is not None
+        app = _application()
+        page = _item(window, "overlayPage")
+        canvas = _item(page, "overlayCanvas")
+        _wait_for_page_layout(window, canvas, app)
+
+        def visible_labels() -> list[QQuickItem]:
+            labels = [label for label in _find_quick_items(canvas, "overlayHistorySubtitle")
+                      if label.isVisible()]
+            assert labels
+            rects = [label.mapRectToItem(canvas, label.boundingRect()) for label in labels]
+            assert all(canvas.boundingRect().contains(rect) for rect in rects)
+            overlaps = [(i, j) for i, rect in enumerate(rects)
+                        for j in range(i + 1, len(rects)) if rect.intersects(rects[j])]
+            assert not overlaps, overlaps
+            assert all(label.property("subtitlePixelSize") >= 14 for label in labels)
+            return labels
+
+        assert window.grabWindow().save(str(tmp_path / "portrait-first.png"))
+        labels = visible_labels()
+        first = {label.property("text") for label in labels}
+        assert 0 < len(first) < len(entries)
+        assert not _item(page, "overlaySampleSubtitle").isVisible()
+        assert _find_quick_item(page, "overlayPageScroll") is None
+        previous = _item(page, "overlayHistoryPreviousGroup")
+        following = _item(page, "overlayHistoryNextGroup")
+        indicator = _item(page, "overlayHistoryGroupNumber")
+        assert previous.isVisible() and not previous.isEnabled()
+        assert following.isVisible() and following.isEnabled()
+        group_count = int(indicator.property("text").split("/")[-1])
+
+        def positions() -> dict[str, object]:
+            return {frame.property("modelData")["fullText"]: frame.mapRectToItem(canvas, frame.boundingRect())
+                    for frame in _find_quick_items(canvas, "overlayLastRunEntry") if frame.isVisible()}
+
+        initial_positions = positions()
+        assert len(initial_positions) == len(entries)
+        seen = set()
+        for group in range(1, group_count + 1):
+            assert indicator.property("text") == f"{group} / {group_count}"
+            assert positions() == initial_positions
+            for label in visible_labels():
+                text = label.property("text")
+                assert text not in seen
+                seen.add(text)
+                _mouse_click(window, label)
+                assert _item(window, "overlayHistoryFullTranslation").property("text") == text
+                _mouse_click(window, _item(window, "overlayHistoryTranslationDialogAcceptButton"))
+            if following.isEnabled():
+                _mouse_click(window, following)
+        assert seen == {entry.translated_text for entry in entries}
+        assert not following.isEnabled() and previous.isEnabled()
+        assert window.grabWindow().save(str(tmp_path / "portrait-final.png"))
+
+        while previous.isEnabled():
+            _mouse_click(window, previous)
+        assert {label.property("text") for label in visible_labels()} == first
+
+        while following.isEnabled():
+            _mouse_click(window, following)
+        window.resize(980, 1100)
+        _wait_for_page_layout(window, canvas, app)
+        assert not indicator.isVisible()
+        assert len(visible_labels()) == len(entries)
+        assert len(positions()) == len(entries)
+
+        window.resize(980, 700)
+        _wait_for_page_layout(window, canvas, app)
+        assert indicator.isVisible() and not previous.isEnabled()
+        assert {label.property("text") for label in visible_labels()} == first
+        assert positions() == initial_positions
     finally:
         host.shutdown()
 
