@@ -2718,24 +2718,9 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                     page_panels = []
                 elif page == "HOME":
                     assert panel.isVisible()
-                    assert panel.width() == pytest.approx(1280)
-                    assert panel.height() == pytest.approx(820)
-                    scale = float(panel.property("scale"))
-                    assert scale > 0
-                    stage_origin = panel.mapToItem(page_item, QPointF(0, 0))
-                    rendered_width = panel.width() * scale
-                    rendered_height = panel.height() * scale
-                    assert stage_origin.x() >= -0.5 and stage_origin.y() >= -0.5
-                    assert stage_origin.x() + rendered_width <= page_item.width() + 0.5
-                    assert stage_origin.y() + rendered_height <= page_item.height() + 0.5
-                    assert stage_origin.x() == pytest.approx(
-                        (page_item.width() - rendered_width) / 2,
-                        abs=0.5,
-                    )
-                    assert stage_origin.y() == pytest.approx(
-                        (page_item.height() - rendered_height) / 2,
-                        abs=0.5,
-                    )
+                    assert panel.mapToItem(page_item, QPointF()) == QPointF()
+                    assert panel.width() * panel.scale() == pytest.approx(page_item.width())
+                    assert panel.height() * panel.scale() == pytest.approx(page_item.height())
 
                     artwork = _find_quick_item(window, "dohnaHomeArtwork")
                     assert artwork is not None and artwork.isVisible()

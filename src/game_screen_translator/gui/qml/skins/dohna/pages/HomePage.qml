@@ -25,9 +25,6 @@ Item {
                                             && !refraPreferencesDialog.visible
     readonly property real menuAngle: 14
     readonly property real menuAngleRadians: menuAngle * Math.PI / 180
-    // Include the space beside the stage in wider windows so both strips fully exit.
-    readonly property real menuOverscan: stage.x / Math.max(stage.scale, 0.001)
-                                        / Math.cos(menuAngleRadians)
     readonly property string homeVariant: root.appShell.dohnaHomeVariant || "normal"
     readonly property bool compactOverview: height < 580
     readonly property var themeValues: ["system", "dark", "light"]
@@ -575,11 +572,10 @@ Item {
     Item {
         id: stage
         objectName: root.theme.active ? "dohnaHomeStage" : ""
-        width: 1280
-        height: 820
-        scale: Math.min(root.width / width, root.height / height)
-        x: (root.width - width * scale) / 2
-        y: (root.height - height * scale) / 2
+        // Keep controls in design units while the canvas fills both window axes.
+        scale: Math.min(root.width / homeArtwork.designWidth, root.height / homeArtwork.designHeight)
+        width: scale > 0 ? root.width / scale : 0
+        height: scale > 0 ? root.height / scale : 0
         transformOrigin: Item.TopLeft
 
         DohnaHomeArtwork {
@@ -594,7 +590,7 @@ Item {
 
         Item {
             objectName: root.theme.active ? "dohnaHomeLeftMenuGroup" : ""
-            readonly property real travel: root.menuProgress * (560 + root.menuOverscan)
+            readonly property real travel: root.menuProgress * 560
             x: -86 - travel * Math.cos(root.menuAngleRadians)
             y: 55 - travel * Math.sin(root.menuAngleRadians)
             rotation: root.menuAngle
@@ -630,9 +626,9 @@ Item {
 
         Item {
             objectName: root.theme.active ? "dohnaHomeRightMenuGroup" : ""
-            readonly property real travel: root.menuProgress * (475 + root.menuOverscan)
-            x: 910 + travel * Math.cos(root.menuAngleRadians)
-            y: 438 + travel * Math.sin(root.menuAngleRadians)
+            readonly property real travel: root.menuProgress * 475
+            x: stage.width - 370 + travel * Math.cos(root.menuAngleRadians)
+            y: stage.height - 382 + travel * Math.sin(root.menuAngleRadians)
             rotation: root.menuAngle
             transformOrigin: Item.TopLeft
             z: 10
@@ -664,8 +660,10 @@ Item {
         Button {
             id: profileButton
             objectName: root.theme.active ? "dohnaHomeProfileButton" : ""
-            x: 536
-            y: 714
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenterOffset: 20
+            anchors.bottom: bottomBar.top
+            anchors.bottomMargin: 9
             width: 248
             height: 32
             padding: 0
@@ -760,8 +758,8 @@ Item {
                 objectName: root.theme.active ? "dohnaHomeProfilePanel" : ""
                 property int profileRowHeight: root.workbench.profileNames.length > 0
                                                ? Math.min(4, root.workbench.profileNames.length) * 44 : 44
-                x: 604
-                y: Math.max(28, 714 - height - 12)
+                x: profileButton.x + 68
+                y: Math.max(28, profileButton.y - height - 12)
                 width: 238
                 height: profileRowHeight + 44
                 color: "#fffefa"
@@ -932,9 +930,9 @@ Item {
         Rectangle {
             id: bottomBar
             objectName: root.theme.active ? "dohnaHomeBottomBar" : ""
-            x: 0
-            y: 755
-            width: 1280
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
             height: 65
             color: "#231927"
             z: 20
@@ -1022,7 +1020,7 @@ Item {
             }
             Text {
                 objectName: root.theme.active ? "dohnaHomeDirtyStatus" : ""
-                x: 920; y: 49; width: 138; height: 14
+                x: saveAllButton.x; y: 49; width: saveAllButton.width; height: 14
                 visible: root.workbench.settingsDirty
                 text: "● 有未应用更改"
                 color: root.theme.amber
@@ -1035,7 +1033,9 @@ Item {
                 id: saveAllButton
                 objectName: root.theme.active && root.workbench.currentPage === "HOME"
                             ? "saveAllButton" : ""
-                x: 920; y: 15; width: 138; height: 33
+                anchors.right: startLiveButton.left
+                anchors.rightMargin: 10
+                y: 15; width: 138; height: 33
                 enabled: root.workbench.hasProfile
                 text: "应用更改"
                 Accessible.name: "保存并应用更改"
@@ -1061,7 +1061,9 @@ Item {
                 id: startLiveButton
                 objectName: root.theme.active && root.workbench.currentPage === "HOME"
                             ? "startLiveButton" : ""
-                x: 1068; y: 15; width: 180; height: 33
+                anchors.right: parent.right
+                anchors.rightMargin: 32
+                y: 15; width: 180; height: 33
                 enabled: root.workbench.runPhase !== "stopping"
                          && !root.startPreludePending
                          && (root.workbench.canStart || root.workbench.running)
@@ -1088,7 +1090,7 @@ Item {
             }
             Text {
                 objectName: root.theme.active ? "dohnaHomeModelStatus" : ""
-                x: 1068; y: 49; width: 180; height: 14
+                x: startLiveButton.x; y: 49; width: startLiveButton.width; height: 14
                 visible: root.workbench.backend === "builtin" && !root.workbench.localModelReady
                 text: root.workbench.localModelStatus
                 color: root.theme.amber

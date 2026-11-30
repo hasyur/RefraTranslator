@@ -132,156 +132,158 @@ Item {
     Image {
         id: paper
         objectName: "dohnaHomePaper"
-        x: 0
-        y: 0
-        width: root.designWidth
-        height: root.designHeight
+        anchors.fill: parent
         source: "../assets/home/paper.png"
         sourceSize: Qt.size(root.designWidth, root.designHeight)
-        fillMode: Image.Stretch
+        fillMode: Image.PreserveAspectCrop
         smooth: true
         asynchronous: true
         mipmap: true
     }
 
-    Image {
-        id: wordmark
-        objectName: "dohnaHomeWordmark"
-        x: 43
-        y: 552
-        width: 315
-        height: 126
-        z: 1
-        source: "../assets/home/wordmark.png"
-        sourceSize: Qt.size(630, 252)
-        fillMode: Image.Stretch
-        smooth: true
-        asynchronous: true
-        mipmap: true
+    Item {
+        anchors.centerIn: parent
+        width: root.designWidth
+        height: root.designHeight
 
-    }
+        Image {
+            id: wordmark
+            objectName: "dohnaHomeWordmark"
+            x: 43
+            y: 552
+            width: 315
+            height: 126
+            z: 1
+            source: "../assets/home/wordmark.png"
+            sourceSize: Qt.size(630, 252)
+            fillMode: Image.Stretch
+            smooth: true
+            asynchronous: true
+            mipmap: true
+        }
 
-    DohnaHomeFigure {
-        figureName: "yukari"
-        restX: 331.667
-        restY: 79
-        followX: root.parallaxX * 1.8
-        followY: root.parallaxY * 1.1
-        followDuration: 210
-        width: 242.667
-        height: 364
-        inkOffsetX: -6
-        inkOffsetY: -3
-        motionEnabled: root.motionEnabled
-        portraitSource: "../assets/home/yukari.png"
-        silhouetteSource: "../assets/home/yukari-ink.png"
-    }
+        DohnaHomeFigure {
+            figureName: "yukari"
+            restX: 331.667
+            restY: 79
+            followX: root.parallaxX * 1.8
+            followY: root.parallaxY * 1.1
+            followDuration: 210
+            width: 242.667
+            height: 364
+            inkOffsetX: -6
+            inkOffsetY: -3
+            motionEnabled: root.motionEnabled
+            portraitSource: "../assets/home/yukari.png"
+            silhouetteSource: "../assets/home/yukari-ink.png"
+        }
 
-    DohnaHomeFigure {
-        figureName: "marisa"
-        restX: 540
-        restY: 12
-        followX: root.parallaxX * 3.0
-        followY: root.parallaxY * 1.4
-        followDuration: 175
-        width: 307
-        height: 280.667
-        inkOffsetX: 6
-        inkOffsetY: -3
-        motionEnabled: root.motionEnabled
-        portraitSource: "../assets/home/marisa.png"
-        silhouetteSource: "../assets/home/marisa-ink.png"
-    }
+        DohnaHomeFigure {
+            figureName: "marisa"
+            restX: 540
+            restY: 12
+            followX: root.parallaxX * 3.0
+            followY: root.parallaxY * 1.4
+            followDuration: 175
+            width: 307
+            height: 280.667
+            inkOffsetX: 6
+            inkOffsetY: -3
+            motionEnabled: root.motionEnabled
+            portraitSource: "../assets/home/marisa.png"
+            silhouetteSource: "../assets/home/marisa-ink.png"
+        }
 
-    DohnaHomeFigure {
-        figureName: "sakuya"
-        restX: root.variant === "sakuya-tea" ? 850 : 846.667
-        restY: root.variant === "sakuya-tea" ? 83 : 159.667
-        followX: root.parallaxX * 3.4
-        followY: root.parallaxY * 2.1
-        followDuration: 185
-        width: root.variant === "sakuya-tea" ? 425 : 325.667
-        height: root.variant === "sakuya-tea" ? 390 : 488.333
-        inkOffsetX: 5
-        inkOffsetY: -3
-        motionEnabled: root.motionEnabled
-        portraitSource: root.variant === "sakuya-tea"
-                        ? (root.sakuyaSpill
-                           ? "../assets/home/sakuya-spill.png"
-                           : "../assets/home/sakuya-catch.png")
-                        : "../assets/home/sakuya.png"
-        silhouetteSource: root.variant === "sakuya-tea"
-                          ? (root.sakuyaSpill
-                             ? "../assets/home/sakuya-spill-ink.png"
-                             : "../assets/home/sakuya-catch-ink.png")
-                          : "../assets/home/sakuya-ink.png"
-    }
+        DohnaHomeFigure {
+            figureName: "sakuya"
+            restX: root.variant === "sakuya-tea" ? 850 : 846.667
+            restY: root.variant === "sakuya-tea" ? 83 : 159.667
+            followX: root.parallaxX * 3.4
+            followY: root.parallaxY * 2.1
+            followDuration: 185
+            width: root.variant === "sakuya-tea" ? 425 : 325.667
+            height: root.variant === "sakuya-tea" ? 390 : 488.333
+            inkOffsetX: 5
+            inkOffsetY: -3
+            motionEnabled: root.motionEnabled
+            portraitSource: root.variant === "sakuya-tea"
+                            ? (root.sakuyaSpill
+                               ? "../assets/home/sakuya-spill.png"
+                               : "../assets/home/sakuya-catch.png")
+                            : "../assets/home/sakuya.png"
+            silhouetteSource: root.variant === "sakuya-tea"
+                              ? (root.sakuyaSpill
+                                 ? "../assets/home/sakuya-spill-ink.png"
+                                 : "../assets/home/sakuya-catch-ink.png")
+                              : "../assets/home/sakuya-ink.png"
+        }
 
-    DohnaHomeFigure {
-        figureName: "remilia"
-        restX: 749.667
-        restY: 248
-        followX: root.parallaxX * 3.8
-        followY: root.parallaxY * 2.8
-        followDuration: 165
-        width: 259
-        height: 388.667
-        inkOffsetX: -4
-        inkOffsetY: -3
-        motionEnabled: root.motionEnabled
-        portraitSource: "../assets/home/remilia.png"
-        silhouetteSource: "../assets/home/remilia-ink.png"
-    }
+        DohnaHomeFigure {
+            figureName: "remilia"
+            restX: 749.667
+            restY: 248
+            followX: root.parallaxX * 3.8
+            followY: root.parallaxY * 2.8
+            followDuration: 165
+            width: 259
+            height: 388.667
+            inkOffsetX: -4
+            inkOffsetY: -3
+            motionEnabled: root.motionEnabled
+            portraitSource: "../assets/home/remilia.png"
+            silhouetteSource: "../assets/home/remilia-ink.png"
+        }
 
-    DohnaHomeFigure {
-        figureName: "flandre"
-        restX: 904.333
-        restY: 289
-        followX: root.parallaxX * 4.4
-        followY: root.parallaxY * 2.3
-        followDuration: 170
-        width: 221.333
-        height: 331.667
-        inkOffsetX: 5
-        inkOffsetY: -3
-        motionEnabled: root.motionEnabled
-        portraitSource: "../assets/home/flandre.png"
-        silhouetteSource: "../assets/home/flandre-ink.png"
-    }
+        DohnaHomeFigure {
+            figureName: "flandre"
+            restX: 904.333
+            restY: 289
+            followX: root.parallaxX * 4.4
+            followY: root.parallaxY * 2.3
+            followDuration: 170
+            width: 221.333
+            height: 331.667
+            inkOffsetX: 5
+            inkOffsetY: -3
+            motionEnabled: root.motionEnabled
+            portraitSource: "../assets/home/flandre.png"
+            silhouetteSource: "../assets/home/flandre-ink.png"
+        }
 
-    DohnaHomeFigure {
-        figureName: "cirno"
-        restX: 82
-        restY: 358.333
-        followX: root.parallaxX * 5.2
-        followY: root.parallaxY * 3.4
-        followDuration: 155
-        width: 233
-        height: 289.333
-        inkOffsetX: -5
-        inkOffsetY: -3
-        facing: -1
-        motionEnabled: root.motionEnabled
-        portraitSource: root.variant === "cirno-fumo"
-                        ? "../assets/home/cirno-fumo.png"
-                        : "../assets/home/cirno.png"
-        silhouetteSource: "../assets/home/cirno-ink.png"
-    }
+        DohnaHomeFigure {
+            figureName: "cirno"
+            restX: 82
+            restY: 358.333
+            followX: root.parallaxX * 5.2
+            followY: root.parallaxY * 3.4
+            followDuration: 155
+            width: 233
+            height: 289.333
+            inkOffsetX: -5
+            inkOffsetY: -3
+            facing: -1
+            motionEnabled: root.motionEnabled
+            portraitSource: root.variant === "cirno-fumo"
+                            ? "../assets/home/cirno-fumo.png"
+                            : "../assets/home/cirno.png"
+            silhouetteSource: "../assets/home/cirno-ink.png"
+        }
 
-    DohnaHomeFigure {
-        figureName: "reimu"
-        restX: 363
-        restY: 292.333
-        followX: root.parallaxX * 6.0
-        followY: root.parallaxY * 4.0
-        followDuration: 150
-        width: 400
-        height: 400
-        inkOffsetX: 7
-        inkOffsetY: -4
-        motionEnabled: root.motionEnabled
-        portraitSource: "../assets/home/reimu.png"
-        silhouetteSource: "../assets/home/reimu-ink.png"
+        DohnaHomeFigure {
+            figureName: "reimu"
+            restX: 363
+            restY: 292.333
+            followX: root.parallaxX * 6.0
+            followY: root.parallaxY * 4.0
+            followDuration: 150
+            width: 400
+            height: 400
+            inkOffsetX: 7
+            inkOffsetY: -4
+            motionEnabled: root.motionEnabled
+            portraitSource: "../assets/home/reimu.png"
+            silhouetteSource: "../assets/home/reimu-ink.png"
+        }
     }
 
     Timer {

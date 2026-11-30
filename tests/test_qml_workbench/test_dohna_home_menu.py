@@ -10,7 +10,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QObject, QPoint, QPointF, Qt, Slot
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, Qt, Slot
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -107,6 +107,29 @@ def _on_screen_color(
 def _colors_close(actual: QColor, expected: str, tolerance: int = 8) -> bool:
     target = QColor(expected)
     return max(abs(a - b) for a, b in zip(actual.getRgb()[:3], target.getRgb()[:3])) <= tolerance
+
+
+def test_dohna_home_fills_the_window_when_resized(dohna_workbench) -> None:
+    _, window = dohna_workbench((1280, 820))
+    page = _item(window, "homePage")
+    paper = _item(window, "dohnaHomePaper")
+    bar = _item(window, "dohnaHomeBottomBar")
+    _wait_for(lambda: paper.property("progress") == 1)
+    for width, height in ((1280, 820), (1920, 820), (980, 980), (980, 700)):
+        window.resize(width, height)
+        _wait_for(lambda: (page.width(), page.height()) == (width, height))
+        frame = window.grabWindow()
+        assert _colors_close(frame.pixelColor(2, 2), "#ff2299", 18)
+        for x in (2, frame.width() - 3):
+            assert _colors_close(frame.pixelColor(x, frame.height() - 3), "#231927")
+        for item in (paper, bar):
+            bounds = item.mapRectToScene(QRectF(0, 0, item.width(), item.height()))
+            assert bounds.left() == pytest.approx(0, abs=0.5)
+            assert bounds.right() == pytest.approx(width, abs=0.5)
+            assert bounds.bottom() == pytest.approx(height, abs=0.5)
+        for name in ("dohnaHomeProfileButton", "saveAllButton", "startLiveButton"):
+            item = _item(window, name)
+            assert page.boundingRect().contains(item.mapRectToItem(page, item.boundingRect()))
 
 
 @pytest.mark.parametrize("window_size", [(1280, 820), (980, 700)])
@@ -211,6 +234,7 @@ def test_dohna_home_preferences_exit_return_keyboard_and_reduced_motion(dohna_wo
     assert controller.currentPage == "CACHE"
     _return_home(window)
     assert controller.currentPage == "HOME"
+    _wait_for_page_layout(window, preferences, _application())
     assert _position(left) == left_start
     assert cache.isEnabled()
 
