@@ -166,6 +166,36 @@ def test_dohna_capture_projects_edits_and_saves_custom_region(dohna_workbench) -
     assert stage.width() / stage.height() == pytest.approx(1920 / 1080)
 
 
+def test_dohna_capture_readout_keeps_small_and_edge_regions_visible(dohna_workbench) -> None:
+    app, controller, window, _path = dohna_workbench
+    controller.setPage("CAPTURE")
+    stage = item(window, "captureGeometryStage")
+    region = item(window, "captureRegionPreview")
+    plate = item(window, "captureSizeReadoutPlate")
+    readout = item(window, "captureSizeReadout")
+    _wait_for_page_layout(window, stage, app)
+
+    for left, top, width, height, inside in (
+        (740, 780, 180, 35, False),
+        (0, 0, 180, 35, False),
+        (1740, 1045, 180, 35, False),
+        (0, 0, 90, 1080, False),
+        (240, 780, 1440, 216, True),
+    ):
+        controller.setCaptureRegion(left, top, width, height)
+        app.processEvents()
+        plate_rect = plate.mapRectToItem(stage, plate.boundingRect())
+        region_rect = region.mapRectToItem(stage, region.boundingRect())
+        assert readout.property("text") == f"{width} × {height} px"
+        assert plate.isVisible() and stage.boundingRect().contains(plate_rect)
+        if inside:
+            assert region_rect.contains(plate_rect)
+            assert plate_rect.center().x() == pytest.approx(region_rect.center().x())
+            assert plate_rect.center().y() == pytest.approx(region_rect.center().y())
+        else:
+            assert not plate_rect.intersects(region_rect)
+
+
 def test_dohna_ocr_presets_diagnostics_switches_and_results(
     dohna_workbench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -188,6 +218,12 @@ def test_dohna_ocr_presets_diagnostics_switches_and_results(
 
     fast = item(window, "ocrQualityPreset0")
     balanced = item(window, "ocrQualityPreset1")
+    quality_summary = item(window, "ocrQualitySummary")
+    assert window.width() == 980 and quality_summary.isVisible()
+    summary_bounds = quality_summary.mapRectToScene(quality_summary.boundingRect())
+    assert summary_bounds.right() < fast.mapToScene(QPointF()).x()
+    initial_summary = controller.detectionQualitySummary
+    assert quality_summary.property("text") == initial_summary
     fast_face = fast.findChild(QObject, "dohnaInputActionFace")
     balanced_face = balanced.findChild(QObject, "dohnaInputActionFace")
     assert fast_face is not None and balanced_face is not None
@@ -200,6 +236,8 @@ def test_dohna_ocr_presets_diagnostics_switches_and_results(
     QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=center)
     app.processEvents()
     assert controller.detectionQualityIndex == 0
+    assert quality_summary.property("text") == controller.detectionQualitySummary != initial_summary
+    assert quality_summary.property("text").endswith(f"{controller.detectionMaxSide} px")
     assert QColor(fast_face.property("fillColor")) == ink
     assert QColor(balanced_face.property("fillColor")) != ink
     merge = item(window, "textMergeToggle")

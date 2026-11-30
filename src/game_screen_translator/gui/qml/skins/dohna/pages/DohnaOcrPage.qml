@@ -132,6 +132,14 @@ Item {
                         title: "检测质量"
                         settingDescription: "选择文字检测的质量档位。"
                         settingKey: "ocr-quality"
+                        Text {
+                            objectName: root.theme.active ? "ocrQualitySummary" : ""
+                            text: root.workbench.detectionQualitySummary
+                            color: root.theme.innerMuted
+                            font.family: root.theme.uiFontFor(text)
+                            font.pixelSize: root.compact ? 13 : 15
+                            Layout.minimumWidth: implicitWidth
+                        }
                         Item { Layout.fillWidth: true }
                         RowLayout {
                             spacing: 6

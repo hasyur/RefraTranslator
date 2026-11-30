@@ -120,26 +120,51 @@ Rectangle {
                 }
             }
         }
+    }
 
-        Rectangle {
-            readonly property real centerX: region.x + region.width / 2
-            readonly property real centerY: region.y + region.height / 2
-            x: Math.max(0, Math.min(stage.width - width, centerX - width / 2))
-            y: Math.max(0, Math.min(stage.height - height, centerY - height / 2))
-            width: readout.implicitWidth + 14
-            height: readout.implicitHeight + 6
-            color: root.theme.innerInk
+    Rectangle {
+        id: sizePlate
+        objectName: root.theme.active ? "captureSizeReadoutPlate" : ""
+        readonly property point stagePosition: positionInStage()
+        visible: stage.visible
+        x: stagePosition.x >= 0 ? stage.x + stagePosition.x : 12
+        y: stagePosition.x >= 0 ? stage.y + stagePosition.y : root.height - height - 4
+        width: readout.implicitWidth + 14
+        height: readout.implicitHeight + 6
+        color: root.theme.innerInk
 
-            Text {
-                id: readout
-                objectName: root.theme.active ? "captureSizeReadout" : ""
-                anchors.centerIn: parent
-                text: root.regionWidth + " × " + root.regionHeight + " px"
-                color: root.theme.innerPaper
-                font.family: root.theme.monoFont
-                font.pixelSize: 12
-                font.bold: true
-            }
+        function positionInStage() {
+            if (width > stage.width || height > stage.height)
+                return Qt.point(-1, -1)
+
+            const right = region.x + region.width
+            const bottom = region.y + region.height
+            const centeredX = Math.max(0, Math.min(stage.width - width, (region.x + right - width) / 2))
+            const centeredY = Math.max(0, Math.min(stage.height - height, (region.y + bottom - height) / 2))
+            const gap = 6
+
+            if (region.width >= width + gap && region.height >= height + gap)
+                return Qt.point(centeredX, centeredY)
+            if (region.y >= height)
+                return Qt.point(centeredX, Math.max(0, region.y - height - gap))
+            if (stage.height - bottom >= height)
+                return Qt.point(centeredX, Math.min(stage.height - height, bottom + gap))
+            if (region.x >= width)
+                return Qt.point(Math.max(0, region.x - width - gap), centeredY)
+            if (stage.width - right >= width)
+                return Qt.point(Math.min(stage.width - width, right + gap), centeredY)
+            return Qt.point(-1, -1)
+        }
+
+        Text {
+            id: readout
+            objectName: root.theme.active ? "captureSizeReadout" : ""
+            anchors.centerIn: parent
+            text: root.regionWidth + " × " + root.regionHeight + " px"
+            color: root.theme.innerPaper
+            font.family: root.theme.monoFont
+            font.pixelSize: 12
+            font.bold: true
         }
     }
 
