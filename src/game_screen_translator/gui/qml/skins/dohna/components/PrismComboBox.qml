@@ -14,6 +14,7 @@ ComboBox {
     property string settingDescription: ""
     property string settingKey: ""
     property bool underline: false
+    property bool wrapLabels: false
 
     Accessible.name: root.accessibleName.length > 0 ? root.accessibleName : root.displayText
 
@@ -37,7 +38,8 @@ ComboBox {
         color: root.enabled ? root.theme.text : root.theme.textDim
         font: root.font
         verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideRight
+        wrapMode: root.wrapLabels ? Text.Wrap : Text.NoWrap
+        elide: root.wrapLabels ? Text.ElideNone : Text.ElideRight
     }
 
     indicator: Item {
@@ -104,7 +106,8 @@ ComboBox {
             leftPadding: 10 
             rightPadding: 22 
             verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
+            wrapMode: root.wrapLabels ? Text.Wrap : Text.NoWrap
+            elide: root.wrapLabels ? Text.ElideNone : Text.ElideRight
         }
         background: Item {
 

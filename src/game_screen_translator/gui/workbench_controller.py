@@ -172,7 +172,7 @@ class WorkbenchController(QObject):
         self._status_text = "正在读取配置……"
         self._status_tone = "neutral"
         self._monitor_values: list[int] = []
-        self._monitor_names: list[str] = []
+        self._monitor_details: list[tuple[str, int, int, float]] = []
         self._live_start_in_progress = False
         self._ocr_devices = DeviceChoices()
         follow_value, follow_name = FOLLOW_OCR
@@ -418,7 +418,23 @@ class WorkbenchController(QObject):
 
     @Property(list, notify=stateChanged)
     def monitorNames(self) -> list[str]:
-        return list(self._monitor_names)
+        return [
+            f"{index}: {name} · {width}×{height} · {scale:g}x"
+            for index, (name, width, height, scale) in enumerate(self._monitor_details)
+        ]
+
+    @Property(list, notify=stateChanged)
+    def monitorDisplayNames(self) -> list[str]:
+        labels = []
+        for index, (name, width, height, scale) in enumerate(self._monitor_details, start=1):
+            parts = [f"显示器 {index}"]
+            if name.strip():
+                parts.append(name.strip())
+            parts.append(f"{width}×{height}")
+            if scale != 1:
+                parts.append(f"{scale:g}x")
+            labels.append(" · ".join(parts))
+        return labels
 
     monitorIndex = _field_property(int, "_drafts.monitor_index", stateChanged)
     customRegion = _field_property(bool, "_drafts.custom_region", stateChanged)
@@ -1036,16 +1052,13 @@ class WorkbenchController(QObject):
         app = QApplication.instance()
         screens = app.screens() if app is not None else []
         self._monitor_values = list(range(len(screens)))
-        self._monitor_names = []
-        for index, screen in enumerate(screens):
+        self._monitor_details = []
+        for screen in screens:
             geometry = screen.geometry()
             scale = max(1.0, float(screen.devicePixelRatio()))
             capture_width = max(1, round(geometry.width() * scale))
             capture_height = max(1, round(geometry.height() * scale))
-            self._monitor_names.append(
-                f"{index}: {screen.name()} · {capture_width}×{capture_height} · "
-                f"{scale:g}x"
-            )
+            self._monitor_details.append((screen.name(), capture_width, capture_height, scale))
         if self._monitor_values and self._drafts.monitor_index not in self._monitor_values:
             self._drafts.monitor_index = 0
 

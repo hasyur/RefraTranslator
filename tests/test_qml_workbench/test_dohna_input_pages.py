@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickItem, QQuickWindow
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from game_screen_translator.config import load_config
 from game_screen_translator.gui import qml_workbench as host_module
@@ -23,6 +23,7 @@ from ._support import (
     _application,
     _find_quick_item,
     _key_clicks,
+    _quick_popup,
     _scroll_control_into_view,
     _wait_for_page_layout,
     _workbench_save_button_name,
@@ -96,6 +97,26 @@ def visible_text(root: QQuickItem) -> list[str]:
     return texts
 
 
+def assert_selector_label_fits(label: QQuickItem, expected: str) -> None:
+    assert label.property("text") == expected
+    assert not label.property("truncated")
+    horizontal_padding = float(label.property("leftPadding")) + float(label.property("rightPadding"))
+    assert label.property("contentWidth") <= label.width() - horizontal_padding + 1
+    assert label.property("contentHeight") <= label.height() + 1
+
+
+def assert_popup_labels_fit(selector: QQuickItem, expected: list[str]) -> None:
+    popup = _quick_popup(selector)
+    assert popup.property("visible") is True
+    view = popup.property("contentItem")
+    delegates = view.property("contentItem").childItems()
+    for text in expected:
+        delegate = next(child for child in delegates if child.property("modelData") == text)
+        label = delegate.property("contentItem")
+        assert label.isVisible()
+        assert_selector_label_fits(label, text)
+
+
 def test_dohna_capture_projects_edits_and_saves_custom_region(dohna_workbench) -> None:
     app, controller, window, path = dohna_workbench
     controller.setCaptureRegion(240, 780, 1440, 216)
@@ -130,7 +151,13 @@ def test_dohna_capture_projects_edits_and_saves_custom_region(dohna_workbench) -
     assert saved.capture_settings.region_ratio == pytest.approx((300 / 1920, 780 / 1080, 1440 / 1920, 216 / 1080))
     assert not controller.captureDirty
 
-    click(window, item(window, "captureCustomAction"))
+    custom = item(window, "captureCustomAction")
+    assert custom.property("text") == "自定义区域"
+    assert custom.property("selected") is True
+    assert "重新框选区域 ↗" not in visible_text(item(window, "capturePage"))
+    feedback = QSignalSpy(item(window, "capturePage").visualAction)
+
+    click(window, custom)
     QTest.qWait(35)
     selector = next(
         widget for widget in app.topLevelWidgets()
@@ -140,12 +167,14 @@ def test_dohna_capture_projects_edits_and_saves_custom_region(dohna_workbench) -
     QTest.keyClick(selector, Qt.Key.Key_Escape)
     QTest.qWait(40)
     assert window.isVisible() and controller.captureLeft == 300
+    assert feedback.count() == 0
 
     click(window, item(window, "captureScanAction"))
     assert not controller.customRegion and not editor.isEnabled()
     assert projection.width() == stage.width() and projection.height() == stage.height()
 
-    click(window, item(window, "captureRegionModeAction"))
+    assert custom.property("selected") is False
+    click(window, custom)
     QTest.qWait(35)
     selector = next(
         widget for widget in app.topLevelWidgets()
@@ -159,11 +188,55 @@ def test_dohna_capture_projects_edits_and_saves_custom_region(dohna_workbench) -
     QTest.qWait(40)
     assert window.isVisible() and controller.customRegion and not controller.captureDirty
     assert editor.isEnabled()
+    assert feedback.count() == 2
+    assert feedback.at(1) == ["scan"]
 
     window.resize(1360, 840)
     _wait_for_page_layout(window, diagram, app)
     assert diagram.height() == pytest.approx(380, abs=2)
     assert stage.width() / stage.height() == pytest.approx(1920 / 1080)
+
+
+def test_dohna_capture_uses_same_readable_monitor_labels_in_both_states(
+    dohna_workbench, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, controller, window, _path = dohna_workbench
+    controller._monitor_values = [0, 1]
+    controller._monitor_details = [("H27T22C", 2560, 1440, 1), ("DISPLAY 2", 3840, 2160, 1.25)]
+    monkeypatch.setattr(
+        controller, "_selected_display_size",
+        lambda: controller._monitor_details[controller.monitorIndex][1:3]
+        if controller._monitor_details else (0, 0),
+    )
+    expected = ["显示器 1 · H27T22C · 2560×1440", "显示器 2 · DISPLAY 2 · 3840×2160 · 1.25x"]
+    controller.setPage("CAPTURE")
+    controller.stateChanged.emit()
+    selector = item(window, "captureMonitorSelector")
+    label = selector.property("contentItem")
+    for width, height, target, key in (
+        (980, 700, 1, Qt.Key.Key_End),
+        (1360, 840, 0, Qt.Key.Key_Home),
+    ):
+        window.resize(width, height)
+        _wait_for_page_layout(window, selector, app)
+        assert_selector_label_fits(label, expected[controller.monitorIndex])
+        click(window, selector)
+        QTest.qWait(40)
+        assert_popup_labels_fit(selector, expected)
+        QTest.keyClick(window, key)
+        QTest.keyClick(window, Qt.Key.Key_Return)
+        app.processEvents()
+        assert controller.monitorIndex == target
+        assert_selector_label_fits(label, expected[target])
+
+    controller._monitor_values = []
+    controller._monitor_details = []
+    controller.stateChanged.emit()
+    app.processEvents()
+    assert selector.property("currentIndex") == -1 and not selector.isEnabled()
+    assert_selector_label_fits(label, "没有可用的显示器")
+    assert not item(window, "captureCustomAction").isEnabled()
+    assert not item(window, "captureGeometryStage").isVisible()
 
 
 def test_dohna_capture_readout_keeps_small_and_edge_regions_visible(dohna_workbench) -> None:
@@ -270,6 +343,40 @@ def test_dohna_ocr_presets_diagnostics_switches_and_results(
     assert "設定" in texts
     assert "置信度 0.91 · 位置 (20, 30) — (100, 60)" in texts
     assert not scroll.isVisible()
+
+
+def test_dohna_ocr_device_names_remain_readable_closed_and_open(dohna_workbench) -> None:
+    app, controller, window, _path = dohna_workbench
+    device_names = [
+        "GPU 0 · NVIDIA GeForce RTX 5060 Ti",
+        "GPU 1 · NVIDIA GeForce RTX 5090 " + "OEM Special Edition With Additional Adapter Metadata " * 3,
+    ]
+    device_names[1] = device_names[1].strip()
+    controller._set_ocr_device_choices(tuple(zip(("gpu:0", "gpu:1"), device_names)), None)
+    controller.setPage("OCR")
+    selector = item(window, "ocrDeviceSelector")
+    label = selector.property("contentItem")
+    for width, height, target, key in (
+        (980, 700, 1, Qt.Key.Key_End),
+        (1360, 840, 0, Qt.Key.Key_Home),
+    ):
+        window.resize(width, height)
+        _wait_for_page_layout(window, selector, app)
+        assert_selector_label_fits(label, device_names[1 - target])
+        click(window, selector)
+        QTest.qWait(40)
+        assert_popup_labels_fit(selector, device_names)
+        QTest.keyClick(window, key)
+        QTest.keyClick(window, Qt.Key.Key_Return)
+        app.processEvents()
+        assert controller.ocrDevice == f"gpu:{target}"
+        _wait_for_page_layout(window, selector, app)
+        assert_selector_label_fits(label, device_names[target])
+        if target == 1:
+            assert label.property("lineCount") > 1
+        selector_bounds = selector.mapRectToScene(selector.boundingRect())
+        probe = item(window, "ocrProbeAction")
+        assert selector_bounds.right() < probe.mapToScene(QPointF()).x()
 
 
 def test_dohna_translation_api_glossary_prompt_and_history(

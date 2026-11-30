@@ -90,7 +90,6 @@ Item {
 
                     SettingRow {
                         title: "计算设备"
-                        labelWidth: form.width * (root.compact ? 0.25 : 0.27)
                         settingDescription: "选择用于文字识别的计算设备。"
                         settingKey: "ocr-device"
 
@@ -100,13 +99,14 @@ Item {
                             accessibleName: "OCR 计算设备"
                             settingDescription: "选择用于文字识别的计算设备。"
                             settingKey: "ocr-device"
+                            wrapLabels: true
                             model: root.workbench.ocrDeviceNames
                             itemEnabled: root.workbench.ocrDeviceAvailability
                             currentIndex: Math.max(0, root.workbench.ocrDeviceValues.indexOf(root.workbench.ocrDevice))
                             displayText: currentText.length > 0 ? currentText : root.workbench.ocrDevice.toUpperCase()
                             enabled: count > 0
-                            Layout.preferredWidth: form.width * 0.35
-                            Layout.preferredHeight: 38
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             onActivated: index => {
                                 if (index >= 0 && index < root.workbench.ocrDeviceValues.length) {
                                     root.workbench.setOcrDevice(root.workbench.ocrDeviceValues[index])
@@ -114,7 +114,6 @@ Item {
                                 }
                             }
                         }
-                        Item { Layout.fillWidth: true }
                         DohnaInputAction {
                             objectName: root.theme.active ? "ocrProbeAction" : ""
                             theme: root.theme

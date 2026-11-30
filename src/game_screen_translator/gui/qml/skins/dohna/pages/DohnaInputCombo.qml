@@ -7,6 +7,9 @@ import "../components"
 PrismComboBox {
     id: root
 
+    implicitHeight: wrapLabels
+                    ? Math.max(36, contentItem.implicitHeight + topPadding + bottomPadding)
+                    : 42
     leftPadding: 8
     rightPadding: 20
     background: DohnaInputLine { theme: root.theme; focused: root.activeFocus }

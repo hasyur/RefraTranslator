@@ -12,6 +12,7 @@ Item {
     required property var workbench
     required property var appShell
     readonly property bool compact: height < 580
+    readonly property bool captureAvailable: workbench.hasProfile && workbench.monitorDisplayNames.length > 0
     readonly property bool workbenchVisible: root.Window.window ? root.Window.window.visible : false
     property int transitionSerial: 0
     property bool pageMotionEnabled: false
@@ -92,7 +93,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 42
+                Layout.preferredHeight: Math.max(42, monitorSelector.implicitHeight + 4)
                 Layout.bottomMargin: root.compact ? 10 : 17
 
                 Text {
@@ -106,17 +107,19 @@ Item {
                 }
 
                 DohnaInputCombo {
+                    id: monitorSelector
                     objectName: root.theme.active ? "captureMonitorSelector" : ""
                     theme: root.theme
                     accessibleName: "目标显示器"
                     settingDescription: "选择要捕获游戏画面的显示器。"
                     settingKey: "capture-monitor"
-                    model: root.workbench.monitorNames
-                    currentIndex: root.workbench.monitorIndex
-                    enabled: root.workbench.hasProfile && model.length > 0
-                    displayText: currentIndex >= 0 ? "显示器 " + (currentIndex + 1) : currentText
-                    Layout.preferredWidth: form.width * 0.3
-                    Layout.preferredHeight: 36
+                    wrapLabels: true
+                    model: root.workbench.monitorDisplayNames
+                    currentIndex: count > 0 ? root.workbench.monitorIndex : -1
+                    enabled: root.captureAvailable
+                    displayText: count > 0 ? currentText : "没有可用的显示器"
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: form.width * 0.56
                     onActivated: index => root.workbench.setMonitorIndex(index)
                 }
             }
@@ -182,7 +185,7 @@ Item {
                     theme: root.theme
                     text: "整个显示器"
                     selected: !root.workbench.customRegion
-                    enabled: root.workbench.hasProfile
+                    enabled: root.captureAvailable
                     onClicked: root.useFullScreen()
                     Shared.SettingHint {
                         theme: root.theme
@@ -193,19 +196,16 @@ Item {
                 }
                 DohnaInputAction {
                     id: customRegion
-                    objectName: root.theme.active ? "captureRegionModeAction" : ""
+                    objectName: root.theme.active ? "captureCustomAction" : ""
                     theme: root.theme
                     text: "自定义区域"
                     selected: root.workbench.customRegion
-                    enabled: root.workbench.hasProfile
-                    onClicked: {
-                        if (!root.workbench.customRegion)
-                            root.selectRegion()
-                    }
+                    enabled: root.captureAvailable
+                    onClicked: root.selectRegion()
                     Shared.SettingHint {
                         theme: root.theme
                         target: customRegion
-                        description: "框选或编辑像素值来设置区域，按显示器比例保存并随分辨率换算。"
+                        description: "点击框选或重新框选区域。也可以编辑下方的像素值。"
                         settingKey: "capture-custom"
                     }
                 }
@@ -216,14 +216,6 @@ Item {
                     color: root.theme.accentText
                     font.family: root.theme.uiFontFor(text)
                     font.pixelSize: 12
-                }
-                DohnaInputAction {
-                    objectName: root.theme.active ? "captureCustomAction" : ""
-                    theme: root.theme
-                    link: true
-                    text: "重新框选区域 ↗"
-                    enabled: root.workbench.hasProfile
-                    onClicked: root.selectRegion()
                 }
             }
 
@@ -238,7 +230,7 @@ Item {
                     theme: root.theme
                     suffix: "px"
                     stepSize: 10
-                    enabled: root.workbench.hasProfile && root.workbench.customRegion
+                    enabled: root.captureAvailable && root.workbench.customRegion
                     Layout.fillWidth: true
                 }
 

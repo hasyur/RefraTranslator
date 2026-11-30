@@ -560,7 +560,12 @@ def test_controller_monitor_label_uses_capture_pixel_size(
         geometry=lambda: SimpleNamespace(width=lambda: 2048, height=lambda: 1152),
         devicePixelRatio=lambda: 1.25,
     )
-    application = SimpleNamespace(screens=lambda: [screen])
+    unnamed_screen = SimpleNamespace(
+        name=lambda: "",
+        geometry=lambda: SimpleNamespace(width=lambda: 1920, height=lambda: 1080),
+        devicePixelRatio=lambda: 1,
+    )
+    application = SimpleNamespace(screens=lambda: [screen, unnamed_screen])
     monkeypatch.setattr(
         controller_module,
         "QApplication",
@@ -569,7 +574,8 @@ def test_controller_monitor_label_uses_capture_pixel_size(
 
     controller._refresh_monitors()
 
-    assert controller.monitorNames == ["0: DISPLAY1 · 2560×1440 · 1.25x"]
+    assert controller.monitorNames == ["0: DISPLAY1 · 2560×1440 · 1.25x", "1:  · 1920×1080 · 1x"]
+    assert controller.monitorDisplayNames == ["显示器 1 · DISPLAY1 · 2560×1440 · 1.25x", "显示器 2 · 1920×1080"]
     controller.shutdown()
 
 
