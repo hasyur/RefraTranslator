@@ -781,38 +781,27 @@ def test_native_dohna_toggle_smooths_edges_without_shrinking_or_clipping(
     try:
         window = host.window
         assert window is not None
+        window.resize(980, 700)
         host.show()
         QTest.qWait(100)
+        _click_quick_item(window, "settingsOutputTab")
         toggle = _find_quick_item(window, "settingsCalibrationAction")
+        assert toggle is not None and toggle.isVisible()
         assert toggle.property("checked") is checked
-        form = _find_quick_item(window, "settingsFormScroll")
-        assert form is not None
-        form_sync = next(
-            item
-            for item in window.findChildren(QQuickItem)
-            if item.property("scrollKey") == "scheduleForm"
-            and item.property("active") is True
-        )
-        for _ in range(12):
-            if not form_sync.property("restoring"):
-                break
-            QTest.qWait(10)
-            app.processEvents()
-        assert form_sync.property("restoring") is False
-        form.setProperty(
-            "contentY", max(0, form.property("contentHeight") - form.height())
-        )
-        QTest.qWait(20)
-        app.processEvents()
         if checked:
             toggle.forceActiveFocus()
-        artwork = toggle.findChild(QQuickItem, "prismToggleDohnaArtwork")
-        surface = toggle.findChild(QQuickItem, "prismToggleDohnaCut")
-        knob = toggle.findChild(QQuickItem, "prismToggleDohnaKnob")
+        surface = toggle.property("indicator")
+        assert isinstance(surface, QQuickItem) and surface.isVisible()
+        knob, = surface.childItems()
+        _wait_for_page_layout(window, surface, app)
         theme = _theme_for_skin(window, SKIN_DOHNA)
-        background = QColor(theme.property("white")).rgb()
-        palette = {QColor(theme.property(name)).rgb()
-                   for name in ("white", "paper", "ink", "accent", "violet")}
+        background = QColor(theme.property("innerPaper")).rgb()
+        palette = {
+            background,
+            QColor(surface.property("color")).rgb(),
+            QColor(knob.property("color")).rgb(),
+            QColor(QQmlProperty(surface, "border.color").read()).rgb(),
+        }
 
         def coverage() -> tuple[int, tuple[int, int, int, int]]:
             # Keep the pointer away from the control so the native hover
@@ -824,10 +813,12 @@ def test_native_dohna_toggle_smooths_edges_without_shrinking_or_clipping(
             QTest.qWait(60)
             frame = window.grabWindow()
             assert not frame.isNull()
-            origin = artwork.mapToScene(QPointF(0, 0))
+            origin = surface.mapToScene(QPointF(0, 0))
             dpr = window.devicePixelRatio()
-            left, top = round(origin.x() * dpr), round(origin.y() * dpr)
-            width, height = round(artwork.width() * dpr), round(artwork.height() * dpr)
+            left = math.floor(origin.x() * dpr) - 2
+            top = math.floor(origin.y() * dpr) - 2
+            width = math.ceil((origin.x() + surface.width()) * dpr) - left + 2
+            height = math.ceil((origin.y() + surface.height()) * dpr) - top + 2
             pixels = {(x, y): frame.pixel(left + x, top + y)
                       for y in range(height) for x in range(width)}
             # The antialiased outline remains fully inside its transparent
@@ -849,9 +840,7 @@ def test_native_dohna_toggle_smooths_edges_without_shrinking_or_clipping(
             return sum(color not in palette for color in pixels.values()), bounds
 
         smoothed_edges, smoothed_bounds = coverage()
-        # Compare with the previous unfiltered drawing in the same window,
-        # at the same DPI, to catch an ineffective antialiasing declaration.
-        assert QQmlProperty.write(artwork, "layer.enabled", False)
+        # Compare the same rendered control with antialiasing disabled.
         surface.setProperty("antialiasing", False)
         knob.setProperty("antialiasing", False)
         aliased_edges, aliased_bounds = coverage()
