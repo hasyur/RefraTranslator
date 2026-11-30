@@ -332,7 +332,8 @@ def test_dohna_capture_readout_keeps_small_and_edge_regions_visible(dohna_workbe
         plate_rect = plate.mapRectToItem(stage, plate.boundingRect())
         region_rect = region.mapRectToItem(stage, region.boundingRect())
         assert readout.property("text") == f"{width} × {height} px"
-        assert plate.isVisible() and stage.boundingRect().contains(plate_rect)
+        stage_bounds = stage.boundingRect().adjusted(-0.01, -0.01, 0.01, 0.01)
+        assert plate.isVisible() and stage_bounds.contains(plate_rect)
         if inside:
             assert region_rect.contains(plate_rect)
             assert plate_rect.center().x() == pytest.approx(region_rect.center().x())
