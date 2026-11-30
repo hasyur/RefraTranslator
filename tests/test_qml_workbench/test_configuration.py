@@ -2135,13 +2135,7 @@ def test_skin_activation_refreshes_latest_unsaved_pair_editor_draft(
         controller.setPage(page)
         app.processEvents()
         if pair_kind == "glossary":
-            mode_button = next(
-                item
-                for item in window.findChildren(QQuickItem)
-                if item.isVisible() and item.property("text") == "术语表"
-            )
-            assert QMetaObject.invokeMethod(mode_button, "click") is True
-            app.processEvents()
+            _click_quick_item(window, "translationTab-glossary")
         editor = window.findChild(QObject, editor_name)
         assert editor is not None
         if pair_kind == "corrections" and not editor.isVisible():

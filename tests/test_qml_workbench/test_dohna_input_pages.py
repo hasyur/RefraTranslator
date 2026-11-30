@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QWheelEvent
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
@@ -14,9 +14,9 @@ from game_screen_translator.gui import qml_workbench as host_module
 from game_screen_translator.gui import workbench_controller as controller_module
 from game_screen_translator.gui.qml_workbench import QmlWorkbenchHost
 from game_screen_translator.gui.region_selector import RegionSelector
-from game_screen_translator.gui.theme import SKIN_DOHNA
+from game_screen_translator.gui.theme import SKIN_DOHNA, SKIN_PRISM
 from game_screen_translator.gui.workbench_controller import WorkbenchController
-from game_screen_translator.live.snapshot import SnapshotEntry, new_snapshot, save_snapshot
+from game_screen_translator.live.snapshot import SnapshotEntry, new_snapshot, save_snapshot, snapshot_path
 from game_screen_translator.profiles import create_game_profile, load_game_profile
 
 from ._support import (
@@ -316,24 +316,34 @@ def test_dohna_translation_api_glossary_prompt_and_history(
 
     click(window, item(window, "translationTab-glossary"))
     glossary = item(window, "glossaryEditor")
+    results = item(window, "translationLastRunList")
     _wait_for_page_layout(window, glossary, app)
+    assert item(window, "translationTab-glossary").property("text") == "术语与上次译文"
+    assert _find_quick_item(window, "translationTab-history") is None
+    assert results.isVisible() and glossary.isVisible()
+    assert "設定" in visible_text(results)
+    assert "游戏设置" in visible_text(results)
+    assert results.mapToScene(QPointF(0, results.height())).y() < glossary.mapToScene(QPointF()).y()
+    assert item(glossary, "saveGlossaryAction").mapToScene(QPointF()).y() < 638
+    assert {"＋ 添加一行", "删除选中行", "保存术语表"} <= set(visible_text(glossary))
+
     click(window, item(glossary, "addPairRowButton"))
     assert glossary.property("entryCount") == 1
     QTest.qWait(50)
+    assert item(glossary, "pairSourceField-0").hasActiveFocus()
     replace_text(window, item(glossary, "pairSourceField-0"), "start")
+    click(window, item(glossary, "saveGlossaryAction"))
+    assert glossary.property("errorText") == "原文和译文必须同时填写。"
     replace_text(window, item(glossary, "pairTargetField-0"), "begin")
+    click(window, item(glossary, "addPairRowButton"))
+    QTest.qWait(50)
+    replace_text(window, item(glossary, "pairSourceField-1"), "remove")
+    click(window, item(glossary, "deleteGlossaryRow"))
+    assert glossary.property("entryCount") == 1
     click(window, item(glossary, "saveGlossaryAction"))
     saved = load_game_profile(path, load_config(path), "game")
     assert [(term.source, term.target) for term in saved.glossary] == [("start", "begin")]
     assert saved.custom_prompt == "Keep names consistent."
-
-    click(window, item(window, "translationTab-history"))
-    results = item(window, "translationLastRunList")
-    _wait_for_page_layout(window, results, app)
-    assert "設定" in visible_text(results)
-    assert "游戏设置" in visible_text(results)
-    assert not item(window, "glossaryEditor").isVisible()
-    assert window.property("translationSideMode") == "glossary"
 
     click(window, item(window, "translationTab-settings"))
     click(window, item(window, "translationTraceAction"))
@@ -369,3 +379,106 @@ def test_dohna_translation_api_glossary_prompt_and_history(
     click(window, delete)
     click(window, item(window, "deleteModelDialogAcceptButton"))
     assert deleted == [(controller.builtinModel, True, True)]
+
+
+def test_dohna_translation_long_history_and_glossary_have_independent_wheel_scrolling(
+    dohna_workbench,
+) -> None:
+    app, controller, window, path = dohna_workbench
+    profile = load_game_profile(path, load_config(path), "game")
+    save_snapshot(
+        profile.directory,
+        new_snapshot(
+            tuple(
+                SnapshotEntry(f"line-{index}", 0, f"原文 {index}", f"译文 {index}", 0.9, (20, 30, 100, 60))
+                for index in range(16)
+            ),
+            (),
+            ocr_peak_seconds=None,
+            llm_peak_seconds=None,
+        ),
+    )
+    controller.selectProfile(controller.profileIds.index("game"))
+    controller.saveGlossary([
+        {"source": f"source {index}", "target": f"target {index}"} for index in range(16)
+    ])
+    controller.setPage("TRANSLATION")
+    click(window, item(window, "translationTab-glossary"))
+    history = item(window, "translationLastRunList")
+    editor = item(window, "glossaryEditor")
+    table = item(editor, "glossaryTableRows")
+    _wait_for_page_layout(window, table, app)
+    assert "译文 0" in visible_text(history)
+    assert editor.property("entryCount") == 16
+
+    def wheel_to_end(viewport: QQuickItem) -> None:
+        assert viewport.property("contentHeight") > viewport.height()
+        origin = viewport.property("originY")
+        bottom = origin + viewport.property("contentHeight") - viewport.height()
+        point = viewport.mapToScene(QPointF(viewport.width() / 2, viewport.height() / 2))
+        for _ in range(32):
+            event = QWheelEvent(
+                point, QPointF(window.mapToGlobal(point.toPoint())), QPoint(), QPoint(0, -120),
+                Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False,
+            )
+            app.sendEvent(window, event)
+            app.processEvents()
+            if viewport.property("contentY") >= bottom - 1:
+                break
+        assert viewport.property("contentY") == pytest.approx(bottom, abs=1)
+
+    wheel_to_end(history)
+    assert table.property("contentY") == 0
+    history_position = history.property("contentY")
+    wheel_to_end(table)
+    assert history.property("contentY") == history_position
+    assert item(editor, "pairSourceField-15").isVisible()
+    assert item(editor, "saveGlossaryAction").mapToScene(QPointF()).y() < 638
+
+
+def test_dohna_translation_empty_and_invalid_history_keeps_unsaved_glossary_across_skins(
+    dohna_workbench,
+) -> None:
+    app, controller, window, path = dohna_workbench
+    profile = create_game_profile(path, load_config(path), "empty", display_name="无运行历史")
+    controller.refreshProfiles()
+    controller.selectProfile(controller.profileIds.index(profile.profile_id))
+    controller.setPage("TRANSLATION")
+    click(window, item(window, "translationTab-glossary"))
+    empty = item(window, "translationLastRunUnavailable")
+    glossary = item(window, "glossaryEditor")
+    _wait_for_page_layout(window, glossary, app)
+    assert not controller.lastRunAvailable
+    assert controller.lastRunStatus in visible_text(empty)
+    assert "尚无翻译结果" in visible_text(empty)
+    assert "尚无术语。添加一行后填写原文和固定译法。" in visible_text(glossary)
+    assert empty.mapToScene(QPointF(0, empty.height())).y() < glossary.mapToScene(QPointF()).y()
+
+    snapshot_path(profile.directory).write_text("invalid snapshot", encoding="utf-8")
+    controller.selectProfile(controller.profileIds.index(profile.profile_id))
+    app.processEvents()
+    assert not controller.lastRunAvailable
+    assert controller.lastRunStatus in visible_text(empty)
+    assert not item(window, "translationLastRunList").isVisible()
+    click(window, item(glossary, "addPairRowButton"))
+    QTest.qWait(50)
+    replace_text(window, item(glossary, "pairSourceField-0"), "name")
+    replace_text(window, item(glossary, "pairTargetField-0"), "draft")
+    click(window, item(window, "translationTab-settings"))
+    assert not glossary.isVisible()
+    click(window, item(window, "translationTab-glossary"))
+    assert item(glossary, "pairTargetField-0").property("text") == "draft"
+
+    controller.setPage("HOME")
+    controller.setSkin(SKIN_PRISM)
+    app.processEvents()
+    assert window.property("translationSideMode") == "glossary"
+    controller.setSkin(SKIN_DOHNA)
+    controller.setPage("TRANSLATION")
+    glossary = item(window, "glossaryEditor")
+    _wait_for_page_layout(window, glossary, app)
+    assert window.property("translationSideMode") == "glossary"
+    assert controller.glossaryDirty
+    assert item(glossary, "pairTargetField-0").property("text") == "draft"
+    assert item(window, "translationLastRunUnavailable").isVisible()
+    assert not load_game_profile(path, load_config(path), profile.profile_id).glossary
