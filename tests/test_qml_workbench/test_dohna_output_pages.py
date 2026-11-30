@@ -134,23 +134,23 @@ def test_dohna_overlay_sample_controls_and_history_empty_state(
         host.shutdown()
 
 
-@pytest.mark.parametrize("tiny_only", [False, True], ids=["readable-overlap", "tiny-fallback"])
-def test_dohna_overlay_keeps_real_boxes_on_fitted_screen_without_covering_example(
-    tmp_path: Path, tiny_only: bool,
+@pytest.mark.parametrize("tiny_only", [False, True], ids=["readable-overlap", "adjacent-small-boxes"])
+@pytest.mark.parametrize("reverse_records", [False, True], ids=["original-order", "reverse-order"])
+def test_dohna_overlay_keeps_real_boxes_and_readable_labels_on_fitted_screen(
+    tmp_path: Path, tiny_only: bool, reverse_records: bool,
 ) -> None:
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
     profile = create_game_profile(config_path, load_config(config_path), "history")
-    bounds = [(500, 880, 501, 881), (1500, 460, 1550, 530)]
+    bounds = [(500, 880, 501, 881), (508, 884, 511, 887), (1500, 460, 1550, 530)]
     if not tiny_only:
         bounds += [(100, 320, 720, 500), (120, 340, 420, 440)]
+    entries = tuple(SnapshotEntry(f"line-{index}", index, f"原文 {index}", f"译文 {index}", 0.9, box)
+                    for index, box in enumerate(bounds))
     save_snapshot(
         profile.directory,
         new_snapshot(
-            tuple(
-                SnapshotEntry(f"line-{index}", index, f"原文 {index}", f"译文 {index}", 0.9, box)
-                for index, box in enumerate(bounds)
-            ),
+            entries[::-1] if reverse_records else entries,
             (),
             ocr_peak_seconds=None,
             llm_peak_seconds=None,
@@ -188,11 +188,12 @@ def test_dohna_overlay_keeps_real_boxes_on_fitted_screen_without_covering_exampl
                 assert page.boundingRect().contains(geometry)
                 assert control.mapToItem(viewport, QPointF()).y() >= viewport.height()
             frames = _find_quick_items(canvas, "overlayLastRunEntry")
-            assert len(frames) == (1 if tiny_only else 3)
+            assert len(frames) == (2 if tiny_only else 4)
             assert "历史屏幕 1000 × 1000" in _item(page, "overlayPreviewSource").property("text")
             assert all(canvas.boundingRect().contains(frame.mapRectToItem(canvas, frame.boundingRect()))
                        for frame in frames)
-            tiny = min(frames, key=lambda frame: frame.width() * frame.height())
+            tiny = next(frame for frame in frames
+                        if frame.property("modelData")["text"] == "译文 0")
             assert tiny.width() == pytest.approx(1)
             assert tiny.height() == pytest.approx(1)
             assert tiny.x() + 0.5 == pytest.approx(canvas.width() * 0.5005)
@@ -200,21 +201,28 @@ def test_dohna_overlay_keeps_real_boxes_on_fitted_screen_without_covering_exampl
 
             texts = [label for label in _find_quick_items(canvas, "overlayHistorySubtitle")
                      if label.isVisible()]
-            assert len(texts) == (0 if tiny_only else 1)
-            assert example.isVisible() is tiny_only
-            if tiny_only:
-                assert not example.mapRectToScene(example.boundingRect()).intersects(
-                    tiny.mapRectToScene(tiny.boundingRect()),
-                )
+            assert {label.property("text") for label in texts} == (
+                {"译文 0", "译文 1"} if tiny_only else {"译文 0", "译文 1", "译文 3", "译文 4"}
+            )
+            assert not example.isVisible()
+            assert all(label.property("subtitlePixelSize") >= 14 and not label.property("truncated")
+                       for label in texts)
+            label_rects = [label.mapRectToItem(canvas, label.boundingRect()) for label in texts]
+            assert all(canvas.boundingRect().contains(rect) for rect in label_rects)
+            assert all(not rect.intersects(other) for i, rect in enumerate(label_rects)
+                       for other in label_rects[i + 1:])
+            leaders = _find_quick_items(canvas, "overlayHistoryLeader")
+            assert sum(leader.isVisible() for leader in leaders) >= 2
 
         slider = _item(page, "overlayProjectionAction")
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.7))
         app.processEvents()
         assert controller.overlayOpacity == pytest.approx(0.7, abs=0.01)
         assert all(frame.property("maskOpacity") == controller.overlayOpacity for frame in frames)
-        if not tiny_only:
-            controller.setOverlayTextColor(QColor("#f4cc33"))
-            assert texts[0].property("color") == QColor("#f4cc33")
+        controller.setOverlayTextColor(QColor("#f4cc33"))
+        controller.setOverlayOutlineColor(QColor("#15d3ae"))
+        assert all(label.property("color") == QColor("#f4cc33") for label in texts)
+        assert all(label.property("styleColor") == QColor("#15d3ae") for label in texts)
     finally:
         host.shutdown()
 
@@ -247,42 +255,106 @@ def test_dohna_overlay_draws_enclosed_small_outline_over_full_mask_regardless_of
         app = _application()
         canvas = _item(window, "overlayCanvas")
         _wait_for_page_layout(window, canvas, app)
-        controller.setOverlayOpacity(1)
         controller.setOverlayTextColor(QColor("#ffffff"))
-        window.update()
-        QTest.qWait(85)
-
         frames = _find_quick_items(canvas, "overlayLastRunEntry")
         assert len(frames) == 2
         tiny, readable = sorted(frames, key=lambda frame: frame.width() * frame.height())
         tiny_rect = tiny.mapRectToScene(tiny.boundingRect())
         assert tiny_rect.width() == pytest.approx(1) and tiny_rect.height() == pytest.approx(1)
-        assert readable.mapRectToScene(readable.boundingRect()).contains(tiny_rect)
-        assert readable.property("maskOpacity") == 1
+        readable_rect = readable.mapRectToScene(readable.boundingRect())
+        assert readable_rect.contains(tiny_rect)
         assert not _item(window, "overlaySampleSubtitle").isVisible()
         visible_labels = [label for label in _find_quick_items(canvas, "overlayHistorySubtitle")
                           if label.isVisible()]
-        assert len(visible_labels) == 1 and visible_labels[0].property("text") == "normal"
+        assert {label.property("text") for label in visible_labels} == {"normal", "small"}
+        callout_masks = [mask for mask in _find_quick_items(canvas, "overlayHistoryLabelMask")
+                         if mask.isVisible()]
+        assert len(callout_masks) == 1
+        callout_rect = callout_masks[0].mapRectToScene(callout_masks[0].boundingRect())
+        assert not callout_rect.intersects(readable_rect)
 
-        image = window.grabWindow()
-        assert not image.isNull()
-        assert image.save(str(tmp_path / "overlapping-100-percent-mask.png"))
-        scale = image.width() / window.width()
-        center = tiny_rect.center()
-        px, py = round(center.x() * scale), round(center.y() * scale)
-        nearby = [image.pixelColor(x, y) for x in range(px - 2, px + 3) for y in range(py - 2, py + 3)]
-        assert any(pixel == QColor("#000000") for pixel in nearby)
-        assert any(pixel.red() > 160 and pixel.red() - pixel.green() > 65 for pixel in nearby), (
-            [pixel.name() for pixel in nearby]
-        )
+        probes = [QPointF(rect.right() - 3, rect.bottom() - 3)
+                  for rect in (readable_rect, callout_rect)]
+        landscape_point = canvas.mapToScene(QPointF(8, 8))
+        unmasked = []
+        landscape_color = QColor()
+        for opacity in (0.0, 0.55, 1.0):
+            controller.setOverlayOpacity(opacity)
+            window.update()
+            QTest.qWait(85)
+            assert all(frame.property("maskOpacity") == opacity for frame in frames)
+            image = window.grabWindow()
+            assert not image.isNull()
+            assert image.save(str(tmp_path / f"overlapping-{round(opacity * 100)}-percent-mask.png"))
+            scale = image.width() / window.width()
+            pixels = [image.pixelColor(round(point.x() * scale), round(point.y() * scale))
+                      for point in probes]
+            untouched = image.pixelColor(round(landscape_point.x() * scale),
+                                         round(landscape_point.y() * scale))
+            if opacity == 0:
+                unmasked = pixels
+                landscape_color = untouched
+                assert all(pixel != QColor("#000000") for pixel in unmasked)
+            else:
+                assert untouched == landscape_color
+                for before, after in zip(unmasked, pixels):
+                    assert (after.red(), after.green(), after.blue()) == pytest.approx(
+                        tuple(channel * (1 - opacity)
+                              for channel in (before.red(), before.green(), before.blue())), abs=3,
+                    )
 
-        label_rect = visible_labels[0].mapRectToScene(visible_labels[0].boundingRect())
-        label_pixels = (
-            image.pixelColor(x, y)
-            for x in range(round(label_rect.left() * scale), round(label_rect.right() * scale))
-            for y in range(round(label_rect.top() * scale), round(label_rect.bottom() * scale))
-        )
-        assert any(pixel == QColor("#ffffff") for pixel in label_pixels)
+            center = tiny_rect.center()
+            px, py = round(center.x() * scale), round(center.y() * scale)
+            nearby = [image.pixelColor(x, y)
+                      for x in range(px - 2, px + 3) for y in range(py - 2, py + 3)]
+            if opacity == 1:
+                assert any(pixel == QColor("#000000") for pixel in nearby)
+            assert any(pixel.red() > 160 and pixel.red() - pixel.green() > 65 for pixel in nearby)
+
+            for label in visible_labels:
+                label_rect = label.mapRectToScene(label.boundingRect())
+                label_pixels = (
+                    image.pixelColor(x, y)
+                    for x in range(round(label_rect.left() * scale), round(label_rect.right() * scale))
+                    for y in range(round(label_rect.top() * scale), round(label_rect.bottom() * scale))
+                )
+                assert any(pixel == QColor("#ffffff") for pixel in label_pixels), label.property("text")
+    finally:
+        host.shutdown()
+
+
+def test_dohna_overlay_elided_translation_opens_complete_text(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    profile = create_game_profile(config_path, load_config(config_path), "long-translation")
+    screen = (1080, 1920)
+    full_translation = "很长的历史译文需要展开才能完整阅读。\n" * 32
+    save_snapshot(
+        profile.directory,
+        new_snapshot(
+            (SnapshotEntry("long", 0, "历史原文", full_translation, 0.9, (40, 40, 43, 43)),),
+            (),
+            ocr_peak_seconds=None,
+            llm_peak_seconds=None,
+            canvas_size=screen,
+            capture_geometry=SnapshotCaptureGeometry(screen_size=screen, region=(0, 0, *screen)),
+        ),
+    )
+    _, host = _host_for_page(config_path, "OVERLAY")
+    try:
+        window = host.window
+        assert window is not None
+        app = _application()
+        _wait_for_page_layout(window, _item(window, "overlayCanvas"), app)
+        label = _item(window, "overlayHistorySubtitle")
+        _wait_for_page_layout(window, label, app)
+        assert label.property("truncated") and label.property("subtitlePixelSize") >= 14
+        _mouse_click(window, label)
+        full_text = _item(window, "overlayHistoryFullTranslation")
+        assert full_text.isVisible() and full_text.property("text") == full_translation
+        assert full_text.property("readOnly")
+        _mouse_click(window, _item(window, "overlayHistoryTranslationDialogAcceptButton"))
+        assert not full_text.isVisible()
     finally:
         host.shutdown()
 

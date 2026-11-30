@@ -27,7 +27,9 @@ Item {
     readonly property int historyScreenHeight: workbench.lastRunOverlayScreenHeight
     readonly property int captureScreenWidth: workbench.captureDisplayWidth
     readonly property int captureScreenHeight: workbench.captureDisplayHeight
-    readonly property bool showExample: !viewport.projection.frames.some(frame => frame.showText)
+    readonly property bool showExample: viewport.projection.frames.length === 0
+    readonly property int historyFontSize: 15
+    readonly property int labelPadding: 5
     readonly property string placementNote: workbench.lastRunOverlayPlacementNote
     readonly property string sourceLabel: viewport.projection.historical
         ? (workbench.lastRunStatus + " · " + viewport.projection.frames.length + " 处覆盖 · "
@@ -44,6 +46,56 @@ Item {
     function fitScreen(availableWidth, availableHeight, screenWidth, screenHeight) {
         const scale = Math.min(availableWidth / screenWidth, availableHeight / screenHeight)
         return Qt.size(Math.max(0, screenWidth * scale), Math.max(0, screenHeight * scale))
+    }
+
+    function fitLabel(x, y, width, height, size) {
+        return Qt.rect(Math.max(0, Math.min(size.width - width, x)),
+                       Math.max(0, Math.min(size.height - height, y)), width, height)
+    }
+
+    function calloutPosition(frame, width, height, size, frames, labels) {
+        const centerX = frame.x + frame.width / 2
+        const centerY = frame.y + frame.height / 2
+        const candidates = []
+        for (const gap of [6, height + 9, height * 2 + 12, height * 3 + 15]) {
+            candidates.push(
+                fitLabel(centerX - width / 2, frame.y + frame.height + gap, width, height, size),
+                fitLabel(centerX - width / 2, frame.y - height - gap, width, height, size),
+                fitLabel(frame.x + frame.width + gap, centerY - height / 2, width, height, size),
+                fitLabel(frame.x - width - gap, centerY - height / 2, width, height, size)
+            )
+        }
+
+        let fallback = candidates[0]
+        let bestRank = 3
+        for (const candidate of candidates) {
+            const rank = labels.some(label => intersects(label, candidate)) ? 2
+                       : frames.some(other => intersects(other, candidate)) ? 1 : 0
+            if (rank === 0)
+                return candidate
+            if (rank < bestRank) {
+                bestRank = rank
+                fallback = candidate
+            }
+        }
+        if (bestRank === 2) {
+            // A tight cluster can exhaust nearby slots. Try the remaining rows
+            // before allowing two labels to share space.
+            for (let y = 0; y < size.height; y += height + 4) {
+                for (let x = 0; x < size.width; x += width + 4) {
+                    const candidate = fitLabel(x, y, width, height, size)
+                    if (labels.some(label => intersects(label, candidate)))
+                        continue
+                    if (!frames.some(other => intersects(other, candidate)))
+                        return candidate
+                    if (bestRank === 2) {
+                        bestRank = 1
+                        fallback = candidate
+                    }
+                }
+            }
+        }
+        return fallback
     }
 
     function historyFrames(records, size) {
@@ -67,21 +119,46 @@ Item {
                 y: Math.max(0, Math.min(size.height - height, (top + bottom - height) / 2)),
                 width: width,
                 height: height,
-                text: record.translatedText,
-                showText: false
+                text: record.translatedText.replace(/\s+/g, " ").trim(),
+                fullText: record.translatedText
             })
         }
 
-        // Keep every real outline. Prefer the larger rectangle when two labels could overlap.
         const labels = []
-        for (const frame of frames.slice().sort((a, b) => b.width * b.height - a.width * a.height)) {
-            if (frame.text && frame.width >= 46 && frame.height >= 17
-                    && !labels.some(label => root.intersects(label, frame))) {
-                frame.showText = true
-                labels.push(frame)
-            }
+        const ordered = frames.slice().sort((a, b) => b.width * b.height - a.width * a.height
+                                            || a.y - b.y || a.x - b.x || a.text.localeCompare(b.text))
+        const height = Math.min(size.height, Math.ceil(historyMetrics.height) + 6)
+        for (const frame of ordered) {
+            const width = Math.min(size.width, Math.ceil(historyMetrics.advanceWidth(frame.text))
+                                                + labelPadding * 2 + 1)
+            const inside = frame.width >= width + 6 && frame.height >= height + 4
+                ? [(frame.height - height) / 2, 2, frame.height - height - 2]
+                  .map(offset => Qt.rect(frame.x + 3, frame.y + offset, width, height))
+                  .find(candidate => !labels.some(label => intersects(label, candidate))
+                                     && !frames.some(other => other !== frame && intersects(other, candidate)))
+                : null
+            frame.detached = !inside
+            frame.label = inside || calloutPosition(frame, width, height, size, frames, labels)
+            labels.push(frame.label)
         }
         return frames
+    }
+
+    function maskPaths(frames) {
+        function corners(rect) {
+            const right = rect.x + rect.width
+            const bottom = rect.y + rect.height
+            return [Qt.point(rect.x, rect.y), Qt.point(right, rect.y),
+                    Qt.point(right, bottom), Qt.point(rect.x, bottom), Qt.point(rect.x, rect.y)]
+        }
+
+        const paths = []
+        for (const frame of frames) {
+            paths.push(corners(frame))
+            if (frame.detached)
+                paths.push(corners(frame.label))
+        }
+        return paths
     }
 
     function projectionFor(width, height) {
@@ -100,20 +177,17 @@ Item {
                 screenWidth: screenWidth, screenHeight: screenHeight, historical: false}
     }
 
-    function exampleRect(size, frames) {
+    function exampleRect(size) {
         const width = Math.min(Math.max(0, size.width - 12), root.compact ? 265 : 344)
         const height = Math.min(Math.max(0, size.height - 12), root.compact ? 38 : 44)
         if (width < 70 || height < 24)
             return null
-        for (const vertical of [0.85, 0.15, 0.5, 0.3, 0.7]) {
-            for (const horizontal of [0.5, 0.1, 0.9]) {
-                const candidate = Qt.rect((size.width - width) * horizontal,
-                                          (size.height - height) * vertical, width, height)
-                if (!frames.some(frame => root.intersects(frame, candidate)))
-                    return candidate
-            }
-        }
-        return null
+        return Qt.rect((size.width - width) / 2, (size.height - height) * 0.85, width, height)
+    }
+
+    FontMetrics {
+        id: historyMetrics
+        font: root.workbench.overlayFontAtSize(root.workbench.overlayFont, root.historyFontSize)
     }
 
     ColumnLayout {
@@ -137,7 +211,7 @@ Item {
             objectName: root.theme.active ? "overlayLastRunCanvas" : ""
             readonly property var projection: root.projectionFor(width, height)
             readonly property var example: root.showExample
-                                           ? root.exampleRect(projection.size, projection.frames) : null
+                                           ? root.exampleRect(projection.size) : null
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -206,10 +280,21 @@ Item {
                     anchors.fill: parent
                     z: 1
 
+                    Shape {
+                        anchors.fill: parent
+                        preferredRendererType: Shape.CurveRenderer
+                        ShapePath {
+                            fillRule: Qt.WindingFill
+                            fillColor: Qt.rgba(0, 0, 0, root.workbench.overlayOpacity)
+                            strokeWidth: -1
+                            PathMultiline { paths: root.maskPaths(viewport.projection.frames) }
+                        }
+                    }
+
                     Repeater {
                         model: viewport.projection.frames
 
-                        Rectangle {
+                        Item {
                             id: coverage
                             objectName: root.theme.active ? "overlayLastRunEntry" : ""
                             required property var modelData
@@ -218,7 +303,39 @@ Item {
                             y: modelData.y
                             width: modelData.width
                             height: modelData.height
-                            color: modelData.showText ? Qt.rgba(0, 0, 0, maskOpacity) : "transparent"
+
+                            Item {
+                                parent: maskLayer
+                                objectName: root.theme.active ? "overlayHistoryLabelMask" : ""
+                                visible: coverage.modelData.detached
+                                x: coverage.modelData.label.x
+                                y: coverage.modelData.label.y
+                                width: coverage.modelData.label.width
+                                height: coverage.modelData.label.height
+                            }
+
+                            Rectangle {
+                                id: leader
+                                parent: outlineLayer
+                                objectName: root.theme.active ? "overlayHistoryLeader" : ""
+                                visible: coverage.modelData.detached && width > 0
+                                readonly property rect label: coverage.modelData.label
+                                readonly property point labelPoint: Qt.point(
+                                    Math.max(label.x, Math.min(label.x + label.width, coverage.x + coverage.width / 2)),
+                                    Math.max(label.y, Math.min(label.y + label.height, coverage.y + coverage.height / 2))
+                                )
+                                readonly property point framePoint: Qt.point(
+                                    Math.max(coverage.x, Math.min(coverage.x + coverage.width, labelPoint.x)),
+                                    Math.max(coverage.y, Math.min(coverage.y + coverage.height, labelPoint.y))
+                                )
+                                x: framePoint.x
+                                y: framePoint.y
+                                width: Math.hypot(labelPoint.x - x, labelPoint.y - y)
+                                height: 1
+                                rotation: Math.atan2(labelPoint.y - y, labelPoint.x - x) * 180 / Math.PI
+                                transformOrigin: Item.Left
+                                color: Qt.alpha(root.theme.innerPink, 0.88)
+                            }
 
                             Rectangle {
                                 parent: outlineLayer
@@ -231,17 +348,37 @@ Item {
                             }
 
                             Shared.OverlaySubtitle {
+                                id: historySubtitle
                                 objectName: root.theme.active ? "overlayHistorySubtitle" : ""
                                 parent: subtitleLayer
-                                x: coverage.x + 3
-                                y: coverage.y
-                                width: Math.max(0, coverage.width - 6)
-                                height: coverage.height
+                                x: coverage.modelData.label.x + root.labelPadding
+                                y: coverage.modelData.label.y
+                                width: Math.max(0, coverage.modelData.label.width - root.labelPadding * 2)
+                                height: coverage.modelData.label.height
                                 clip: true
-                                visible: coverage.modelData.showText
+                                maximumLineCount: 1
                                 workbench: root.workbench
                                 text: coverage.modelData.text
-                                subtitlePixelSize: Math.max(11, Math.min(20, Math.floor(height * 0.48)))
+                                subtitlePixelSize: root.historyFontSize
+                                activeFocusOnTab: truncated
+                                Accessible.name: coverage.modelData.fullText
+                                Accessible.description: truncated ? "查看完整译文" : ""
+
+                                function showFullText() {
+                                    translationDialog.translation = coverage.modelData.fullText
+                                    Qt.callLater(translationDialog.open)
+                                }
+
+                                Keys.onReturnPressed: {
+                                    if (truncated)
+                                        showFullText()
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: historySubtitle.truncated
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: historySubtitle.showFullText()
+                                }
                             }
                         }
                     }
@@ -515,6 +652,46 @@ Item {
                 checked: root.workbench.overlayOutlineEnabled
                 enabled: root.workbench.hasProfile
                 onToggled: root.workbench.setOverlayOutlineEnabled(checked)
+            }
+        }
+    }
+
+    PrismDialog {
+        id: translationDialog
+        objectName: root.theme.active ? "overlayHistoryTranslationDialog" : ""
+        surfaceName: "overlayHistoryTranslationDialog"
+        property string translation: ""
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        theme: root.theme
+        title: "上次覆盖译文"
+        acceptText: "关闭"
+        showRejectButton: false
+        width: Math.min(560, root.width - 40)
+
+        Flickable {
+            id: fullTextScroll
+            Layout.fillWidth: true
+            Layout.preferredHeight: 190
+            clip: true
+            contentWidth: width
+            contentHeight: fullText.contentHeight
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { }
+
+            TextEdit {
+                id: fullText
+                objectName: root.theme.active ? "overlayHistoryFullTranslation" : ""
+                Accessible.name: "完整译文"
+                width: fullTextScroll.width - 12
+                height: contentHeight
+                text: translationDialog.translation
+                color: root.theme.innerInk
+                font.family: root.theme.uiFontFor(text)
+                font.pixelSize: 16
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.Wrap
             }
         }
     }
