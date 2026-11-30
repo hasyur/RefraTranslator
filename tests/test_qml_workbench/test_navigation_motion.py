@@ -399,9 +399,8 @@ def test_real_dohna_titles_enter_opposite_content_on_every_page(tmp_path: Path) 
         content = window.findChild(QObject, "pageContentTranslate")
         title = window.findChild(QQuickItem, "pageDisplayTitleLight")
         header_bar = window.findChild(QObject, "pageHeaderBar")
-        assert header_bar.property("clip") is True
-        # The new HOME canvas has no shared inner-page header title. Keep the
-        # opposite-direction title/content motion checks on the actual pages.
+        poster = window.findChild(QQuickItem, "dohnaPagePoster")
+        assert poster.parentItem().clip() is True
         for page in ("CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS"):
             controller.setPage(page)
             QTest.qWait(10)
@@ -438,7 +437,7 @@ def test_real_dohna_titles_enter_opposite_content_on_every_page(tmp_path: Path) 
         assert header_bar.isVisible() is True
         controller.setSkin(SKIN_PRISM)
         app.processEvents()
-        assert header_bar.property("clip") is True
+        assert header_bar.isVisible() is False
     finally:
         host.shutdown()
 
@@ -474,8 +473,6 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
     content_translate = window.findChild(QObject, "pageContentTranslate")
     page_header = window.findChild(QObject, "pageHeaderSlice")
     page_title = window.findChild(QObject, "pageDisplayTitle")
-    panel_body = window.findChild(QObject, "prismPanelDohnaBody")
-    toggle_cut = window.findChild(QObject, "prismToggleDohnaCut")
     save_button = (
         window.findChild(QObject, "refraDarkApplyButton")
         or window.findChild(QObject, "darkSaveAllButton")
@@ -489,8 +486,6 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
         "content_translate": content_translate,
         "page_header": page_header,
         "page_title": page_title,
-        "panel_body": panel_body,
-        "toggle_cut": toggle_cut,
         "save_button": save_button,
         "nav_button": nav_button,
     }
@@ -570,29 +565,10 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
     assert window.property("pageTransitioning") is True
     backdrop = window.findChild(QObject, "dohnaBackdrop")
     assert backdrop is not None and backdrop.isVisible()
-    print_facet = backdrop.findChild(QObject, "dohnaPrintFacet")
-    assert print_facet is not None and print_facet.property("visible") is True
-    capture_panels = [
-        window.findChild(QObject, "capturePrimaryPanel"),
-        window.findChild(QObject, "captureSecondaryPanel"),
-    ]
-    assert all(panel is not None for panel in capture_panels)
-    visible_capture_panels = [panel for panel in capture_panels if panel.isVisible()]
-    assert visible_capture_panels
-
-    def find_visible_text(item: QQuickItem) -> QQuickItem | None:
-        pending = list(item.childItems())
-        while pending:
-            candidate = pending.pop()
-            if candidate.isVisible() and candidate.metaObject().indexOfProperty("text") >= 0:
-                value = candidate.property("text")
-                if isinstance(value, str) and value:
-                    return candidate
-            pending.extend(candidate.childItems())
-        return None
-
-    capture_text = find_visible_text(visible_capture_panels[0])
-    assert capture_text is not None
+    print_surface = backdrop.findChild(QQuickItem, "dohnaPosterPrint")
+    assert print_surface is not None and print_surface.isVisible()
+    capture_page = _find_quick_item(window, "capturePage")
+    assert capture_page is not None and capture_page.isVisible()
 
     def opacity_chain(item: QQuickItem) -> list[QQuickItem]:
         chain = []
@@ -605,23 +581,17 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
         assert chain[-1] is page_content
         return chain
 
-    capture_chains = [
-        opacity_chain(panel) for panel in visible_capture_panels
-    ] + [opacity_chain(capture_text)]
+    capture_chain = opacity_chain(capture_page)
 
     def assert_opaque_capture_tree() -> None:
-        for chain in capture_chains:
-            for item in chain:
-                assert float(item.property("opacity")) == pytest.approx(1.0), (
-                    item.objectName(),
-                    float(item.property("opacity")),
-                )
+        for item in capture_chain:
+            assert float(item.property("opacity")) == pytest.approx(1.0), item.objectName()
 
     assert_opaque_capture_tree()
     assert float(page_content.property("opacity")) == 1
     assert float(page_header.property("opacity")) == 1
     assert float(page_title.property("opacity")) == 1
-    assert float(content_translate.property("x")) > 40
+    assert float(content_translate.property("x")) > 0
     sampled_content_x = []
     sample_deadline = time.monotonic() + 1.2
     while window.property("pageTransitioning"):
@@ -649,23 +619,6 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
     assert float(page_header.property("opacity")) == 1
     assert float(page_title.property("opacity")) == 1
 
-    # The inner page is fully laid out now; its local component shapes remain
-    # at their designed size throughout the route from the full-canvas HOME.
-    assert panel_body.property("visible") is True
-    assert panel_body.property("width") > 0
-    assert panel_body.property("height") > 0
-    assert float(panel_body.property("opacity")) == 1
-    assert toggle_cut.property("width") == 34
-    assert toggle_cut.property("height") == 18
-    for path_name in (
-        "prismToggleDohnaPathTopRight",
-        "prismToggleDohnaPathBottomRight",
-        "prismToggleDohnaPathBottomLeft",
-    ):
-        path = toggle_cut.findChild(QObject, path_name)
-        assert path is not None
-        assert 0 <= float(path.property("x")) <= float(toggle_cut.property("width"))
-        assert 0 <= float(path.property("y")) <= float(toggle_cut.property("height"))
     visible_save_buttons = [
         item
         for item in _find_quick_items(window, "saveAllButton")
@@ -673,28 +626,22 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
     ]
     assert len(visible_save_buttons) == 1
     save_button = visible_save_buttons[0]
-    dohna_shape = save_button.findChild(QObject, "prismButtonDohnaCut")
-    assert dohna_shape is not None
-    assert dohna_shape.property("visible") is True
+    save_path = save_button.findChild(QObject, "dohnaShellButtonPath")
+    assert QColor(save_path.property("fillColor")) == QColor(theme.property("innerInk"))
+    nav_path = nav_button.findChild(QObject, "dohnaShellButtonPath")
+    underline = nav_button.findChild(QObject, "dohnaShellSelectionUnderline")
+    assert QColor(nav_path.property("fillColor")) == QColor(theme.property("innerInk"))
+    assert QColor(underline.property("fillColor")) == QColor(theme.property("innerPink"))
 
-    # The selected navigation face and ordinary action face are both slanted;
-    # pressing an ordinary real button gives a local offset without rotating
-    # its text hit target.
-    nav_cut = nav_button.findChild(QObject, "prismNavigationCut")
-    assert nav_cut is not None
-    assert nav_cut.property("visible") is True
-    nav_path = nav_cut.findChild(QObject, "prismNavigationDohnaPath")
-    assert nav_path.property("strokeWidth") == 0
-    assert QColor(nav_path.property("fillColor")) == QColor(theme.property("violet"))
-    assert nav_button.findChild(QObject, "prismButtonDohnaShadow").property("visible") is False
-
-    # Keyboard focus uses the same flat highlight as hovering, without a frame.
     other_nav = _find_quick_item(window, "navigationButton2")
     other_nav.forceActiveFocus()
     app.processEvents()
-    other_path = other_nav.findChild(QObject, "prismNavigationDohnaPath")
-    assert other_path.property("strokeWidth") == 0
-    assert QColor(other_path.property("fillColor")) == QColor(theme.property("violet"))
+    other_path = other_nav.findChild(QObject, "dohnaShellButtonPath")
+    assert other_path.property("strokeWidth") > 0
+    assert other_nav.property("selected") is False
+
+    controller.setDebugEnabled(not controller.debugEnabled)
+    assert controller.settingsDirty is True
     button_center = save_button.mapToScene(
         QPointF(save_button.width() / 2, save_button.height() / 2)
     ).toPoint()
@@ -702,31 +649,13 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
     QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=button_center)
     app.processEvents()
     assert save_button.property("down") is True
-    assert save_button.findChild(QObject, "prismButtonDohnaFocusSlash") is None
-    assert float(save_button.property("dohnaImpact")) >= 0
+    assert QColor(save_path.property("fillColor")) != QColor(theme.property("innerInk"))
     QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=button_center)
-    QTest.qWait(int(theme.property("popPressMotion")) + 50)
     app.processEvents()
-    assert float(save_button.property("dohnaImpact")) == 0
+    assert save_button.property("down") is False
+    assert QColor(save_path.property("fillColor")) == QColor(theme.property("innerInk"))
+    assert controller.settingsDirty is False
 
-    # Switches keep their feedback inside the control. The knob moves and
-    # changes color without creating a page-wide action strip.
-    controller.setPage("SETTINGS")
-    QTest.qWait(int(theme.property("popPageMotion")) + 40)
-    app.processEvents()
-    settings_toggle = _find_quick_item(window, "settingsCalibrationAction")
-    assert settings_toggle is not None
-    toggle_knob = settings_toggle.findChild(QQuickItem, "prismToggleDohnaKnob")
-    assert toggle_knob is not None
-    original_checked = bool(settings_toggle.property("checked"))
-    original_knob_x = float(toggle_knob.property("x"))
-    _click_quick_item(window, "settingsCalibrationAction")
-    QTest.qWait(int(theme.property("popPressMotion")) + 30)
-    app.processEvents()
-    assert bool(settings_toggle.property("checked")) is not original_checked
-    assert float(toggle_knob.property("x")) != original_knob_x
-    expected_knob_color = theme.property("violet") if settings_toggle.property("checked") else theme.property("ink")
-    assert QColor(toggle_knob.property("color")) == QColor(expected_knob_color)
     for decoration in (
         "dohnaActionImpact",
         "dohnaActionImpactShadow",

@@ -1532,9 +1532,9 @@ def test_capture_custom_action_preserves_cancel_and_applies_boundary_edits(
             SKIN_DOHNA,
             "light",
             (
-                ("navigationButton1", "prismNavigationCut", "violet"),
-                ("saveAllButton", "prismButtonDohnaCut", "white"),
-                ("startLiveButton", "prismButtonDohnaCut", "accent"),
+                ("navigationButton1", "dohnaShellButtonFace", "innerInk"),
+                ("saveAllButton", "dohnaShellButtonFace", "innerInk"),
+                ("startLiveButton", "dohnaShellButtonFace", "innerPink"),
             ),
         ),
     ],

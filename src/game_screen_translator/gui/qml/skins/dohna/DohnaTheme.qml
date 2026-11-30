@@ -45,6 +45,15 @@ QtObject {
     readonly property color buttonPrimary: white 
     readonly property color buttonPrimaryText: ink
 
+    // The interior pages follow the warm paper and dark ink of the menu artwork.
+    readonly property color innerPaper: "#fcf9f2"
+    readonly property color innerInk: "#211b27"
+    readonly property color innerMuted: "#655e69"
+    readonly property color innerRule: "#ccc4c4"
+    readonly property color innerPink: "#ff2589"
+    readonly property color innerCyan: "#70eadb"
+    readonly property string innerUiFont: "Microsoft YaHei UI"
+
     readonly property bool wrapUnavailableBadge: false
     readonly property int sliderTrackHeight: 8
     readonly property int sliderTrackBorder: 2

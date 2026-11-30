@@ -1285,7 +1285,7 @@ def test_real_number_steppers_stay_compact_in_wide_panels(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize("window_size", [(980, 700), (1280, 820)])
-def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
+def test_real_dohna_home_and_inner_navigation_keep_separate_hit_targets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window_size: tuple[int, int],
 ) -> None:
     if os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":
@@ -1310,7 +1310,7 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
         pages = ("HOME", "CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS")
 
         # HOME now uses its own full-canvas slanted menu. Exercise all seven
-        # real hit targets before checking the persistent inner-page sidebar.
+        # real hit targets before checking the persistent inner-page navigation.
         home_stage = _find_quick_item(window, "dohnaHomeStage")
         left_menu = _find_quick_item(window, "dohnaHomeLeftMenuGroup")
         right_menu = _find_quick_item(window, "dohnaHomeRightMenuGroup")
@@ -1349,10 +1349,10 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
                 assert preferences.property("visible") is False
             else:
                 assert controller.currentPage == page
-                home_sidebar = _find_quick_item(window, "navigationButton0")
-                assert home_sidebar is not None and home_sidebar.isVisible()
-                home_point = home_sidebar.mapToScene(
-                    QPointF(home_sidebar.width() / 2, home_sidebar.height() / 2),
+                home_navigation_button = _find_quick_item(window, "navigationButton0")
+                assert home_navigation_button is not None and home_navigation_button.isVisible()
+                home_point = home_navigation_button.mapToScene(
+                    QPointF(home_navigation_button.width() / 2, home_navigation_button.height() / 2),
                 ).toPoint()
                 QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=home_point)
                 app.processEvents()
@@ -1391,92 +1391,41 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
         app.processEvents()
         assert controller.currentPage == "CAPTURE"
 
-        menu_edges = []
-        for index, page in enumerate(pages):
+        header = _find_quick_item(window, "pageHeaderBar")
+        footer = _find_quick_item(window, "dohnaInnerFooter")
+        poster = _find_quick_item(window, "dohnaPagePoster")
+        stack = _find_quick_item(window, "pageStack")
+        assert all(item is not None and item.isVisible() for item in (header, footer, poster, stack))
+        assert window.minimumWidth() == 980
+        assert header.height() + footer.height() + poster.height() == window.height()
+        expected_page_names = ("总览", "画面捕获", "文字识别", "译文设置", "字幕叠加", "翻译缓存", "高级设置")
+        previous_edge = 0.0
+        for index, (page, page_name) in enumerate(zip(pages, expected_page_names)):
             button = _find_quick_item(window, f"navigationButton{index}")
-            assert button is not None
-            label = button.findChild(QQuickItem, "prismButtonLabel")
-            text = label.property("text")
-            assert page in text and re.search(r"[\u4e00-\u9fff]", text)
-            assert "\n" not in text
+            assert button is not None and button.isVisible()
+            rect = button.mapRectToItem(header, button.boundingRect())
+            assert rect.left() >= previous_edge
+            assert rect.top() >= 0 and rect.bottom() <= header.height()
+            previous_edge = rect.right()
+            label = button.findChild(QQuickItem, "dohnaShellButtonLabel")
+            assert label.property("text") == page_name
             assert label.property("lineCount") == 1
-            assert label.property("truncated") is False, text
-            available_text_width = label.width() - label.property("leftPadding") - label.property("rightPadding")
-            assert label.property("contentWidth") <= available_text_width + 1
-            fitted_font = label.property("font")
-            fitted_font.setPixelSize(label.property("fontInfo").property("pixelSize").toInt())
-            glyph_bounds = QFontMetricsF(fitted_font).tightBoundingRect(text)
-            # Measure visible glyphs, not the font's extra line spacing.  The
-            # thin strips must not vertically shrink their existing lettering.
-            assert 0.79 <= glyph_bounds.height() / button.height() <= 0.86
-            assert fitted_font.pixelSize() == 24
-            assert 24 <= button.height() < 40
-            baseline = label.y() + label.property("baselineOffset")
-            assert baseline + glyph_bounds.top() >= -1
-            assert baseline + glyph_bounds.bottom() <= button.height() + 1
-            label_left = label.mapToScene(QPointF(0, 0))
-            label_right = label.mapToScene(QPointF(label.width(), 0))
-            assert label_right.y() > label_left.y() + 10
-            rail = button.parentItem().parentItem().parentItem()
-            assert rail.property("clip") is True
-            rail_left = rail.mapToScene(QPointF(0, 0)).x()
-            rail_right = rail_left + rail.width()
-            assert rail.width() >= 300
-            assert window.width() - rail.width() >= 802
-            middle_x = (rail_left + rail_right) / 2
-            slope = math.tan(math.radians(button.property("rotation")))
-            top = button.mapToScene(QPointF(0, 0))
-            bottom = button.mapToScene(QPointF(0, button.height()))
-            menu_edges.append((top.y() + (middle_x - top.x()) * slope,
-                               bottom.y() + (middle_x - bottom.x()) * slope))
-            # Both sloping edges span past the sidebar, so clipping leaves
-            # straight, flush ends rather than exposed corners or side gaps.
-            for y in (0, button.height()):
-                left = button.mapToScene(QPointF(0, y))
-                right = button.mapToScene(QPointF(button.width(), y))
-                assert left.x() < rail_left
-                assert right.x() > rail_right
-                assert 0 <= left.y() <= window.height()
-                assert 0 <= right.y() <= window.height()
-            # Keep the HOME entry in the geometry checks, but exercise the
-            # inner-page hit strips here. Selecting HOME switches to the new
-            # full-canvas menu, so the remaining sidebar targets are checked
-            # before that switch.
-            if index > 0:
-                start = button.mapToScene(QPointF(0, button.height() / 2))
-                end = button.mapToScene(QPointF(button.width(), button.height() / 2))
-                for x in (rail_left + 1, rail_right - 1):
-                    y = start.y() + (x - start.x()) * (end.y() - start.y()) / (end.x() - start.x())
-                    point = QPointF(x, y)
-                    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=point.toPoint())
-                    app.processEvents()
-                    assert controller.currentPage == page
-            else:
-                home_point = button.mapToScene(
-                    QPointF(button.width() / 2, button.height() / 2),
-                ).toPoint()
-                QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=home_point)
-                app.processEvents()
-                assert controller.currentPage == "HOME"
-            path = button.findChild(QObject, "prismNavigationDohnaPath")
-            assert path.property("strokeWidth") == 0
-            assert QColor(path.property("fillColor")) == QColor(theme.property("violet"))
-            assert QColor(label.property("color")) == QColor(theme.property("ink"))
+            assert label.property("truncated") is False
+            label_rect = label.mapRectToItem(button, label.boundingRect())
+            assert button.boundingRect().contains(label_rect)
             if index == 0:
-                home_capture = _find_quick_item(window, "dohnaHomeMenuButton_capture")
-                assert home_capture is not None and home_capture.isVisible()
-                home_capture_point = home_capture.mapToScene(
-                    QPointF(home_capture.width() / 2, home_capture.height() / 2),
-                ).toPoint()
-                QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=home_capture_point)
-                app.processEvents()
-                assert controller.currentPage == "CAPTURE"
+                continue
+            _click_quick_item(window, f"navigationButton{index}")
+            assert controller.currentPage == page
+            assert stack.property("currentIndex") == index
+            assert button.property("selected") is True
+            path = button.findChild(QObject, "dohnaShellButtonPath")
+            assert QColor(path.property("fillColor")) == QColor(theme.property("innerInk"))
+            assert QColor(label.property("color")) == QColor(theme.property("innerPaper"))
 
-        # Preserve the actual space between slanted edges, including layout
-        # rounding, rather than retaining only the unrotated layout spacing.
-        gaps = [current[0] - previous[1] for previous, current in zip(menu_edges, menu_edges[1:])]
-        original_gap = 60 - 50 / math.cos(math.radians(12))
-        assert all(abs(gap - original_gap) <= 0.5 for gap in gaps)
+        profile = _find_quick_item(window, "activeProfileName")
+        assert profile.property("text") == controller.currentProfileName
+        assert profile.mapToItem(header, QPointF()).x() >= previous_edge
 
         capture_button = _find_quick_item(window, "navigationButton1")
         capture_button.forceActiveFocus()
@@ -1484,7 +1433,12 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
         app.processEvents()
         assert controller.currentPage == "CAPTURE"
 
-        def assert_parallel_sides(path: QObject) -> list[tuple[float, float]]:
+        for name in ("saveAllButton", "startLiveButton"):
+            button = _find_quick_item(window, name)
+            assert button is not None and button.isEnabled()
+            assert button.property("rotation") == 0
+            assert footer.boundingRect().contains(button.mapRectToItem(footer, button.boundingRect()))
+            path = button.findChild(QObject, "dohnaShellButtonPath")
             assert path is not None
             top_left = (float(path.property("startX")), float(path.property("startY")))
             points = [
@@ -1492,28 +1446,11 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
                 for line in path.children()
                 if line.metaObject().className().startswith("QQuickPathLine")
             ]
-            assert len(points) == 4
             top_right, bottom_right, bottom_left, close = points
             assert close == pytest.approx(top_left)
-            assert bottom_left[0] > top_left[0]
+            assert bottom_left[0] < top_left[0]
             assert bottom_right[0] - top_right[0] == pytest.approx(bottom_left[0] - top_left[0])
             assert bottom_right[1] - top_right[1] == pytest.approx(bottom_left[1] - top_left[1])
-            assert top_right[0] - top_left[0] == pytest.approx(bottom_right[0] - bottom_left[0])
-            return points
-
-        for name in ("saveAllButton", "startLiveButton", "captureScanAction", "captureCustomAction"):
-            button = window.findChild(QQuickItem, name)
-            assert button is not None
-            assert button.property("rotation") == 0
-            face = assert_parallel_sides(button.findChild(QObject, "prismButtonDohnaPath"))
-            shadow = assert_parallel_sides(button.findChild(QObject, "prismButtonDohnaShadowPath"))
-            assert face == shadow
-
-        panel = window.findChild(QObject, "captureSecondaryPanel")
-        for path in panel.findChildren(QObject, "prismButtonDohnaGroupPath"):
-            assert_parallel_sides(path)
-        for path in panel.findChildren(QObject, "prismButtonDohnaGroupShadowPath"):
-            assert_parallel_sides(path)
 
         controller.setSkin(SKIN_PRISM)
         app.processEvents()
@@ -2659,8 +2596,14 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
             ("CACHE", "cachePageScroll" if prism_style else "cacheSecondaryPanel"),
             ("SETTINGS", "settingsPrimaryPanel"),
         )
-        # Shrink an already laid out wide window, then grow and shrink again.
-        for width, height in ((1280, 820), (980, 700), (1600, 900), (980, 700)):
+        if not prism_style:
+            # The six interior pages have their own controls and scroll areas.
+            # The shell must reserve identical page geometry for all six.
+            pages = (pages[0], *((page, page.lower() + "Page") for page, _ in pages[1:]))
+        sizes = ((1280, 820), (980, 700), (1600, 900), (980, 700)) if prism_style else (
+            (1360, 840), (1131, 700), (980, 700), (1360, 840),
+        )
+        for width, height in sizes:
             window.resize(max(width, window.minimumWidth()), height)
             for page, panel_name in pages:
                 controller.setPage(page)
@@ -2669,7 +2612,7 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                 _wait_for_page_layout(window, panel, app)
                 page_item = _find_quick_item(window, page.lower() + "Page")
                 assert page_item is not None, page
-                if page == "OCR":
+                if page == "OCR" and prism_style:
                     last_run_empty = _find_quick_item(
                         window,
                         "ocrLastRunUnavailable",
@@ -2820,6 +2763,16 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                     assert controller.currentProfileName == "测试游戏"
                     assert profile_overlay.isVisible() is False
                     page_panels = []
+                elif not prism_style:
+                    expected_width, expected_height = {
+                        (1360, 840): (765, 619), (1131, 700): (740, 550), (980, 700): (695, 550),
+                    }[width, height]
+                    assert page_item.width() == pytest.approx(expected_width)
+                    assert page_item.height() == pytest.approx(expected_height)
+                    origin = page_item.mapToScene(QPointF())
+                    assert 0 < origin.x() < width - expected_width
+                    assert 0 < origin.y() < height - expected_height
+                    page_panels = []
                 else:
                     page_panels = [
                         _find_quick_item(window, page.lower() + role + "Panel")
@@ -2889,7 +2842,7 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                     font_size = item.property("font").pixelSize()
                     minimum_font_size = (
                         10
-                        if item.objectName() == "dohnaHomeModelStatus"
+                        if item.objectName() in {"dohnaHomeModelStatus", "captureAxisTick", "dohnaCaptureAxisTick"}
                         else 10
                         if prism_style and (
                             item.objectName() in {"captureAxisTick", "cacheAxisTick"}
@@ -2943,7 +2896,8 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
             ):
                 button = _find_quick_item(window, name)
                 assert button is not None, name
-                label = button.findChild(QQuickItem, "prismButtonLabel")
+                label_name = "prismButtonLabel" if prism_style else "dohnaShellButtonLabel"
+                label = button.findChild(QQuickItem, label_name)
                 assert label is not None, name
                 assert label.property("font").pixelSize() >= 13
                 # Windows' offscreen plugin may have no resolved system fonts.

@@ -3,8 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Shapes
-import QtQuick.Window
 import "components"
 import "pages"
 
@@ -13,115 +11,47 @@ Item {
     required property var appShell
     readonly property bool skinPresented: appShell.visible && appShell.activeSkin === root
     readonly property bool fullCanvasHome: boundWorkbench.currentPage === "HOME"
-    readonly property real minimumWorkbenchWidth: fullCanvasHome ? 980 : navigationRail.implicitWidth + 802
-    objectName: prism.active ? "dohnaWorkbenchView" : ""
-
+    readonly property real minimumWorkbenchWidth: 980
+    objectName: dohnaTheme.active ? "dohnaWorkbenchView" : ""
 
     // The sole context property is intentionally injected by QmlWorkbenchHost.
     // qmllint disable unqualified
     readonly property var boundWorkbench: workbench
     // qmllint enable unqualified
-    readonly property var pageOrder: ["HOME", "CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS"]
-    readonly property bool animationsRunning: root.skinPresented
-                                              && !boundWorkbench.reducedMotion
-    property bool pageContentReady: true
-    readonly property bool pageMotionEnabled: animationsRunning && pageContentReady
+
+    readonly property var pages: [
+        { key: "HOME", label: "总览" },
+        { key: "CAPTURE", label: "画面捕获", title: "CAPTURE", art: "marisa",
+          paper: "#ff388e", print: "#eb2379", size: 1.10, left: -0.105, top: 0.323 },
+        { key: "OCR", label: "文字识别", title: "OCR", art: "cirno",
+          paper: "#9bcff5", print: "#75b4e3", size: 0.93, left: -0.053, top: 0.290 },
+        { key: "TRANSLATION", label: "译文设置", title: "TRANSLATE", art: "yukari",
+          paper: "#d5affb", print: "#bb91df", size: 0.89, left: -0.018, top: 0.302 },
+        { key: "OVERLAY", label: "字幕叠加", title: "OVERLAY", art: "reimu",
+          paper: "#ffbd59", print: "#e99f40", size: 1.04, left: -0.075, top: 0.312 },
+        { key: "CACHE", label: "翻译缓存", title: "CACHE", art: "remilia",
+          paper: "#faa2ab", print: "#eb889b", size: 0.86, left: -0.012, top: 0.296 },
+        { key: "SETTINGS", label: "高级设置", title: "SETTINGS", art: "sakuya",
+          paper: "#a3efdc", print: "#79daca", size: 0.84, left: -0.030, top: 0.309 }
+    ]
+    readonly property int visualPageIndex: Math.max(0, pages.findIndex(
+        page => page.key === boundWorkbench.currentPage))
     readonly property string visualPage: boundWorkbench.currentPage
+    readonly property bool compactWidth: width <= 1150
+    readonly property bool compactHeight: height <= 740
+    readonly property real barInset: Math.round(Math.max(16, Math.min(32, width * 0.02)))
+    readonly property real posterWidth: Math.round(Math.max(215, Math.min(510, width * 0.70 - 445)))
+    readonly property real contentInset: compactWidth ? 22 : Math.round(Math.min(48, width * 0.032))
+    readonly property real contentVerticalInset: compactHeight ? 16
+        : Math.round(Math.min(35, height * 0.036))
+    readonly property bool animationsRunning: skinPresented && !boundWorkbench.reducedMotion
+    readonly property bool pageContentReady: true
+    readonly property bool pageMotionEnabled: animationsRunning && pageContentReady
     readonly property bool reduceMotion: boundWorkbench.reducedMotion
-    property string lastAnimatedPage: ""
-    readonly property bool pageTransitioning: animationsRunning
-                                              && dohnaPageTransitionAnimation.running
+    readonly property bool pageTransitioning: animationsRunning && pageTransition.running
     property int pageTransitionSequence: 0
-    readonly property bool startPreludePending: root.appShell.startPreludePending
-
-    function pageIndex(page) {
-        const index = pageOrder.indexOf(page)
-        return index < 0 ? 0 : index
-    }
-
-    function pageTitle(page) {
-        return pageTitleLight(page) + pageTitleHeavy(page)
-    }
-
-    function pageTitleLight(page) {
-        const titles = {
-            "HOME": "翻译控制台",
-            "CAPTURE": "画面捕获",
-            "OCR": "文字识别",
-            "TRANSLATION": "译文设置",
-            "OVERLAY": "字幕叠加",
-            "CACHE": "翻译缓存",
-            "SETTINGS": "高级设置"
-        }
-        return titles[page] || page
-    }
-
-    function pageTitleHeavy(page) {
-        return ""
-    }
-
-    function pageTitleLightChinese(page) {
-        const labels = {
-            "HOME": "总览",
-            "CAPTURE": "捕获",
-            "OCR": "文字识别",
-            "TRANSLATION": "翻译",
-            "OVERLAY": "覆盖层",
-            "CACHE": "缓存",
-            "SETTINGS": "设置"
-        }
-        return labels[page] || ""
-    }
-
-    function navigationMenuTitle(page) {
-        const titles = {
-            "HOME": "HOME",
-            "CAPTURE": "CAPTURE",
-            "OCR": "OCR",
-            "TRANSLATION": "TRANSLATE",
-            "OVERLAY": "OVERLAY",
-            "CACHE": "CACHE",
-            "SETTINGS": "SETTINGS"
-        }
-        return titles[page] || String(page)
-    }
-
-    function navigationLabel(page) {
-        const labels = {
-            "HOME": "总览",
-            "CAPTURE": "画面捕获",
-            "OCR": "文字识别",
-            "TRANSLATION": "译文设置",
-            "OVERLAY": "字幕叠加",
-            "CACHE": "翻译缓存",
-            "SETTINGS": "高级设置"
-        }
-        return labels[page] || page
-    }
-
-    function pageSubtitle(page) {
-        const subtitles = {
-            "HOME": "配置、状态与运行入口",
-            "CAPTURE": "选择显示器与字幕捕获区域",
-            "OCR": "设置真实 OCR 设备和识别策略",
-            "TRANSLATION": "配置本地模型、外部 API 与游戏术语",
-            "OVERLAY": "控制现有预览窗口的背景合成",
-            "CACHE": "查看真实计数并维护人工修订",
-            "SETTINGS": "调度、OBS 输出与诊断信息"
-        }
-        return subtitles[page] || ""
-    }
-
-    function settlePageTransition() {
-        pageContentReady = true
-        pageContentTranslate.x = 0
-        pageContentMotion.opacity = 1
-        pageHeaderTranslate.x = 0
-        pageHeaderSlice.opacity = 1
-        tertiaryRail.opacity = prism.tertiaryRailOpacity
-    }
-
-    readonly property int startPreludeMotion: prism.startPreludeMotion
+    readonly property bool startPreludePending: appShell.startPreludePending
+    readonly property int startPreludeMotion: dohnaTheme.startPreludeMotion
 
     function showError(title, message) {
         errorDialog.errorTitle = title
@@ -131,97 +61,321 @@ Item {
     }
 
     function pulseVisualAction(action) {
-        dohnaFeedback.pulseAction(action)
+        feedback.pulseAction(action)
     }
 
     function pulseVisualWarning() {
-        dohnaFeedback.pulseWarning()
+        feedback.pulseWarning()
     }
 
     function pulseVisualStart() {
-        dohnaFeedback.pulseStart()
+        feedback.pulseStart()
+    }
+
+    function settlePageTransition() {
+        pageTransition.stop()
+        pageContentTranslate.x = 0
+        pageHeaderTranslate.x = 0
     }
 
     function beginPageTransition() {
-        if (visualPage === lastAnimatedPage)
-            return
-        lastAnimatedPage = visualPage
-        pageTransitionSequence += 1
-        if (visualPage === "HOME" || reduceMotion || !visible) {
-            dohnaPageTransitionAnimation.stop()
-            pageContentReady = true
-            settlePageTransition()
-            return
-        }
-
-        pageContentReady = true
-        pageContentMotion.opacity = 1
-        pageContentTranslate.x = Math.max(54, Math.min(132, root.width * 0.12))
-        pageHeaderSlice.opacity = 1
-        pageHeaderTranslate.x = -Math.max(28, Math.min(72, root.width * 0.055))
-        dohnaPageTransitionAnimation.restart()
-    }
-
-
-
-
-
-    function settleReducedMotion() {
-        dohnaPageTransitionAnimation.stop()
-        pageContentReady = true
         settlePageTransition()
-        dohnaFeedback.settle()
-        if (startPreludePending)
-            root.appShell.completeStartPrelude()
+        pageTransitionSequence += 1
+        if (!animationsRunning || visualPage === "HOME")
+            return
+        pageContentTranslate.x = compactWidth ? 18 : 28
+        pageHeaderTranslate.x = compactWidth ? -10 : -16
+        pageTransition.start()
     }
 
-    onVisualPageChanged: {
-        beginPageTransition()
-    }
+    onVisualPageChanged: beginPageTransition()
+
     onReduceMotionChanged: {
-        if (reduceMotion)
-            settleReducedMotion()
-    }
-    onSkinPresentedChanged: {
-        if (root.skinPresented) {
-            lastAnimatedPage = ""
-            beginPageTransition()
-        } else {
-            dohnaPageTransitionAnimation.stop()
-            pageContentReady = true
+        if (reduceMotion) {
             settlePageTransition()
+            feedback.settle()
+            if (startPreludePending)
+                appShell.completeStartPrelude()
         }
+    }
+
+    onSkinPresentedChanged: {
+        if (!skinPresented)
+            settlePageTransition()
     }
 
     DohnaTheme {
-        id: prism
+        id: dohnaTheme
         objectName: active ? "dohnaTheme" : ""
         active: root.appShell.activeSkin === root
-        reducedMotion: root.boundWorkbench.reducedMotion
+        reducedMotion: root.reduceMotion
+    }
+
+    Rectangle {
+        objectName: dohnaTheme.active ? "skinBackground" : ""
+        anchors.fill: parent
+        color: root.fullCanvasHome ? dohnaTheme.paper : dohnaTheme.innerPaper
+        z: -1
     }
 
     Item {
-        objectName: prism.active ? ("skinBackground") : ""
-        anchors.fill: parent
-        z: -1
-        Rectangle {
+        id: header
+        objectName: dohnaTheme.active ? "pageHeaderBar" : ""
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: root.fullCanvasHome ? 0 : root.compactHeight ? 56 : 68
+        visible: !root.fullCanvasHome
+
+        RowLayout {
             anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0; color: prism.backgroundTop }
-                GradientStop { position: 0.62; color: prism.inkRaised }
-                GradientStop { position: 1; color: prism.backgroundBottom }
+            anchors.leftMargin: root.barInset
+            anchors.rightMargin: root.compactWidth ? root.barInset : Math.round(root.width * 0.03)
+            anchors.bottomMargin: 2
+            spacing: root.compactWidth ? 12 : 24
+
+            Image {
+                objectName: dohnaTheme.active ? "refraBrandWordmark" : ""
+                Layout.preferredWidth: root.compactWidth ? 92 : 120
+                Layout.preferredHeight: root.compactWidth ? 40 : 50
+                source: "assets/home/wordmark.png"
+                fillMode: Image.PreserveAspectFit
+                mipmap: true
+                Accessible.role: Accessible.Graphic
+                Accessible.name: "Refra Translator"
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: root.compactWidth ? 36 : 34
+                color: dohnaTheme.innerRule
+            }
+
+            RowLayout {
+                Layout.leftMargin: root.compactWidth ? 0 : -4
+                spacing: root.compactWidth ? 2 : 4
+
+                Repeater {
+                    model: root.pages
+
+                    DohnaShellButton {
+                        required property int index
+                        required property var modelData
+                        objectName: dohnaTheme.active ? "navigationButton" + index : ""
+                        theme: dohnaTheme
+                        Layout.preferredWidth: root.compactWidth ? (index === 0 ? 46 : 81)
+                            : (index === 0 ? 73 : 101)
+                        Layout.preferredHeight: root.compactHeight ? 42 : 45
+                        navigation: true
+                        selected: root.visualPageIndex === index
+                        text: modelData.label
+                        onClicked: root.boundWorkbench.setPage(modelData.key)
+                    }
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            RowLayout {
+                objectName: dohnaTheme.active ? "activeProfileCard" : ""
+                Layout.fillWidth: false
+                Layout.minimumWidth: root.compactWidth ? 112 : 150
+                Layout.maximumWidth: root.compactWidth ? 210 : 260
+                Layout.preferredWidth: root.compactWidth ? profileName.implicitWidth : 161
+                spacing: 20
+
+                Rectangle {
+                    visible: !root.compactWidth
+                    Layout.preferredHeight: 25
+                    Layout.preferredWidth: 1
+                    color: dohnaTheme.innerRule
+                }
+                Text {
+                    visible: !root.compactWidth
+                    text: "当前配置"
+                    color: dohnaTheme.innerMuted
+                    font.family: dohnaTheme.innerUiFont
+                    font.pixelSize: 13
+                }
+                Text {
+                    id: profileName
+                    objectName: dohnaTheme.active ? "activeProfileName" : ""
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignRight
+                    text: root.boundWorkbench.currentProfileName
+                    textFormat: Text.PlainText
+                    color: dohnaTheme.innerInk
+                    font.family: dohnaTheme.innerUiFont
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
             }
         }
 
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 2
+            color: dohnaTheme.innerInk
+        }
+    }
 
+    Item {
+        id: body
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: header.bottom
+        anchors.bottom: footer.top
+        clip: !root.fullCanvasHome
 
+        Item {
+            objectName: dohnaTheme.active ? "dohnaBackdrop" : ""
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: root.posterWidth + 12
+            visible: !root.fullCanvasHome
+            clip: true
+
+            DohnaPagePoster {
+                objectName: dohnaTheme.active ? "dohnaPagePoster" : ""
+                anchors.fill: parent
+                anchors.rightMargin: 12
+                theme: dohnaTheme
+                page: root.pages[Math.max(1, root.visualPageIndex)]
+                compact: root.compactWidth || root.compactHeight
+                titleTransform: Translate {
+                    id: pageHeaderTranslate
+                    objectName: dohnaTheme.active ? "pageHeaderTranslate" : ""
+                }
+            }
+        }
+
+        Item {
+            anchors.fill: parent
+            anchors.leftMargin: root.fullCanvasHome ? 0 : root.posterWidth
+            clip: !root.fullCanvasHome
+
+            Item {
+                id: pageMotion
+                objectName: dohnaTheme.active ? "pageContentMotion" : ""
+                anchors.fill: parent
+                transform: Translate {
+                    id: pageContentTranslate
+                    objectName: dohnaTheme.active ? "pageContentTranslate" : ""
+                }
+
+                StackLayout {
+                    objectName: dohnaTheme.active ? "pageStack" : ""
+                    anchors.fill: parent
+                    anchors.leftMargin: root.fullCanvasHome ? 0 : root.contentInset
+                    anchors.rightMargin: anchors.leftMargin
+                    anchors.topMargin: root.fullCanvasHome ? 0 : root.contentVerticalInset
+                    anchors.bottomMargin: anchors.topMargin
+                    currentIndex: root.visualPageIndex
+
+                    HomePage {
+                        objectName: dohnaTheme.active ? "homePage" : ""
+                        theme: dohnaTheme
+                        appShell: root.appShell
+                        workbench: root.boundWorkbench
+                        skinPresented: root.skinPresented
+                        startPreludePending: root.startPreludePending
+                        onLiveToggleRequested: root.appShell.requestLiveToggle()
+                        onSaveRequested: root.appShell.saveAll()
+                    }
+                    CapturePage {
+                        objectName: dohnaTheme.active ? "capturePage" : ""
+                        theme: dohnaTheme
+                        appShell: root.appShell
+                        workbench: root.boundWorkbench
+                        transitionSerial: root.pageTransitionSequence
+                        pageMotionEnabled: root.pageMotionEnabled
+                        onVisualAction: action => root.pulseVisualAction(action)
+                    }
+                    OcrPage {
+                        objectName: dohnaTheme.active ? "ocrPage" : ""
+                        theme: dohnaTheme
+                        appShell: root.appShell
+                        workbench: root.boundWorkbench
+                        transitionSerial: root.pageTransitionSequence
+                        pageMotionEnabled: root.pageMotionEnabled
+                        onVisualAction: action => root.pulseVisualAction(action)
+                    }
+                    TranslationPage {
+                        objectName: dohnaTheme.active ? "translationPage" : ""
+                        theme: dohnaTheme
+                        appShell: root.appShell
+                        workbench: root.boundWorkbench
+                        transitionSerial: root.pageTransitionSequence
+                        pageMotionEnabled: root.pageMotionEnabled
+                        onVisualAction: action => root.pulseVisualAction(action)
+                    }
+                    OverlayPage {
+                        objectName: dohnaTheme.active ? "overlayPage" : ""
+                        theme: dohnaTheme
+                        appShell: root.appShell
+                        workbench: root.boundWorkbench
+                        transitionSerial: root.pageTransitionSequence
+                        pageMotionEnabled: root.pageMotionEnabled
+                        onVisualAction: action => root.pulseVisualAction(action)
+                    }
+                    CachePage {
+                        objectName: dohnaTheme.active ? "cachePage" : ""
+                        theme: dohnaTheme
+                        appShell: root.appShell
+                        workbench: root.boundWorkbench
+                        transitionSerial: root.pageTransitionSequence
+                        pageMotionEnabled: root.pageMotionEnabled
+                        onVisualAction: action => root.pulseVisualAction(action)
+                    }
+                    SettingsPage {
+                        objectName: dohnaTheme.active ? "settingsPage" : ""
+                        theme: dohnaTheme
+                        appShell: root.appShell
+                        workbench: root.boundWorkbench
+                        transitionSerial: root.pageTransitionSequence
+                        pageMotionEnabled: root.pageMotionEnabled
+                        onVisualAction: action => root.pulseVisualAction(action)
+                    }
+                }
+            }
+        }
+    }
+
+    DohnaInnerFooter {
+        id: footer
+        objectName: dohnaTheme.active ? "dohnaInnerFooter" : ""
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: root.fullCanvasHome ? 0 : root.compactHeight ? 62 : 93
+        visible: !root.fullCanvasHome
+        theme: dohnaTheme
+        workbench: root.boundWorkbench
+        inset: root.compactHeight ? root.barInset : Math.max(root.barInset, Math.round(root.width * 0.03))
+        compact: root.compactHeight
+        startPreludePending: root.startPreludePending
+        onSaveRequested: root.appShell.saveAll()
+        onLiveToggleRequested: root.appShell.requestLiveToggle()
+    }
+
+    DohnaFeedbackLayer {
+        id: feedback
+        objectName: dohnaTheme.active ? "dohnaFeedbackLayer" : ""
+        anchors.fill: parent
+        theme: dohnaTheme
+        reducedMotion: root.reduceMotion
+        motionEnabled: root.animationsRunning
     }
 
     PrismDialog {
         id: errorDialog
-        objectName: prism.active ? ("errorDialog") : ""
+        objectName: dohnaTheme.active ? "errorDialog" : ""
         surfaceName: "errorDialog"
-        theme: prism
+        theme: dohnaTheme
         parent: Overlay.overlay
         anchors.centerIn: parent
         property string errorTitle: "操作失败"
@@ -234,480 +388,31 @@ Item {
 
         Text {
             text: errorDialog.errorMessage
-            color: prism.text
-            font.family: prism.uiFontFor(text)
+            color: dohnaTheme.text
+            font.family: dohnaTheme.uiFontFor(text)
             font.pixelSize: 15
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
     }
 
+    ParallelAnimation {
+        id: pageTransition
 
-
-    RowLayout {
-        anchors.fill: parent
-        spacing: 0
-
-        Rectangle {
-            id: navigationRail
-            implicitWidth: Math.ceil(dohnaNavigationText.width + 40)
-                         
-            Layout.preferredWidth: implicitWidth
-            Layout.fillHeight: true
-            visible: !root.fullCanvasHome
-            color: prism.navigationSurface
-            border.color: prism.line
-            clip: true
-
-
-
-
-
-            TextMetrics {
-                id: dohnaNavigationText
-                text: "TRANSLATION  " + root.navigationLabel("TRANSLATION")
-                font.family: prism.monoFontFor(text)
-                font.pixelSize: 24
-                font.weight: Font.Bold
-                font.letterSpacing: 0.4
-            }
-
-            ColumnLayout {
-                id: navigationLayout
-                anchors.fill: parent
-                anchors.margins: (root.width < 1100 ? 14 : 20)
-                                
-                spacing: 10
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 7
-                    spacing: 0
-                    Text {
-                        objectName: prism.active ? ("refraBrandWordmark") : ""
-                        text: "REFRA"
-                        textFormat: Text.PlainText
-                        color: prism.navigationText
-                        font.family: prism.displayFontFor(text)
-                        font.pixelSize: 23
-                        font.weight: Font.Bold
-                        font.letterSpacing: 4
-                        fontSizeMode: Text.FixedSize
-                        minimumPixelSize: 1
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        text: "TRANSLATOR / WORKBENCH"
-                        color: prism.accentText
-                        font.family: prism.monoFontFor(text)
-                        font.pixelSize: 12
-                        font.letterSpacing: 1.1
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 8
-                    Layout.bottomMargin: 5
-                    Layout.preferredHeight: 1
-                    color: prism.lineStrong
-                    opacity: 1
-                }
-
-                Repeater {
-                    id: navigationRepeater
-                    model: root.pageOrder
-                    Item {
-                        objectName: prism.active ? ("navigationSlot" + index) : ""
-                        required property int index
-                        required property var modelData
-                        implicitWidth: 150
-                        implicitHeight: Math.ceil(dohnaNavigationText.tightBoundingRect.height / 0.85)
-                                        
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0 
-                        Layout.preferredHeight: implicitHeight
-                        // Overscan the rotated bar; the sidebar clips both ends
-                        // flush, while the enlarged control remains clickable.
-                        Layout.leftMargin: -navigationLayout.anchors.margins - 16 
-                        Layout.rightMargin: Layout.leftMargin
-                        Layout.maximumWidth: navigationRail.width + 32 
-                        PrismButton {
-                            objectName: prism.active ? ( "navigationButton" + index) : ""
-                            anchors.fill: parent
-                            theme: prism
-                            navigation: true
-                            text: String(modelData) + "  " + root.navigationLabel(String(modelData))
-                                  
-                            primary: root.boundWorkbench.currentPage === modelData
-                            quiet: root.boundWorkbench.currentPage !== modelData
-                            onClicked: root.boundWorkbench.setPage(String(modelData))
-                        }
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
-
-                Rectangle {
-                    objectName: prism.active ? ("activeProfileCard") : ""
-                    Layout.fillWidth: true
-                    implicitHeight: 72
-                    color: "transparent"
-                    border.color: prism.line
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 3
-                        Text {
-                            text: "ACTIVE PROFILE"
-                            color: prism.navigationTextDim
-                            font.family: prism.monoFontFor(text)
-                            font.pixelSize: 12
-                            font.letterSpacing: 1
-                        }
-                        Text {
-                            objectName: prism.active ? ("activeProfileName") : ""
-                            text: root.boundWorkbench.currentProfileName
-                            color: prism.navigationText
-                            font.family: prism.uiFontFor(text)
-                            font.pixelSize: 15
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                    }
-                }
-
-
-            }
+        NumberAnimation {
+            target: pageContentTranslate
+            property: "x"
+            to: 0
+            duration: dohnaTheme.dohnaPageMotion
+            easing.type: Easing.OutCubic
         }
 
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            DohnaBackdrop {
-                id: dohnaBackdrop
-                objectName: prism.active ? ("dohnaBackdrop") : ""
-                anchors.fill: parent
-                anchors.margins: 12
-                theme: prism
-                visible: !root.fullCanvasHome
-            }
-
-            ColumnLayout {
-                anchors.fill: parent
-                spacing: 0
-
-                Rectangle {
-                    objectName: prism.active ? ("pageHeaderBar") : ""
-                    clip: true
-                    Layout.fillWidth: true
-                    visible: !root.fullCanvasHome
-                    Layout.preferredHeight: Math.max(
-                        root.height <= 820 ? 116 : 142,
-                        pageHeaderTextColumn.implicitHeight + 16
-                    )
-                    color: prism.headerSurface
-                    border.color: prism.line
-
-
-
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 22
-                        anchors.rightMargin: 22
-                        spacing: 14
-
-                        ColumnLayout {
-                            id: pageHeaderTextColumn
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Text {
-                                text: String(root.pageIndex(root.boundWorkbench.currentPage) + 1).padStart(2, "0")
-                                      + " / " + ( root.boundWorkbench.currentPage
-                                                  )
-                                color: prism.accentText
-                                font.family: prism.monoFontFor(text)
-                                font.pixelSize: 12
-                                font.letterSpacing: 1.8
-                            }
-                            Item {
-                                id: pageHeaderSlice
-                                objectName: prism.active ? ("pageHeaderSlice") : ""
-                                readonly property real titleSize: prism.displayTitleSize(root.width)
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: displayTitleGroup.implicitHeight
-                                Layout.minimumHeight: displayTitleGroup.implicitHeight
-                                clip: false
-                                transform: Translate {
-                                    id: pageHeaderTranslate
-                                    objectName: prism.active ? ("pageHeaderTranslate") : ""
-                                }
-
-                                RefractedTitle {
-                                    id: displayTitleGroup
-                                    objectName: prism.active ? ("pageDisplayTitle") : ""
-                                    anchors.fill: parent
-                                    theme: prism
-                                    lightText: root.pageTitleLight(root.boundWorkbench.currentPage)
-                                    heavyText: root.pageTitleHeavy(root.boundWorkbench.currentPage)
-                                    titleSize: pageHeaderSlice.titleSize
-                                    transitionSequence: root.pageTransitionSequence
-                                    motionEnabled: root.pageMotionEnabled
-                                }
-
-
-
-
-                                Rectangle {
-                                    objectName: prism.active ? ("pageHeaderUnderline") : ""
-                                    visible: true
-                                    width: Math.min(parent.width * 0.72, 420)
-                                    height: 5 
-                                    anchors.left: parent.left
-                                    anchors.bottom: parent.bottom
-                                    color: prism.violet 
-                                    opacity: 1 
-                                    rotation: -1.8 
-                                    antialiasing: true
-                                }
-                            }
-                            Text {
-                                objectName: prism.active ? ("pageSubtitle") : ""
-                                text: root.pageSubtitle(root.boundWorkbench.currentPage)
-                                color: prism.textSoft
-                                font.family: prism.uiFontFor(text)
-                                font.pixelSize: 13
-                                Layout.topMargin: 10 }
-                        }
-
-                        Text {
-                            visible: root.boundWorkbench.settingsDirty
-                            text: "● 未应用"
-                            color: prism.amber
-                            font.family: prism.monoFontFor(text)
-                            font.pixelSize: 12
-                        }
-                        PrismButton {
-                            objectName: prism.active && !root.fullCanvasHome ? "saveAllButton" : ""
-                            theme: prism
-                            text: "应用更改"
-                            enabled: root.boundWorkbench.hasProfile
-                            onClicked: {
-                                root.boundWorkbench.saveAll()
-                                if (root.boundWorkbench.currentPage === "SETTINGS")
-                                    root.pulseVisualAction("calibrate")
-                            }
-                        }
-                        PrismButton {
-                            objectName: prism.active && !root.fullCanvasHome ? "startLiveButton" : ""
-                            theme: prism
-                            primary: true
-                            text: root.startPreludePending
-                                  ? ( "正在点亮光路…" )
-                                  : root.boundWorkbench.startButtonText
-                            enabled: root.boundWorkbench.runPhase !== "stopping"
-                                     && !root.startPreludePending
-                                     && (root.boundWorkbench.canStart || root.boundWorkbench.running)
-                            onClicked: root.appShell.requestLiveToggle()
-                        }
-
-                    }
-                }
-
-                Item {
-                    id: pageContentHost
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    Item {
-                        id: pageContentMotion
-                        objectName: prism.active ? ("pageContentMotion") : ""
-                        anchors.fill: parent
-                        transform: Translate {
-                            id: pageContentTranslate
-                            objectName: prism.active ? ("pageContentTranslate") : ""
-                        }
-
-                        StackLayout {
-                            objectName: prism.active ? ("pageStack") : ""
-                            anchors.fill: parent
-                            anchors.margins: root.fullCanvasHome ? 0 : root.width < 1100 ? 14 : 18
-                            currentIndex: root.pageIndex(root.boundWorkbench.currentPage)
-
-                            HomePage {
-                                id: homePage
-                                objectName: prism.active ? ("homePage") : ""
-                                theme: prism
-                                appShell: root.appShell
-                                workbench: root.boundWorkbench
-                                skinPresented: root.skinPresented
-                                startPreludePending: root.startPreludePending
-                                onLiveToggleRequested: root.appShell.requestLiveToggle()
-                                onSaveRequested: {
-                                    root.boundWorkbench.saveAll()
-                                    root.pulseVisualAction("calibrate")
-                                }
-                            }
-                            CapturePage {
-                                id: capturePage
-                                objectName: prism.active ? ("capturePage") : ""
-                                theme: prism
-                                appShell: root.appShell
-                                workbench: root.boundWorkbench
-                                transitionSerial: root.pageTransitionSequence
-                                pageMotionEnabled: root.pageMotionEnabled
-                                onVisualAction: action => root.pulseVisualAction(action)
-                            }
-                            OcrPage {
-                                id: ocrPage
-                                objectName: prism.active ? ("ocrPage") : ""
-                                theme: prism
-                                appShell: root.appShell
-                                workbench: root.boundWorkbench
-                                transitionSerial: root.pageTransitionSequence
-                                pageMotionEnabled: root.pageMotionEnabled
-                                onVisualAction: action => root.pulseVisualAction(action)
-                            }
-                            TranslationPage {
-                                id: translationPage
-                                objectName: prism.active ? ("translationPage") : ""
-                                theme: prism
-                                appShell: root.appShell
-                                workbench: root.boundWorkbench
-                                transitionSerial: root.pageTransitionSequence
-                                pageMotionEnabled: root.pageMotionEnabled
-                                onVisualAction: action => root.pulseVisualAction(action)
-                            }
-                            OverlayPage {
-                                objectName: prism.active ? ("overlayPage") : ""
-                                theme: prism
-                                appShell: root.appShell
-                                workbench: root.boundWorkbench
-                                transitionSerial: root.pageTransitionSequence
-                                pageMotionEnabled: root.pageMotionEnabled
-                                onVisualAction: action => root.pulseVisualAction(action)
-                            }
-                            CachePage {
-                                objectName: prism.active ? ("cachePage") : ""
-                                theme: prism
-                                appShell: root.appShell
-                                workbench: root.boundWorkbench
-                                transitionSerial: root.pageTransitionSequence
-                                pageMotionEnabled: root.pageMotionEnabled
-                                onVisualAction: action => root.pulseVisualAction(action)
-                            }
-                            SettingsPage {
-                                id: settingsPage
-                                objectName: prism.active ? ("settingsPage") : ""
-                                theme: prism
-                                appShell: root.appShell
-                                workbench: root.boundWorkbench
-                                transitionSerial: root.pageTransitionSequence
-                                pageMotionEnabled: root.pageMotionEnabled
-                                onVisualAction: action => root.pulseVisualAction(action)
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        id: tertiaryRail
-                        objectName: prism.active ? ("pageTertiaryRail") : ""
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: root.fullCanvasHome ? 0 : 3
-                        visible: !root.fullCanvasHome
-                        color: prism.spectrum 
-                        opacity: prism.tertiaryRailOpacity
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    visible: !root.fullCanvasHome
-                    Layout.preferredHeight: 34
-                    color: prism.ink 
-                    border.color: prism.line
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 18
-                        anchors.rightMargin: 18
-                        spacing: 10
-                        Rectangle {
-                            Layout.preferredWidth: 6
-                            Layout.preferredHeight: 6
-                            radius: 3
-                            color: root.boundWorkbench.statusTone === "error" ? prism.danger
-                                 : root.boundWorkbench.statusTone === "warning" ? prism.amber
-                                 : root.boundWorkbench.statusTone === "success" ? prism.accent
-                                 : prism.textDim
-                        }
-                        Text {
-                            text: root.boundWorkbench.statusText
-                            color: prism.navigationText
-                            font.family: prism.uiFontFor(text)
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                        Text {
-                            text: root.boundWorkbench.runPhase.toUpperCase()
-                            color: root.boundWorkbench.running ? prism.accentText : prism.navigationTextDim
-                            font.family: prism.monoFontFor(text)
-                            font.pixelSize: 12
-                            font.letterSpacing: 1
-                        }
-
-
-
-                    }
-                }
-            }
-
-            DohnaFeedbackLayer {
-                id: dohnaFeedback
-                objectName: prism.active ? ("dohnaFeedbackLayer") : ""
-                anchors.fill: parent
-                theme: prism
-                reducedMotion: root.reduceMotion
-                motionEnabled: root.animationsRunning
-            }
+        NumberAnimation {
+            target: pageHeaderTranslate
+            property: "x"
+            to: 0
+            duration: dohnaTheme.dohnaTitleMotion
+            easing.type: Easing.OutCubic
         }
     }
-
-
-
-
-
-    SequentialAnimation {
-        id: dohnaPageTransitionAnimation
-        ParallelAnimation {
-            NumberAnimation {
-                target: pageContentTranslate
-                property: "x"
-                to: 0
-                duration: prism.dohnaPageMotion
-                easing.type: Easing.OutCubic
-            }
-            SequentialAnimation {
-                PauseAnimation { duration: prism.dohnaTitleDelay }
-                NumberAnimation {
-                    target: pageHeaderTranslate
-                    property: "x"
-                    to: 0
-                    duration: prism.dohnaTitleMotion
-                    easing.type: Easing.OutCubic
-                }
-            }
-        }
-        ScriptAction { script: root.settlePageTransition() }
-    }
-
 }
