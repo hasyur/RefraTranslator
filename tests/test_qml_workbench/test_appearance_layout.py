@@ -2395,8 +2395,9 @@ def test_prism_profile_picker_and_footer_stay_aligned_after_dohna_round_trip(
         host.shutdown()
 
 
+@pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
 def test_real_overlay_snapshot_keeps_portrait_canvas_contain_fit(
-    tmp_path: Path,
+    tmp_path: Path, skin: str,
 ) -> None:
     app = _application()
     config_path = tmp_path / "config.toml"
@@ -2418,6 +2419,7 @@ def test_real_overlay_snapshot_keeps_portrait_canvas_contain_fit(
         ),
     )
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
+    controller.setSkin(skin)
     host = QmlWorkbenchHost(controller, application=app)
     host.show()
     app.processEvents()
@@ -2425,6 +2427,13 @@ def test_real_overlay_snapshot_keeps_portrait_canvas_contain_fit(
     assert window is not None
     controller.setPage("OVERLAY")
     app.processEvents()
+    if skin == SKIN_DOHNA:
+        tab = _find_quick_item(window, "overlayLastRunTab")
+        assert tab is not None
+        _wait_for_page_layout(window, tab, app)
+        point = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=point.toPoint())
+        app.processEvents()
     canvas_item = _find_quick_item(window, "overlayLastRunCanvas")
     drawn_canvas = _find_quick_item(window, "overlayCanvas")
     assert canvas_item is not None
@@ -3010,7 +3019,7 @@ def test_prism_settings_stepper_applies_valid_values_at_minimum_window_size(
 @pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
 @pytest.mark.parametrize("window_size", [(1280, 820), (980, 700)])
 @pytest.mark.parametrize("dynamic_roi", [True, False], ids=["dynamic_roi", "full_frame"])
-def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
+def test_settings_keeps_output_controls_usable_and_diagnostics_selectable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     skin: str,
@@ -3071,6 +3080,12 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
             assert result is not None, name
             return result
 
+        def click_tab(name: str) -> None:
+            tab = item(name)
+            position = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position.toPoint())
+            app.processEvents()
+
         form = item("settingsFormScroll")
         debug = item("settingsDebugToggle")
         browser = item("settingsCalibrationAction")
@@ -3082,16 +3097,21 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
         translation = item("settingsTranslationLatency")
         summary = item("settingsLatencySummary")
         refresh = item("settingsRefreshDiagnostics")
+        output_container = form if skin == SKIN_PRISM else item("settingsOutputGroup")
+
+        def show_output() -> None:
+            if skin == SKIN_DOHNA:
+                click_tab("settingsOutputTab")
+                _wait_for_page_layout(window, output_container, app)
 
         def show_diagnostics(tab: str) -> None:
-            if skin != SKIN_PRISM:
-                return
-            target_tab = item(f"prismSettings{tab}Tab")
-            position = target_tab.mapToScene(QPointF(target_tab.width() / 2, target_tab.height() / 2))
-            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position.toPoint())
-            app.processEvents()
-            details = item("prismSettingsDiagnosticDetails")
             target_scroll = log_scroll if tab == "Latency" else profile_scroll
+            if skin == SKIN_DOHNA:
+                click_tab("settingsDiagnosticsTab")
+                _wait_for_page_layout(window, target_scroll, app)
+                return
+            click_tab(f"prismSettings{tab}Tab")
+            details = item("prismSettingsDiagnosticDetails")
             if not target_scroll.isVisible():
                 position = details.mapToScene(QPointF(details.width() / 2, details.height() / 2))
                 QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position.toPoint())
@@ -3105,7 +3125,7 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
             return current is ancestor
 
         for control in (debug, browser, url):
-            assert is_descendant(control, primary)
+            assert is_descendant(control, output_container)
             assert not is_descendant(control, secondary)
         for control in (profile_scroll, log_scroll, refresh):
             assert is_descendant(control, secondary)
@@ -3114,30 +3134,29 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
         assert url.property("text") == controller.browserOverlayUrl
         assert item("dynamicRoiSchedule").isVisible() is dynamic_roi
         assert item("fullFrameSchedule").isVisible() is not dynamic_roi
-        if skin == SKIN_PRISM:
-            active_rows = (
-                ("settingsCalibrationStepper", "settingsClearAfterStepper", "settingsRoiResponseStepper")
-                if dynamic_roi else
-                ("settingsCalibrationStepper", "settingsClearAfterStepper", "settingsStableRescanStepper",
-                 "settingsIdleRescanStepper", "settingsOcrCooldownStepper")
+        active_rows = (
+            ("settingsCalibrationStepper", "settingsClearAfterStepper", "settingsRoiResponseStepper")
+            if dynamic_roi else
+            ("settingsCalibrationStepper", "settingsClearAfterStepper", "settingsStableRescanStepper",
+             "settingsIdleRescanStepper", "settingsOcrCooldownStepper")
+        )
+        assert all(item(name).isVisible() for name in active_rows)
+        assert all(item(name).isEnabled() for name in active_rows)
+        decrement_x: list[float] = []
+        increment_right: list[float] = []
+        for row_name in active_rows:
+            row = item(row_name)
+            decrement = _find_quick_item(row, "numberStepperDecrease")
+            increment = _find_quick_item(row, "numberStepperIncrease")
+            assert decrement is not None and increment is not None
+            assert increment.isVisible() and increment.isEnabled()
+            assert decrement.isVisible()
+            decrement_x.append(decrement.mapToItem(form, QPointF(0, 0)).x())
+            increment_right.append(
+                increment.mapToItem(form, QPointF(increment.width(), 0)).x()
             )
-            assert all(item(name).isVisible() for name in active_rows)
-            assert all(item(name).isEnabled() for name in active_rows)
-            decrement_x: list[float] = []
-            increment_right: list[float] = []
-            for row_name in active_rows:
-                row = item(row_name)
-                decrement = _find_quick_item(row, "numberStepperDecrease")
-                increment = _find_quick_item(row, "numberStepperIncrease")
-                assert decrement is not None and increment is not None
-                assert increment.isVisible() and increment.isEnabled()
-                assert decrement.isVisible()
-                decrement_x.append(decrement.mapToItem(form, QPointF(0, 0)).x())
-                increment_right.append(
-                    increment.mapToItem(form, QPointF(increment.width(), 0)).x()
-                )
-            assert max(decrement_x) - min(decrement_x) <= 1
-            assert max(increment_right) - min(increment_right) <= 1
+        assert max(decrement_x) - min(decrement_x) <= 1
+        assert max(increment_right) - min(increment_right) <= 1
 
         def assert_contained(child: QQuickItem, viewport: QQuickItem) -> None:
             point = child.mapToItem(viewport, QPointF(0, 0))
@@ -3146,7 +3165,7 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
             assert point.x() + child.width() <= viewport.width() + 0.5
             assert point.y() + child.height() <= viewport.height() + 0.5
 
-        if skin == SKIN_PRISM and window_size == (980, 700):
+        if window_size == (980, 700):
             # Every visible scheduler stepper stays reachable at the
             # minimum window size; scroll the actual form so the plus target
             # is within its viewport before checking its real click behavior.
@@ -3191,7 +3210,7 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
             app.processEvents()
             assert int(first_row.property("value")) == original_value
 
-        if dynamic_roi and window_size == (1280, 820):
+        if skin == SKIN_PRISM and dynamic_roi and window_size == (1280, 820):
             assert float(form.property("contentY")) == 0
             assert_contained(debug, form)
         assert_contained(refresh, secondary)
@@ -3260,6 +3279,7 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
         actions: list[str] = []
         settings_page = item("settingsPage")
         settings_page.visualAction.connect(actions.append)
+        show_output()
         for control, expected in (
             (debug, controller.debugEnabled),
             (browser, controller.browserOverlayEnabled),
@@ -3268,7 +3288,7 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
             app.processEvents()
             QTest.qWait(20)
             app.processEvents()
-            assert_contained(control, form)
+            assert_contained(control, output_container)
             # A stretched checkbox can have blank space outside its hit area.
             indicator = control.property("indicator")
             assert isinstance(indicator, QQuickItem)
@@ -3343,8 +3363,11 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
                 scroll.objectName(), flickable.property("contentY"), maximum
             )
 
-        # Scroll the primary settings form with real wheel events through to
-        # its final URL field, proving the fixed footer leaves the field usable.
+        # Scroll the schedule with native wheel events, then check the URL
+        # remains reachable within its output section.
+        if skin == SKIN_DOHNA:
+            click_tab("settingsScheduleTab")
+            _wait_for_page_layout(window, form, app)
         form_content = form
         form_maximum = max(
             0.0,
@@ -3383,7 +3406,8 @@ def test_settings_keeps_output_controls_left_and_diagnostics_selectable(
             assert math.isclose(
                 float(form_content.property("contentY")), form_maximum, abs_tol=1
             )
-        assert_contained(url, form)
+        show_output()
+        assert_contained(url, output_container)
         assert url.property("text") == controller.browserOverlayUrl
         capture("diagnostic-end")
 

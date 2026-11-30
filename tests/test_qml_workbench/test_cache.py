@@ -36,20 +36,19 @@ from game_screen_translator.profiles import (
 
 from ._support import (
     _application,
+    _click_quick_item,
     _find_quick_item,
     _find_quick_items,
     _key_clicks,
+    _scroll_control_into_view,
     _visible_text_items,
     _wait_for_page_layout,
     _write_config,
 )
 
 
-@pytest.mark.parametrize("skin,theme_name", [
-    (SKIN_DOHNA, "light"),
-])
 def test_dohna_cache_large_metrics_and_multiline_hits_stay_clear_of_scrollbar(
-    tmp_path: Path, skin: str, theme_name: str,
+    tmp_path: Path,
 ) -> None:
     app = _application()
     config_path = tmp_path / "config.toml"
@@ -63,8 +62,7 @@ def test_dohna_cache_large_metrics_and_multiline_hits_stay_clear_of_scrollbar(
                   for i in range(5)), ocr_peak_seconds=None, llm_peak_seconds=None,
     ))
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
-    controller.setSkin(skin)
-    controller.setTheme(theme_name)
+    controller.setSkin(SKIN_DOHNA)
     controller.setReducedMotion(True)
     controller.setPage("CACHE")
     controller._set_cache_stats(CacheStats(
@@ -77,6 +75,10 @@ def test_dohna_cache_large_metrics_and_multiline_hits_stay_clear_of_scrollbar(
         host.show()
         panel = _find_quick_item(window, "cachePrimaryPanel")
         assert panel is not None
+        scroll = _find_quick_item(window, "cachePageScroll")
+        history = _find_quick_item(window, "cacheLastRunHits")
+        disclosure = _find_quick_item(window, "cacheToggleLastRun")
+        assert scroll is not None and history is not None and disclosure is not None
         for width, height in ((980, 700), (1280, 820), (1600, 900)):
             window.resize(max(width, window.minimumWidth()), height)
             _wait_for_page_layout(window, panel, app)
@@ -90,35 +92,34 @@ def test_dohna_cache_large_metrics_and_multiline_hits_stay_clear_of_scrollbar(
             assert origin.x() >= 0 and origin.y() >= 0
             assert origin.x() + corrections.width() <= secondary.width()
             assert origin.y() + corrections.height() <= secondary.height()
-            assert _visible_text_items(secondary, "人工修订")
+            assert _visible_text_items(panel, "人工修订")
             assert not _visible_text_items(window, "自动缓存")
             assert not _visible_text_items(window, "暂不支持浏览自动缓存明细")
-            grid = _find_quick_item(panel, "cacheSummaryMetrics")
-            assert grid is not None
-            assert grid.property("columns") == (4 if grid.width() >= 510 else 2)
+            strip = _find_quick_item(panel, "cacheSummaryMetrics")
+            assert strip is not None
             values = _find_quick_items(panel, "cacheMetricValue")
             assert {value.property("text") for value in values} == {"4649", "10882", "12345678", "0"}
             for value in values:
-                card = value.parentItem().parentItem()
+                card = value.parentItem()
                 origin = value.mapToItem(card, QPointF(0, 0))
-                assert origin.x() >= 11.5
-                assert origin.x() + value.width() <= card.width() - 11.5
+                assert origin.x() >= 0
+                assert origin.x() + value.width() <= card.width()
                 assert value.property("contentWidth") <= value.width() + 0.5
                 assert value.property("contentHeight") <= value.height() + 0.5
                 assert not value.property("truncated")
-            scroll = _find_quick_item(panel, "cacheLastRunHits")
-            assert scroll is not None
+            assert not history.isVisible()
+            _scroll_control_into_view(window, scroll, disclosure, app)
+            _click_quick_item(window, "cacheToggleLastRun")
+            _wait_for_page_layout(window, history, app)
             bar = _find_quick_item(scroll, "prismScrollBar")
             assert bar is not None
             lane_left = bar.mapToItem(scroll, QPointF(0, 0)).x()
-            content = scroll.property("contentItem")
-            form = next(child for child in content.childItems() if child.width() > 30)
-            for child in form.childItems():
+            for child in history.childItems():
                 if child.isVisible():
                     origin = child.mapToItem(scroll, QPointF(0, 0))
                     assert origin.x() + child.width() <= lane_left - 7.5
             for name in ("cacheHitSource", "cacheHitCount"):
-                texts = _find_quick_items(scroll, name)
+                texts = _find_quick_items(history, name)
                 assert len(texts) == 5
                 for text in texts:
                     origin = text.mapToItem(scroll, QPointF(0, 0))
@@ -132,15 +133,18 @@ def test_dohna_cache_large_metrics_and_multiline_hits_stay_clear_of_scrollbar(
                 destination = Path(screenshot_dir)
                 destination.mkdir(parents=True, exist_ok=True)
                 QTest.qWait(80)
-                assert window.grabWindow().save(str(destination / f"cache-fixture-{skin}-{theme_name}-{width}.png"))
+                assert window.grabWindow().save(str(destination / f"cache-fixture-dohna-{width}.png"))
             maximum = max(0, scroll.property("contentHeight") - scroll.height())
             scroll.setProperty("contentY", maximum)
             app.processEvents()
-            hint = _find_quick_item(scroll, "cacheSummarySourceHint")
+            hint = _find_quick_item(history, "cacheSummarySourceHint")
             assert hint is not None
             hint_origin = hint.mapToItem(scroll, QPointF(0, 0))
             assert hint_origin.y() >= -0.5
             assert hint_origin.y() + hint.height() <= scroll.height() + 0.5
+            _scroll_control_into_view(window, scroll, disclosure, app)
+            _click_quick_item(window, "cacheToggleLastRun")
+            assert not history.isVisible()
             scroll.setProperty("contentY", 0)
     finally:
         host.shutdown()
@@ -511,11 +515,13 @@ def test_prism_cache_empty_last_run_is_compact(tmp_path: Path) -> None:
         host.shutdown()
 
 
-def test_cache_page_hides_numeric_metrics_without_a_profile(tmp_path: Path) -> None:
+@pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
+def test_cache_page_hides_numeric_metrics_without_a_profile(tmp_path: Path, skin: str) -> None:
     app = _application()
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
+    controller.setSkin(skin)
     controller.setPage("CACHE")
     host = QmlWorkbenchHost(controller, application=app)
     host.show()
@@ -523,7 +529,9 @@ def test_cache_page_hides_numeric_metrics_without_a_profile(tmp_path: Path) -> N
 
     window = host.window
     assert window is not None
-    metrics = _find_quick_item(window, "cacheSummaryStrip")
+    metrics = _find_quick_item(
+        window, "cacheSummaryMetrics" if skin == SKIN_DOHNA else "cacheSummaryStrip",
+    )
     assert metrics is not None
     assert metrics.property("visible") is False
     visible_text = {
@@ -531,15 +539,23 @@ def test_cache_page_hides_numeric_metrics_without_a_profile(tmp_path: Path) -> N
         for item in window.findChildren(QObject)
         if item.property("visible") is True and item.property("text") is not None
     }
-    assert "尚未选择游戏配置" in visible_text
     assert "0 条已保存" not in visible_text
-    no_profile = _find_quick_item(window, "cacheNoProfileState")
-    assert no_profile is not None and no_profile.isVisible()
-    for label in ("CACHE", "尚未选择游戏配置", "请先在总览创建或选择游戏配置。"):
-        text_item = _visible_text_items(no_profile, label)[0]
-        origin = text_item.mapToItem(no_profile, QPointF(0, 0))
-        assert origin.x() >= 0 and origin.y() >= 0
-        assert origin.x() + text_item.width() <= no_profile.width() + 0.5
-        assert origin.y() + text_item.height() <= no_profile.height() - 11.5
+    if skin == SKIN_DOHNA:
+        state = _find_quick_item(window, "cacheLastRunUnavailable")
+        assert state is not None and state.isVisible()
+        assert "尚未选择配置" in state.property("text")
+        for name in ("cacheRippleAction", "correctionsEditor", "cacheToggleLastRun"):
+            item = _find_quick_item(window, name)
+            assert item is not None and not item.isEnabled()
+    else:
+        assert "尚未选择游戏配置" in visible_text
+        no_profile = _find_quick_item(window, "cacheNoProfileState")
+        assert no_profile is not None and no_profile.isVisible()
+        for label in ("CACHE", "尚未选择游戏配置", "请先在总览创建或选择游戏配置。"):
+            text_item = _visible_text_items(no_profile, label)[0]
+            origin = text_item.mapToItem(no_profile, QPointF(0, 0))
+            assert origin.x() >= 0 and origin.y() >= 0
+            assert origin.x() + text_item.width() <= no_profile.width() + 0.5
+            assert origin.y() + text_item.height() <= no_profile.height() - 11.5
     assert controller.hasProfile is False
     host.shutdown()
