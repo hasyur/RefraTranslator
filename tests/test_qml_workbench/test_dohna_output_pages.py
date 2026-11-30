@@ -10,6 +10,7 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
 from game_screen_translator.config import load_config
+from game_screen_translator.gui import qml_workbench as host_module
 from game_screen_translator.gui.qml_workbench import QmlWorkbenchHost
 from game_screen_translator.gui.theme import SKIN_DOHNA
 from game_screen_translator.gui.workbench_controller import WorkbenchController
@@ -24,6 +25,11 @@ from ._support import (
     _workbench_save_button_name,
     _write_config,
 )
+
+
+@pytest.fixture(autouse=True)
+def isolate_desktop_hotkey(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
 
 
 def _item(root: QQuickWindow | QQuickItem, name: str) -> QQuickItem:
