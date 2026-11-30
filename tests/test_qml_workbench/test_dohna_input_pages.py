@@ -1,0 +1,333 @@
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtQuick import QQuickItem, QQuickWindow
+from PySide6.QtTest import QTest
+
+from game_screen_translator.config import load_config
+from game_screen_translator.gui import qml_workbench as host_module
+from game_screen_translator.gui import workbench_controller as controller_module
+from game_screen_translator.gui.qml_workbench import QmlWorkbenchHost
+from game_screen_translator.gui.region_selector import RegionSelector
+from game_screen_translator.gui.theme import SKIN_DOHNA
+from game_screen_translator.gui.workbench_controller import WorkbenchController
+from game_screen_translator.live.snapshot import SnapshotEntry, new_snapshot, save_snapshot
+from game_screen_translator.profiles import create_game_profile, load_game_profile
+
+from ._support import (
+    _application,
+    _find_quick_item,
+    _key_clicks,
+    _scroll_control_into_view,
+    _wait_for_page_layout,
+    _workbench_save_button_name,
+    _write_config,
+)
+
+
+@pytest.fixture
+def dohna_workbench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app = _application()
+    path = tmp_path / "config.toml"
+    _write_config(path)
+    profile = create_game_profile(path, load_config(path), "game", display_name="测试游戏")
+    save_snapshot(
+        profile.directory,
+        new_snapshot(
+            (SnapshotEntry("selected-line", 0, "設定", "游戏设置", 0.91, (20, 30, 100, 60)),),
+            (),
+            ocr_peak_seconds=None,
+            llm_peak_seconds=None,
+        ),
+    )
+    controller = WorkbenchController(path, probe_ocr_devices=False)
+    controller.setSkin(SKIN_DOHNA)
+    controller.setReducedMotion(True)
+    host = QmlWorkbenchHost(controller, application=app)
+    try:
+        window = host.window
+        assert window is not None
+        window.resize(980, 700)
+        host.show()
+        app.processEvents()
+        yield app, controller, window, path
+    finally:
+        for widget in app.topLevelWidgets():
+            if isinstance(widget, RegionSelector) and widget.isVisible():
+                widget.close()
+        host.shutdown()
+
+
+def item(parent: QQuickWindow | QQuickItem, name: str) -> QQuickItem:
+    control = _find_quick_item(parent, name)
+    assert control is not None, name
+    return control
+
+
+def click(window: QQuickWindow, control: QQuickItem, *, offset: QPoint | None = None) -> None:
+    assert control.isVisible() and control.isEnabled(), control.objectName()
+    position = control.mapToScene(QPointF(control.width() / 2, control.height() / 2)).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position + (offset or QPoint()))
+    _application().processEvents()
+
+
+def replace_text(window: QQuickWindow, control: QQuickItem, value: str) -> None:
+    click(window, control)
+    QTest.keyClick(window, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    _key_clicks(window, value)
+    _application().processEvents()
+
+
+def visible_text(root: QQuickItem) -> list[str]:
+    texts = []
+    pending = [root]
+    while pending:
+        next_item = pending.pop()
+        if next_item.isVisible():
+            if next_item.inherits("QQuickText"):
+                texts.append(next_item.property("text"))
+            pending.extend(next_item.childItems())
+    return texts
+
+
+def test_dohna_capture_projects_edits_and_saves_custom_region(dohna_workbench) -> None:
+    app, controller, window, path = dohna_workbench
+    controller.setCaptureRegion(240, 780, 1440, 216)
+    controller.setPage("CAPTURE")
+    diagram = item(window, "captureGeometrySurface")
+    field_row = item(window, "captureRegionFields")
+    _wait_for_page_layout(window, field_row, app)
+    assert window.width() == 980
+    assert field_row.mapToScene(QPointF(0, field_row.height())).y() <= 638
+    assert diagram.width() == pytest.approx(field_row.width(), abs=1)
+
+    stage = item(window, "captureGeometryStage")
+    projection = item(window, "captureRegionPreview")
+    assert stage.width() / stage.height() == pytest.approx(1920 / 1080)
+    assert projection.x() / stage.width() == pytest.approx(240 / 1920)
+    assert projection.y() / stage.height() == pytest.approx(780 / 1080)
+    assert projection.width() / stage.width() == pytest.approx(1440 / 1920)
+    assert projection.height() / stage.height() == pytest.approx(216 / 1080)
+    fields = [field for field in field_row.childItems() if field.property("settingKey")]
+    assert len(fields) == 4
+    assert len({round(field.y()) for field in fields}) == 1
+    left = next(field for field in fields if field.property("settingKey") == "capture-left")
+    editor = _find_quick_item(left, "numberStepperEditor")
+    assert editor is not None
+    replace_text(window, editor, "300")
+    QTest.keyClick(window, Qt.Key.Key_Return)
+    app.processEvents()
+    assert controller.captureLeft == 300
+    assert item(window, "captureRegionHeader").property("meta") == "• 未保存"
+    click(window, item(window, _workbench_save_button_name(window)))
+    saved = load_game_profile(path, load_config(path), "game")
+    assert saved.capture_settings.region_ratio == pytest.approx((300 / 1920, 780 / 1080, 1440 / 1920, 216 / 1080))
+    assert not controller.captureDirty
+
+    click(window, item(window, "captureCustomAction"))
+    QTest.qWait(35)
+    selector = next(
+        widget for widget in app.topLevelWidgets()
+        if isinstance(widget, RegionSelector) and widget.isVisible()
+    )
+    assert not window.isVisible()
+    QTest.keyClick(selector, Qt.Key.Key_Escape)
+    QTest.qWait(40)
+    assert window.isVisible() and controller.captureLeft == 300
+
+    click(window, item(window, "captureScanAction"))
+    assert not controller.customRegion and not editor.isEnabled()
+    assert projection.width() == stage.width() and projection.height() == stage.height()
+
+    click(window, item(window, "captureRegionModeAction"))
+    QTest.qWait(35)
+    selector = next(
+        widget for widget in app.topLevelWidgets()
+        if isinstance(widget, RegionSelector) and widget.isVisible()
+    )
+    origin = QPoint(25, 35)
+    end = QPoint(185, 165)
+    QTest.mousePress(selector, Qt.MouseButton.LeftButton, pos=origin)
+    QTest.mouseMove(selector, end)
+    QTest.mouseRelease(selector, Qt.MouseButton.LeftButton, pos=end)
+    QTest.qWait(40)
+    assert window.isVisible() and controller.customRegion and not controller.captureDirty
+    assert editor.isEnabled()
+
+    window.resize(1360, 840)
+    _wait_for_page_layout(window, diagram, app)
+    assert diagram.height() == pytest.approx(380, abs=2)
+    assert stage.width() / stage.height() == pytest.approx(1920 / 1080)
+
+
+def test_dohna_ocr_presets_diagnostics_switches_and_results(
+    dohna_workbench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, controller, window, _path = dohna_workbench
+    probe_calls = []
+
+    def probe_devices() -> None:
+        probe_calls.append(True)
+        controller._set_ocr_device_choices((("gpu:1", "GPU 1"),), None)
+
+    monkeypatch.setattr(controller._device_probe, "start", probe_devices)
+    controller.setDetectionQualityIndex(1)
+    controller.setPage("OCR")
+    scroll = item(window, "ocrSettingsScroll")
+    _wait_for_page_layout(window, scroll, app)
+    assert scroll.property("contentHeight") <= scroll.height()
+    click(window, item(window, "ocrProbeAction"))
+    assert probe_calls == [True]
+    assert "NVIDIA GPU" in controller.statusText
+
+    fast = item(window, "ocrQualityPreset0")
+    balanced = item(window, "ocrQualityPreset1")
+    fast_face = fast.findChild(QObject, "dohnaInputActionFace")
+    balanced_face = balanced.findChild(QObject, "dohnaInputActionFace")
+    assert fast_face is not None and balanced_face is not None
+    assert QColor(fast_face.property("fillColor")).alpha() == 0
+    ink = QColor(balanced_face.property("fillColor"))
+    assert ink.alpha() == 255
+    center = fast.mapToScene(QPointF(fast.width() / 2, fast.height() / 2)).toPoint()
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=center)
+    assert QColor(fast_face.property("fillColor")) == ink
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=center)
+    app.processEvents()
+    assert controller.detectionQualityIndex == 0
+    assert QColor(fast_face.property("fillColor")) == ink
+    assert QColor(balanced_face.property("fillColor")) != ink
+    merge = item(window, "textMergeToggle")
+    assert not merge.isEnabled()
+    click(window, item(window, "ocrQualityPreset1"))
+    assert controller.detectionQualityIndex == 1 and merge.isEnabled()
+
+    filter_toggle = item(window, "ocrFilterToggle")
+    han_toggle = item(window, "translateHanOnlyToggle")
+    if not controller.ocrFilterEnabled:
+        click(window, filter_toggle)
+    initial_han = controller.ocrTranslateHanOnly
+    click(window, han_toggle)
+    assert controller.ocrTranslateHanOnly is not initial_han
+    click(window, filter_toggle)
+    assert not controller.ocrFilterEnabled and not han_toggle.isEnabled()
+
+    selector = item(window, "triggerMethodSelector")
+    click(window, selector)
+    QTest.keyClick(window, Qt.Key.Key_End)
+    QTest.keyClick(window, Qt.Key.Key_Return)
+    app.processEvents()
+    assert controller.triggerMethodIndex == 2
+    assert item(window, "mouseDwellMsStepper").isVisible()
+
+    click(window, item(window, "dohnaOcrHistoryTab"))
+    results = item(window, "ocrLastRunList")
+    _wait_for_page_layout(window, results, app)
+    texts = visible_text(results)
+    assert "設定" in texts
+    assert "置信度 0.91 · 位置 (20, 30) — (100, 60)" in texts
+    assert not scroll.isVisible()
+
+
+def test_dohna_translation_api_glossary_prompt_and_history(
+    dohna_workbench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, controller, window, path = dohna_workbench
+    controller.setPage("TRANSLATION")
+    click(window, item(window, "externalBackendAction"))
+    scroll = item(window, "translationSettingsScroll")
+    _wait_for_page_layout(window, scroll, app)
+    assert item(window, "profilePromptEditor").mapToScene(QPointF(0, 66)).y() <= 638
+    replace_text(window, item(window, "externalApiUrlEditor"), "http://127.0.0.1:9876/v1")
+    replace_text(window, item(window, "externalApiKeyEditor"), "test-secret")
+    assert controller.baseUrl == "http://127.0.0.1:9876/v1" and controller.apiKeyOverrideConfigured
+    click(window, item(window, "externalApiKeyClear"))
+    assert not controller.apiKeyOverrideConfigured
+    replace_text(window, item(window, "externalModelEditor"), "custom-model")
+    assert controller.model == "custom-model"
+
+    def load_models(_settings) -> None:
+        reply = SimpleNamespace(
+            error=lambda: controller_module.QNetworkReply.NetworkError.NoError,
+            readAll=lambda: b'{"data":[{"id":"server-a"},{"id":"server-b"}]}',
+            deleteLater=lambda: None,
+        )
+        controller._model_reply = reply
+        controller._models_loaded(reply, controller.baseUrl + "/models")
+
+    monkeypatch.setattr(controller._api_models, "start", load_models)
+    click(window, item(window, "externalTestConnection"))
+    assert controller.modelNames == ["custom-model", "server-a", "server-b"]
+    assert item(window, "externalConnectionState").property("text") == controller.connectionState
+    models = item(window, "externalModelSelector")
+    click(window, models, offset=QPoint(round(models.width() / 2) - 12, 0))
+    QTest.keyClick(window, Qt.Key.Key_Down)
+    QTest.keyClick(window, Qt.Key.Key_Return)
+    app.processEvents()
+    assert controller.model == "server-a"
+
+    replace_text(window, item(window, "profilePromptEditor"), "Keep names consistent.")
+    assert controller.customPrompt == "Keep names consistent."
+    click(window, item(window, _workbench_save_button_name(window)))
+    assert not controller.settingsDirty
+
+    click(window, item(window, "translationTab-glossary"))
+    glossary = item(window, "glossaryEditor")
+    _wait_for_page_layout(window, glossary, app)
+    click(window, item(glossary, "addPairRowButton"))
+    assert glossary.property("entryCount") == 1
+    QTest.qWait(50)
+    replace_text(window, item(glossary, "pairSourceField-0"), "start")
+    replace_text(window, item(glossary, "pairTargetField-0"), "begin")
+    click(window, item(glossary, "saveGlossaryAction"))
+    saved = load_game_profile(path, load_config(path), "game")
+    assert [(term.source, term.target) for term in saved.glossary] == [("start", "begin")]
+    assert saved.custom_prompt == "Keep names consistent."
+
+    click(window, item(window, "translationTab-history"))
+    results = item(window, "translationLastRunList")
+    _wait_for_page_layout(window, results, app)
+    assert "設定" in visible_text(results)
+    assert "游戏设置" in visible_text(results)
+    assert not item(window, "glossaryEditor").isVisible()
+    assert window.property("translationSideMode") == "glossary"
+
+    click(window, item(window, "translationTab-settings"))
+    click(window, item(window, "translationTraceAction"))
+    assert controller.backend == "builtin" and item(window, "builtinSettings").isVisible()
+    assert not item(window, "externalSettings").isVisible()
+    prompt = item(window, "profilePromptEditor")
+    _scroll_control_into_view(window, scroll, prompt, app)
+    assert prompt.property("text") == "Keep names consistent."
+    reset = item(window, "resetPromptAction")
+    save = item(window, "savePromptAction")
+    _scroll_control_into_view(window, scroll, save, app)
+    click(window, reset)
+    assert controller.customPrompt == ""
+    click(window, save)
+    assert load_game_profile(path, load_config(path), "game").custom_prompt == ""
+
+    deleted = []
+    monkeypatch.setattr(controller._local_models, "capabilities", lambda _model: (True, True))
+    monkeypatch.setattr(
+        controller._local_models,
+        "delete",
+        lambda model, confirmed, files_exist: deleted.append((model, confirmed, files_exist())),
+    )
+    controller.stateChanged.emit()
+    delete = item(window, "openDeleteModelDialogButton")
+    _scroll_control_into_view(window, scroll, delete, app)
+    click(window, delete)
+    dialog = window.findChild(QObject, "deleteModelDialog")
+    assert dialog is not None and dialog.property("visible")
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    app.processEvents()
+    assert not dialog.property("visible") and deleted == []
+    click(window, delete)
+    click(window, item(window, "deleteModelDialogAcceptButton"))
+    assert deleted == [(controller.builtinModel, True, True)]
