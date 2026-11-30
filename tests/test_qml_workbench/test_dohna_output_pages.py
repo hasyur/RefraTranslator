@@ -4,7 +4,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -14,11 +14,13 @@ from game_screen_translator.gui import qml_workbench as host_module
 from game_screen_translator.gui.qml_workbench import QmlWorkbenchHost
 from game_screen_translator.gui.theme import SKIN_DOHNA
 from game_screen_translator.gui.workbench_controller import WorkbenchController
+from game_screen_translator.live.snapshot import SnapshotCaptureGeometry, SnapshotEntry, new_snapshot, save_snapshot
 from game_screen_translator.profiles import apply_profile_runtime_settings, create_game_profile, load_game_profile
 
 from ._support import (
     _application,
     _find_quick_item,
+    _find_quick_items,
     _key_clicks,
     _slider_scene_point,
     _wait_for_page_layout,
@@ -59,7 +61,11 @@ def _host_for_page(config_path: Path, page: str) -> tuple[WorkbenchController, Q
     return controller, host
 
 
-def test_dohna_overlay_sample_controls_and_history_empty_state(tmp_path: Path) -> None:
+@pytest.mark.parametrize("display_size", [(1920, 1080), (1080, 1920)])
+def test_dohna_overlay_sample_controls_and_history_empty_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, display_size: tuple[int, int],
+) -> None:
+    monkeypatch.setattr(WorkbenchController, "_selected_display_size", lambda _controller: display_size)
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
     profile = create_game_profile(config_path, load_config(config_path), "dohna-overlay")
@@ -77,9 +83,14 @@ def test_dohna_overlay_sample_controls_and_history_empty_state(tmp_path: Path) -
         slider = _item(window, "overlayProjectionAction")
         sample = _item(window, "overlaySampleSubtitle")
         mask = _item(window, "overlaySampleMask")
-        history = _item(window, "overlayLastRunUnavailable")
+        history = _item(window, "overlayPreviewSource")
         _wait_for_page_layout(window, sample, app)
-        assert not history.isVisible()
+        assert history.isVisible() and "尚无上次覆盖结果" in history.property("text")
+        assert f"所选屏幕 {display_size[0]} × {display_size[1]}" in history.property("text")
+        canvas = _item(window, "overlayCanvas")
+        assert canvas.width() / canvas.height() == pytest.approx(display_size[0] / display_size[1])
+        assert _find_quick_item(window, "overlayLastRunTab") is None
+        assert _find_quick_item(window, "overlayLastRunEntry") is None
 
         saved_opacity = saved_preview().overlay_opacity
         position = _slider_scene_point(slider, 0.79)
@@ -90,9 +101,16 @@ def test_dohna_overlay_sample_controls_and_history_empty_state(tmp_path: Path) -
         assert _item(window, "overlayOpacityValue").property("text") == "79%"
 
         fill, outline = QColor("#d986ff"), QColor("#ff5733")
-        controller.setOverlayTextColor(fill)
-        controller.setOverlayOutlineColor(outline)
-        app.processEvents()
+        for dialog_name, color in (
+            ("overlayTextColorDialog", fill),
+            ("overlayOutlineColorDialog", outline),
+        ):
+            dialog = window.findChild(QObject, dialog_name)
+            assert dialog is not None
+            # Feed the native picker result without blocking the offscreen workbench.
+            assert dialog.setProperty("selectedColor", color)
+            assert QMetaObject.invokeMethod(dialog, "accepted")
+            app.processEvents()
         assert sample.property("color") == fill
         assert sample.property("styleColor") == outline
         assert _item(window, "overlayPickTextColor").property("swatch") == fill
@@ -104,11 +122,7 @@ def test_dohna_overlay_sample_controls_and_history_empty_state(tmp_path: Path) -
         assert controller.overlayOutlineEnabled is not existing_outline
         assert outline_toggle.property("checked") == controller.overlayOutlineEnabled
 
-        _mouse_click(window, _item(window, "overlayLastRunTab"))
-        assert history.isVisible()
-        assert "尚无" in history.property("text")
-        assert not sample.isVisible()
-        _mouse_click(window, _item(window, "overlayStylePreviewTab"))
+        assert window.findChild(QObject, "overlayFontDialog") is not None
         assert sample.isVisible() and mask.property("maskOpacity") == controller.overlayOpacity
 
         assert saved_preview().overlay_opacity == saved_opacity
@@ -116,6 +130,91 @@ def test_dohna_overlay_sample_controls_and_history_empty_state(tmp_path: Path) -
         _mouse_click(window, _item(window, _workbench_save_button_name(window)))
         assert saved_preview().overlay_opacity == controller.overlayOpacity
         assert not controller.settingsDirty
+    finally:
+        host.shutdown()
+
+
+@pytest.mark.parametrize("tiny_only", [False, True], ids=["readable-overlap", "tiny-fallback"])
+def test_dohna_overlay_keeps_real_boxes_on_fitted_screen_without_covering_example(
+    tmp_path: Path, tiny_only: bool,
+) -> None:
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    profile = create_game_profile(config_path, load_config(config_path), "history")
+    bounds = [(500, 880, 501, 881), (1500, 460, 1550, 530)]
+    if not tiny_only:
+        bounds += [(100, 320, 720, 500), (120, 340, 420, 440)]
+    save_snapshot(
+        profile.directory,
+        new_snapshot(
+            tuple(
+                SnapshotEntry(f"line-{index}", index, f"原文 {index}", f"译文 {index}", 0.9, box)
+                for index, box in enumerate(bounds)
+            ),
+            (),
+            ocr_peak_seconds=None,
+            llm_peak_seconds=None,
+            canvas_size=(1000, 1000),
+            capture_geometry=SnapshotCaptureGeometry(screen_size=(1000, 1000), region=(0, 0, 1000, 1000)),
+        ),
+    )
+    controller, host = _host_for_page(config_path, "OVERLAY")
+    try:
+        window = host.window
+        assert window is not None
+        app = _application()
+        page = _item(window, "overlayPage")
+        canvas = _item(page, "overlayCanvas")
+        example = _item(page, "overlaySampleMask")
+        viewport = _item(page, "overlayLastRunCanvas")
+        controls = (
+            "overlayProjectionAction", "overlaySelectFont", "overlayPickTextColor",
+            "overlayPickOutlineColor", "overlayOutlineToggle",
+        )
+        for window_size in ((980, 700), (1131, 700), (1360, 840), (980, 1000), None):
+            if window_size is None:
+                window.showMaximized()
+            else:
+                window.resize(*window_size)
+            _wait_for_page_layout(window, canvas, app)
+            assert canvas.width() == pytest.approx(canvas.height())
+            assert canvas.width() == pytest.approx(min(viewport.width(), viewport.height()))
+            assert _find_quick_item(page, "overlayPageScroll") is None
+            assert _find_quick_item(page, "prismScrollBar") is None
+            for name in controls:
+                control = _item(page, name)
+                assert control.isVisible() and control.isEnabled()
+                geometry = control.mapRectToItem(page, control.boundingRect())
+                assert page.boundingRect().contains(geometry)
+                assert control.mapToItem(viewport, QPointF()).y() >= viewport.height()
+            frames = _find_quick_items(canvas, "overlayLastRunEntry")
+            assert len(frames) == (1 if tiny_only else 3)
+            assert "历史屏幕 1000 × 1000" in _item(page, "overlayPreviewSource").property("text")
+            assert all(canvas.boundingRect().contains(frame.mapRectToItem(canvas, frame.boundingRect()))
+                       for frame in frames)
+            tiny = min(frames, key=lambda frame: frame.width() * frame.height())
+            assert tiny.width() == pytest.approx(1)
+            assert tiny.height() == pytest.approx(1)
+            assert tiny.x() + 0.5 == pytest.approx(canvas.width() * 0.5005)
+            assert tiny.y() + 0.5 == pytest.approx(canvas.height() * 0.8805)
+
+            texts = [label for label in _find_quick_items(canvas, "overlayHistorySubtitle")
+                     if label.isVisible()]
+            assert len(texts) == (0 if tiny_only else 1)
+            assert example.isVisible() is tiny_only
+            if tiny_only:
+                assert not example.mapRectToScene(example.boundingRect()).intersects(
+                    tiny.mapRectToScene(tiny.boundingRect()),
+                )
+
+        slider = _item(page, "overlayProjectionAction")
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.7))
+        app.processEvents()
+        assert controller.overlayOpacity == pytest.approx(0.7, abs=0.01)
+        assert all(frame.property("maskOpacity") == controller.overlayOpacity for frame in frames)
+        if not tiny_only:
+            controller.setOverlayTextColor(QColor("#f4cc33"))
+            assert texts[0].property("color") == QColor("#f4cc33")
     finally:
         host.shutdown()
 

@@ -158,6 +158,10 @@ def test_overlay_text_style_controls_preview_and_apply(
     if skin == SKIN_DOHNA:
         assert controller.lastRunAvailable and controller.lastRunOverlayResults
         assert controller.lastRunCanvasWidth == controller.lastRunCanvasHeight == 0
+        source = _item(window, "overlayPreviewSource")
+        note = _item(window, "overlayPreviewPlacementNote")
+        assert "未记录可绘制位置" in source.property("text")
+        assert note.isVisible() and note.property("text") == controller.lastRunOverlayPlacementNote
     default_font = sample.property("font")
     machine_path = tmp_path / "config.toml"
     machine = load_config(machine_path)
