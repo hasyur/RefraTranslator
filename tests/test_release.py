@@ -210,8 +210,10 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
         "sakuya-spill", "sakuya-catch",
     )
     menu_actions = ("capture", "ocr", "translation", "overlay", "cache", "settings", "preferences")
+    poster_portraits = ("cirno", "marisa", "reimu", "remilia", "sakuya", "yukari")
     dohna_art = {"paper", "wordmark", "cirno-fumo", *portraits}
     dohna_art.update(f"{name}-ink" for name in portraits)
+    dohna_art.update(f"{name}-poster-edge" for name in poster_portraits)
     dohna_art.update(f"menu-{action}" for action in menu_actions)
     dohna_art.update(f"menu-{action}-active" for action in menu_actions)
     assert {name for name in expected if name.endswith(".png")} == {
