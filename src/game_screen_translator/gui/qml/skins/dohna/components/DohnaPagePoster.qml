@@ -11,6 +11,7 @@ Item {
     required property bool compact
     property alias titleTransform: titleTravel.transform
     readonly property real printWidth: width - (compact ? 4 : 0)
+    readonly property bool impactAvailable: Qt.fontFamilies().includes("Impact")
 
     Canvas {
         id: printSurface
@@ -143,8 +144,8 @@ Item {
                 text: root.page.title
                 textFormat: Text.PlainText
                 color: root.theme.innerInk
-                font.family: Qt.fontFamilies().includes("Impact") ? "Impact" : "sans-serif"
-                font.weight: font.family === "Impact" ? Font.Normal : Font.Black
+                font.family: root.impactAvailable ? "Impact" : "sans-serif"
+                font.weight: root.impactAvailable ? Font.Normal : Font.Black
                 font.pixelSize: root.compact
                     ? Math.min(95, root.page.title.length >= 8 ? root.width * 0.16 : Math.max(47, root.width * 0.175))
                     : Math.min(122, root.width * 0.242)

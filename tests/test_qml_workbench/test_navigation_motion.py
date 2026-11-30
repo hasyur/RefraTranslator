@@ -18,7 +18,8 @@ from PySide6.QtCore import (
     Qt,
     Slot,
 )
-from PySide6.QtGui import QColor, QFont, QFontInfo, QFontMetricsF, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontInfo, QFontMetricsF, QPolygonF
+from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
@@ -390,7 +391,14 @@ def test_real_dohna_titles_enter_opposite_content_on_every_page(tmp_path: Path) 
     controller.setTheme("light")
     controller.setReducedMotion(False)
     controller.setPage("SETTINGS")
-    host = QmlWorkbenchHost(controller, application=app)
+    warnings: list[str] = []
+
+    def create_engine(parent: QObject) -> QQmlApplicationEngine:
+        engine = QQmlApplicationEngine(parent)
+        engine.warnings.connect(lambda errors: warnings.extend(error.toString() for error in errors))
+        return engine
+
+    host = QmlWorkbenchHost(controller, application=app, engine_factory=create_engine)
     try:
         window = host.window
         assert window is not None
@@ -401,6 +409,12 @@ def test_real_dohna_titles_enter_opposite_content_on_every_page(tmp_path: Path) 
         header_bar = window.findChild(QObject, "pageHeaderBar")
         poster = window.findChild(QQuickItem, "dohnaPagePoster")
         assert poster.parentItem().clip() is True
+        english = _find_quick_item(window, "dohnaPosterTitle")
+        assert english is not None and english.isVisible()
+        impact_available = "Impact" in QFontDatabase.families()
+        font = english.property("font")
+        assert font.family() == ("Impact" if impact_available else "sans-serif")
+        assert font.weight() == (QFont.Weight.Normal if impact_available else QFont.Weight.Black)
         for page in ("CAPTURE", "OCR", "TRANSLATION", "OVERLAY", "CACHE", "SETTINGS"):
             controller.setPage(page)
             QTest.qWait(10)
@@ -438,6 +452,7 @@ def test_real_dohna_titles_enter_opposite_content_on_every_page(tmp_path: Path) 
         controller.setSkin(SKIN_PRISM)
         app.processEvents()
         assert header_bar.isVisible() is False
+        assert warnings == []
     finally:
         host.shutdown()
 
