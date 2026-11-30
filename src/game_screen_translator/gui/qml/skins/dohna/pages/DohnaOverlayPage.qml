@@ -199,38 +199,57 @@ Item {
                     }
                 }
 
-                Repeater {
-                    model: viewport.projection.frames
+                // Masks, outlines and glyphs paint in separate passes so snapshot
+                // order cannot hide an outline or place it on top of readable text.
+                Item {
+                    id: maskLayer
+                    anchors.fill: parent
+                    z: 1
 
-                    Rectangle {
-                        id: coverage
-                        objectName: root.theme.active ? "overlayLastRunEntry" : ""
-                        required property var modelData
-                        readonly property real maskOpacity: root.workbench.overlayOpacity
-                        x: modelData.x
-                        y: modelData.y
-                        width: modelData.width
-                        height: modelData.height
-                        color: modelData.showText ? Qt.rgba(0, 0, 0, maskOpacity) : "transparent"
-                        border.color: Qt.alpha(root.theme.innerPink, 0.88)
-                        clip: true
+                    Repeater {
+                        model: viewport.projection.frames
 
-                        Shared.OverlaySubtitle {
-                            objectName: root.theme.active ? "overlayHistorySubtitle" : ""
-                            parent: landscape
-                            z: 1
-                            x: coverage.x + 3
-                            y: coverage.y
-                            width: Math.max(0, coverage.width - 6)
-                            height: coverage.height
-                            clip: true
-                            visible: coverage.modelData.showText
-                            workbench: root.workbench
-                            text: coverage.modelData.text
-                            subtitlePixelSize: Math.max(11, Math.min(20, Math.floor(height * 0.48)))
+                        Rectangle {
+                            id: coverage
+                            objectName: root.theme.active ? "overlayLastRunEntry" : ""
+                            required property var modelData
+                            readonly property real maskOpacity: root.workbench.overlayOpacity
+                            x: modelData.x
+                            y: modelData.y
+                            width: modelData.width
+                            height: modelData.height
+                            color: modelData.showText ? Qt.rgba(0, 0, 0, maskOpacity) : "transparent"
+
+                            Rectangle {
+                                parent: outlineLayer
+                                x: coverage.x
+                                y: coverage.y
+                                width: coverage.width
+                                height: coverage.height
+                                color: "transparent"
+                                border.color: Qt.alpha(root.theme.innerPink, 0.88)
+                            }
+
+                            Shared.OverlaySubtitle {
+                                objectName: root.theme.active ? "overlayHistorySubtitle" : ""
+                                parent: subtitleLayer
+                                x: coverage.x + 3
+                                y: coverage.y
+                                width: Math.max(0, coverage.width - 6)
+                                height: coverage.height
+                                clip: true
+                                visible: coverage.modelData.showText
+                                workbench: root.workbench
+                                text: coverage.modelData.text
+                                subtitlePixelSize: Math.max(11, Math.min(20, Math.floor(height * 0.48)))
+                            }
                         }
                     }
                 }
+
+                Item { id: outlineLayer; anchors.fill: parent; z: 2 }
+                Item { id: subtitleLayer; anchors.fill: parent; z: 3 }
+                Item { id: exampleLayer; anchors.fill: parent; z: 4 }
             }
         }
 
@@ -290,7 +309,7 @@ Item {
             readonly property real maskOpacity: root.workbench.overlayOpacity
             readonly property int nominalSize: root.compact ? 20 : 22
             readonly property bool onLandscape: viewport.example !== null
-            parent: onLandscape ? landscape : exampleSlot
+            parent: onLandscape ? exampleLayer : exampleSlot
             visible: root.showExample
             x: onLandscape ? viewport.example.x : 0
             y: onLandscape ? viewport.example.y : 0
