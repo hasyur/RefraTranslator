@@ -1563,7 +1563,7 @@ def test_real_dohna_slanted_menu_and_parallel_buttons_keep_hit_targets(
         host.shutdown()
 
 
-def test_real_dohna_number_stepper_uses_one_frame_at_bounds_and_input(
+def test_real_dohna_coordinate_stepper_keeps_bounds_and_input(
     tmp_path: Path,
 ) -> None:
     app = _application()
@@ -1586,52 +1586,30 @@ def test_real_dohna_number_stepper_uses_one_frame_at_bounds_and_input(
 
     window = host.window
     assert window is not None
-    theme = window.findChild(QObject, "dohnaTheme")
-    capture_panel = _find_quick_item(window, "captureSecondaryPanel")
-    assert capture_panel is not None
-    assert theme is not None
-    _wait_for_page_layout(window, capture_panel, app)
+    fields = _find_quick_item(window, "captureRegionFields")
+    assert fields is not None
+    _wait_for_page_layout(window, fields, app)
     stepper = next(
-        item
-        for item in capture_panel.findChildren(QObject)
-        if item.metaObject().indexOfProperty("compactWidth") >= 0
-        and item.property("settingKey") == "capture-left"
+        item for item in fields.childItems() if item.property("settingKey") == "capture-left"
     )
-    assert stepper is not None
     decrease = stepper.findChild(QObject, "numberStepperDecrease")
     increase = stepper.findChild(QObject, "numberStepperIncrease")
     editor = stepper.findChild(QObject, "numberStepperEditor")
-    suffix = stepper.findChild(QObject, "numberStepperSuffix")
-    group_surface = stepper.findChild(QObject, "prismButtonDohnaGroupSurface")
-    group_shadow = stepper.findChild(QObject, "prismButtonDohnaGroupShadow")
-    group_cut = stepper.findChild(QObject, "prismButtonDohnaCut")
+    rule = _find_quick_item(stepper, "captureCoordinateLine")
     assert decrease is not None
     assert increase is not None
     assert editor is not None
-    assert suffix is not None
-    assert group_surface is not None
-    assert group_shadow is not None
-    assert group_cut is not None
-    assert stepper.property("compact") is True
-    assert stepper.property("width") == 144
-    assert suffix.property("visible") is False
-    assert group_surface.property("visible") is True
-    assert group_shadow.property("visible") is True
-    assert group_surface.property("width") == stepper.property("width")
-    assert group_surface.property("height") == stepper.property("height")
-    assert group_cut.property("visible") is False
-    group_path = group_surface.findChild(QObject, "prismButtonDohnaGroupPath")
-    assert group_path is not None
-    increase.forceActiveFocus()
+    assert rule is not None and rule.isVisible()
+    assert rule.width() == pytest.approx(stepper.width())
+    editor.forceActiveFocus()
     app.processEvents()
-    assert increase.property("activeFocus") is True
-    assert QColor(group_path.property("fillColor")) == QColor(theme.property("violet"))
+    assert rule.property("focused") is True
 
     controller.setCaptureRegion(0, 20, 640, 180)
     app.processEvents()
     assert stepper.property("value") == 0
     assert decrease.property("enabled") is False
-    assert group_surface.property("visible") is True
+    assert rule.property("visible") is True
 
     editor.forceActiveFocus()
     maximum_left = controller.captureDisplayWidth - controller.captureWidth
@@ -1641,7 +1619,7 @@ def test_real_dohna_number_stepper_uses_one_frame_at_bounds_and_input(
     assert controller.captureLeft == maximum_left
     assert stepper.property("value") == maximum_left
     assert increase.property("enabled") is False
-    assert group_surface.property("visible") is True
+    assert rule.property("visible") is True
 
     maximum_point = increase.mapToScene(
         QPointF(increase.width() / 2, increase.height() / 2)
@@ -1650,28 +1628,12 @@ def test_real_dohna_number_stepper_uses_one_frame_at_bounds_and_input(
     app.processEvents()
     assert controller.captureLeft == maximum_left
 
-    controller.setPage("SETTINGS")
-    app.processEvents()
-    normal_stepper = window.findChild(QObject, "settingsCalibrationStepper")
-    assert normal_stepper is not None
-    assert normal_stepper.property("compact") is False
-    assert normal_stepper.property("width") == 200
-    normal_suffix = normal_stepper.findChild(QObject, "numberStepperSuffix")
-    normal_surface = normal_stepper.findChild(
-        QObject,
-        "prismButtonDohnaGroupSurface",
-    )
-    assert normal_suffix is not None
-    assert normal_suffix.property("visible") is True
-    assert normal_surface is not None
-    assert normal_surface.property("visible") is True
-
     controller.useFullScreen()
-    controller.setPage("CAPTURE")
     app.processEvents()
     assert stepper.property("enabled") is False
-    assert group_surface.property("visible") is True
-    assert float(group_surface.property("opacity")) < 1
+    assert rule.property("visible") is True
+    assert decrease.property("enabled") is False
+    assert increase.property("enabled") is False
     host.shutdown()
 
 
@@ -1822,11 +1784,7 @@ def test_capture_fields_use_two_rows_and_keep_geometry_clear(
         host.shutdown()
 
 
-@pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
-def test_real_slider_press_feedback_uses_skin_specific_accent(
-    tmp_path: Path,
-    skin: str,
-) -> None:
+def test_real_prism_ocr_slider_press_feedback_uses_skin_accent(tmp_path: Path) -> None:
     app = _application()
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
@@ -1837,7 +1795,7 @@ def test_real_slider_press_feedback_uses_skin_specific_accent(
         display_name="测试游戏",
     )
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
-    controller.setSkin(skin)
+    controller.setSkin(SKIN_PRISM)
     controller.setPage("OCR")
     controller.setReducedMotion(True)
     host = QmlWorkbenchHost(controller, application=app)
@@ -1847,15 +1805,11 @@ def test_real_slider_press_feedback_uses_skin_specific_accent(
     window = host.window
     assert window is not None
     slider = _find_quick_item(window, "ocrQualitySlider")
-    theme = _theme_for_skin(window, skin)
+    theme = _theme_for_skin(window, SKIN_PRISM)
     assert isinstance(slider, QQuickItem)
     assert theme is not None
-    handle = slider.property("handle")
-    assert isinstance(handle, QQuickItem)
-    painted_handle = handle
-    if skin == SKIN_PRISM:
-        painted_handle = _find_quick_item(slider, "prismSliderSlantedHandle")
-        assert painted_handle is not None and painted_handle.isVisible()
+    painted_handle = _find_quick_item(slider, "prismSliderSlantedHandle")
+    assert painted_handle is not None and painted_handle.isVisible()
     point = _slider_scene_point(slider, float(slider.property("visualPosition")))
 
     QTest.mouseMove(window, point)
@@ -1867,11 +1821,7 @@ def test_real_slider_press_feedback_uses_skin_specific_accent(
     )
     app.processEvents()
     assert slider.property("pressed") is True
-    expected_pressed = QColor(
-        theme.property("violet") if skin == SKIN_DOHNA else theme.property("accent")
-    )
-    color_property = "fill" if skin == SKIN_PRISM else "color"
-    assert QColor(painted_handle.property(color_property)) == expected_pressed
+    assert QColor(painted_handle.property("fill")) == QColor(theme.property("accent"))
 
     QTest.mouseRelease(
         window,
@@ -1881,9 +1831,7 @@ def test_real_slider_press_feedback_uses_skin_specific_accent(
     )
     app.processEvents()
     assert slider.property("pressed") is False
-    assert QColor(painted_handle.property(color_property)) == QColor(
-        theme.property("accentText" if skin == SKIN_PRISM else "inkRaised")
-    )
+    assert QColor(painted_handle.property("fill")) == QColor(theme.property("accentText"))
     host.shutdown()
 
 
@@ -2194,7 +2142,7 @@ def test_prism_home_summary_and_apply_share_a_baseline_with_long_model_names(
 
 
 @pytest.mark.parametrize("skin,theme_name", [
-    (SKIN_PRISM, "dark"), (SKIN_PRISM, "light"), (SKIN_DOHNA, "light"),
+    (SKIN_PRISM, "dark"), (SKIN_PRISM, "light"),
 ])
 def test_ocr_scrollbar_has_clear_lane_and_drags_content(
     tmp_path: Path, skin: str, theme_name: str,

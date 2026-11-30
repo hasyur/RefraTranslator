@@ -1860,13 +1860,25 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
         assert dohna_translation is not None
         assert dohna_translation.property("sideMode") == "glossary"
         assert window.findChildren(QObject, "translationPage") == [dohna_translation]
-        dohna_panel = _find_quick_item(window, "translationPrimaryPanel")
-        assert dohna_panel is not None and dohna_panel is not prism_panel
-        assert dohna_panel.findChild(QObject, "prismPanelDohnaBody") is not None
-        assert dohna_panel.findChild(QObject, "prismPanelGridRule") is None
+        dohna_glossary = _find_quick_item(dohna_translation, "glossaryEditor")
+        assert dohna_glossary is not None and dohna_glossary.isVisible()
+        assert not _find_quick_item(dohna_translation, "translationSettingsScroll").isVisible()
+        _click_quick_item(window, "translationTab-settings")
+        assert window.property("translationSideMode") == "settings"
 
         def find_flickable(scroll_name: str) -> QObject:
             scroll_view = window.findChild(QObject, scroll_name)
+            if scroll_view is None and scroll_name == "translationSettingsScroll":
+                page = window.findChild(QObject, "translationPage")
+                assert page is not None
+                sync = next(
+                    child for child in page.findChildren(QQuickItem)
+                    if child.property("pageKey") == "TRANSLATION"
+                    and child.property("scrollKey") == "settingsForm"
+                )
+                flickable = sync.property("flickable")
+                assert flickable is not None
+                return flickable
             assert scroll_view is not None
             if scroll_name == "settingsProfileScroll":
                 flickable = scroll_view.property("contentItem")
@@ -1885,6 +1897,12 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
                 child
                 for child in window.findChildren(QQuickItem)
                 if child.property("flickable") == flickable
+                or (
+                    scroll_name == "translationSettingsScroll"
+                    and child.property("pageKey") == "TRANSLATION"
+                    and child.property("scrollKey") == "settingsForm"
+                    and child.property("active") is True
+                )
             )
             # Layout can restart the 32 ms restore timer after its geometry
             # settles. Wait for the actual restore before checking or editing.
@@ -1915,6 +1933,7 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
 
         for page, scroll_name in (
             ("OCR", "ocrSettingsScroll"),
+            ("TRANSLATION", "translationSettingsScroll"),
             ("SETTINGS", "settingsFormScroll"),
             ("SETTINGS", "settingsProfileScroll"),
         ):
@@ -1948,6 +1967,7 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
                 and child.property("scrollKey") == {
                     "captureSettingsScroll": "captureSettings",
                     "ocrSettingsScroll": "ocrSettings",
+                    "translationSettingsScroll": "settingsForm",
                     "settingsFormScroll": "scheduleForm",
                     "settingsProfileScroll": "profileDiagnostics",
                 }[scroll_name]
@@ -1998,11 +2018,14 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
                 source_sync.property("restoring"),
             )
 
-            latest_position = min(42.0, dohna_maximum)
-            dohna_scroll.setProperty("contentY", latest_position)
-            QTest.qWait(10)
-            app.processEvents()
-            latest_position = float(dohna_scroll.property("contentY"))
+            # A compact form that fits restores to zero without replacing the
+            # saved offset of the skin whose form still needs to scroll.
+            latest_position = source_position
+            if dohna_maximum > 0:
+                dohna_scroll.setProperty("contentY", min(42.0, dohna_maximum / 2))
+                QTest.qWait(10)
+                app.processEvents()
+                latest_position = float(dohna_scroll.property("contentY"))
             dohna_session = window.property("scrollPositions").toVariant()
             assert dohna_session[page][source_sync.property("scrollKey")] == pytest.approx(
                 latest_position, abs=1.5
