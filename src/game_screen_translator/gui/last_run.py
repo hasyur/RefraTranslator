@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from game_screen_translator.live.snapshot import LastRunSnapshot
+from game_screen_translator.capture_region import RegionRatio, region_to_pixels
+from game_screen_translator.live.snapshot import (
+    LastRunSnapshot,
+    SnapshotCaptureGeometry,
+    SnapshotEntry,
+)
 
 
 def snapshot_status(snapshot: LastRunSnapshot | None, *, has_profile: bool) -> str:
@@ -22,20 +27,65 @@ def snapshot_status(snapshot: LastRunSnapshot | None, *, has_profile: bool) -> s
 def snapshot_entries(snapshot: LastRunSnapshot | None) -> list[dict[str, object]]:
     if snapshot is None:
         return []
-    return [
-        {
-            "trackId": entry.track_id,
-            "revision": entry.revision,
-            "sourceText": entry.source_text,
-            "translatedText": entry.translated_text,
-            "confidence": entry.confidence,
-            "left": entry.bounds[0],
-            "top": entry.bounds[1],
-            "right": entry.bounds[2],
-            "bottom": entry.bounds[3],
-        }
-        for entry in snapshot.entries
-    ]
+    return [_result(entry, *entry.bounds) for entry in snapshot.entries]
+
+
+def _result(
+    entry: SnapshotEntry, left: float, top: float, right: float, bottom: float,
+) -> dict[str, object]:
+    return {
+        "trackId": entry.track_id,
+        "revision": entry.revision,
+        "sourceText": entry.source_text,
+        "translatedText": entry.translated_text,
+        "confidence": entry.confidence,
+        "left": left,
+        "top": top,
+        "right": right,
+        "bottom": bottom,
+    }
+
+
+def estimate_legacy_overlay_geometry(
+    frame_size: tuple[int, int] | None,
+    saved_screen_size: tuple[int, int],
+    saved_region_ratio: RegionRatio,
+) -> tuple[SnapshotCaptureGeometry | None, str]:
+    if frame_size is None:
+        return None, "旧记录缺少画布尺寸，无法确定覆盖位置。"
+    if min(saved_screen_size) > 0:
+        if frame_size == saved_screen_size:
+            width, height = saved_screen_size
+            return SnapshotCaptureGeometry(saved_screen_size, (0, 0, width, height)), ""
+        region = region_to_pixels(saved_region_ratio, saved_screen_size)
+        geometry = SnapshotCaptureGeometry(saved_screen_size, region)
+        if frame_size == geometry.canvas_size:
+            return geometry, "旧记录的位置按当前已保存的捕获范围推算。"
+    return None, "旧记录缺少捕获位置信息，无法确定在屏幕上的位置。"
+
+
+def snapshot_screen_entries(
+    snapshot: LastRunSnapshot | None,
+    geometry: SnapshotCaptureGeometry | None,
+) -> list[dict[str, object]]:
+    if snapshot is None or geometry is None:
+        return []
+    origin_x, origin_y, capture_right, capture_bottom = geometry.region
+    screen_width, screen_height = geometry.screen_size
+    results = []
+    for entry in snapshot.entries:
+        left, top, right, bottom = entry.bounds
+        right = min(origin_x + right, capture_right)
+        bottom = min(origin_y + bottom, capture_bottom)
+        left += origin_x
+        top += origin_y
+        if left < right and top < bottom:
+            results.append(_result(
+                entry,
+                left / screen_width, top / screen_height,
+                right / screen_width, bottom / screen_height,
+            ))
+    return results
 
 
 def snapshot_cache_hits(snapshot: LastRunSnapshot | None) -> list[dict[str, object]]:

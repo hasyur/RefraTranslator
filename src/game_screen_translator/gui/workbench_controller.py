@@ -31,6 +31,7 @@ from game_screen_translator.config import (
     TranslationConfig,
     load_config,
 )
+from game_screen_translator.live.snapshot import SnapshotCaptureGeometry
 from game_screen_translator.ocr.text_filter import is_japanese_ocr_language
 from game_screen_translator.overlay.fonts import (
     default_overlay_font_family,
@@ -61,7 +62,15 @@ from .device_probe import (
     _parse_ocr_device_probe_output,
     _validate_ocr_device_isolated,
 )
-from .last_run import canvas_size, peak_text, snapshot_cache_hits, snapshot_entries, snapshot_status
+from .last_run import (
+    canvas_size,
+    estimate_legacy_overlay_geometry,
+    peak_text,
+    snapshot_cache_hits,
+    snapshot_entries,
+    snapshot_screen_entries,
+    snapshot_status,
+)
 from .latency_diagnostics import read_latency_diagnostics
 from .live_process import (
     LiveProcess,
@@ -386,6 +395,39 @@ class WorkbenchController(QObject):
     @Property(list, notify=stateChanged)
     def lastRunOverlayResults(self) -> list[dict[str, object]]:
         return self._snapshot_entries()
+
+    @Property(list, notify=stateChanged)
+    def lastRunOverlayScreenResults(self) -> list[dict[str, object]]:
+        geometry, _note = self._last_run_overlay_placement()
+        return snapshot_screen_entries(self._drafts.last_run_snapshot, geometry)
+
+    @Property(int, notify=stateChanged)
+    def lastRunOverlayScreenWidth(self) -> int:
+        geometry, _note = self._last_run_overlay_placement()
+        return geometry.screen_size[0] if geometry is not None else 0
+
+    @Property(int, notify=stateChanged)
+    def lastRunOverlayScreenHeight(self) -> int:
+        geometry, _note = self._last_run_overlay_placement()
+        return geometry.screen_size[1] if geometry is not None else 0
+
+    @Property(str, notify=stateChanged)
+    def lastRunOverlayPlacementNote(self) -> str:
+        _geometry, note = self._last_run_overlay_placement()
+        return note
+
+    def _last_run_overlay_placement(self) -> tuple[SnapshotCaptureGeometry | None, str]:
+        snapshot = self._drafts.last_run_snapshot
+        if snapshot is None:
+            return None, ""
+        if snapshot.capture_geometry is not None:
+            return snapshot.capture_geometry, ""
+        saved_live = self._drafts.config.live
+        return estimate_legacy_overlay_geometry(
+            snapshot.canvas_size,
+            self._display_size(saved_live.monitor_index),
+            saved_live.region_ratio,
+        )
 
     @Property(list, notify=stateChanged)
     def lastRunCacheHits(self) -> list[dict[str, object]]:
@@ -1175,10 +1217,14 @@ class WorkbenchController(QObject):
         self._drafts.set_detection_quality_index(value)
 
     def _selected_display_size(self) -> tuple[int, int]:
+        return self._display_size(self._drafts.monitor_index)
+
+    @staticmethod
+    def _display_size(monitor_index: int) -> tuple[int, int]:
         app = QApplication.instance()
         screens = app.screens() if app is not None else []
-        if 0 <= self._drafts.monitor_index < len(screens):
-            screen = screens[self._drafts.monitor_index]
+        if 0 <= monitor_index < len(screens):
+            screen = screens[monitor_index]
             geometry = screen.geometry()
             scale = max(1.0, float(screen.devicePixelRatio()))
             return (

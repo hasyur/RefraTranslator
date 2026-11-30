@@ -42,7 +42,13 @@ from game_screen_translator.gui.theme import (
 )
 from game_screen_translator.gui.workbench_controller import WorkbenchController
 from game_screen_translator.live.latency import LiveLatencyStats
-from game_screen_translator.live.snapshot import CacheHit, SnapshotEntry, new_snapshot, save_snapshot
+from game_screen_translator.live.snapshot import (
+    CacheHit,
+    SnapshotCaptureGeometry,
+    SnapshotEntry,
+    new_snapshot,
+    save_snapshot,
+)
 from game_screen_translator.live.runtime import LiveControlWindow
 from game_screen_translator.profiles import (
     ProfileCaptureSettings,
@@ -639,6 +645,77 @@ def test_controller_reloads_snapshot_when_live_process_finishes(
 
     assert controller.lastRunAvailable is True
     assert controller.lastRunOcrResults[0]["sourceText"] == "结束后原文"
+    controller.shutdown()
+
+
+def test_overlay_screen_results_use_the_historical_capture_origin_and_clip_to_that_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controller, _ = _controller_with_profile(tmp_path)
+    monkeypatch.setattr(controller, "_display_size", lambda _index: (2560, 1440))
+    assert controller.setCaptureRegion(650, 700, 800, 300)
+    assert controller.saveCapture()
+    entries = (
+        SnapshotEntry("a", 4, "原文", "译文", 0.9, (10, 20, 110, 60)),
+        SnapshotEntry("b", 1, "贴边", "边缘", 0.8, (760, 280, 900, 330)),
+        SnapshotEntry("c", 2, "画布外", "画布外", 0.9, (800, 290, 900, 310)),
+    )
+    save_snapshot(controller._profile.directory, new_snapshot(
+        entries, (), ocr_peak_seconds=None, llm_peak_seconds=None,
+        canvas_size=(800, 300),
+        capture_geometry=SnapshotCaptureGeometry((1920, 1200), (100, 200, 900, 500)),
+    ))
+    controller._reload_last_run_snapshot()
+
+    assert (controller.lastRunOverlayScreenWidth, controller.lastRunOverlayScreenHeight) == (1920, 1200)
+    assert controller.lastRunOverlayPlacementNote == ""
+    raw = controller.lastRunOverlayResults
+    projected = controller.lastRunOverlayScreenResults
+    assert len(raw) == 3 and len(projected) == 2
+    coordinates = ("left", "top", "right", "bottom")
+    assert [raw[0][axis] for axis in coordinates] == [10, 20, 110, 60]
+    assert [projected[0][axis] for axis in coordinates] == pytest.approx([
+        110 / 1920, 220 / 1200, 210 / 1920, 260 / 1200,
+    ])
+    assert [projected[1][axis] for axis in coordinates] == pytest.approx([
+        860 / 1920, 480 / 1200, 900 / 1920, 500 / 1200,
+    ])
+    assert {key: value for key, value in projected[0].items() if key not in coordinates} == {
+        key: value for key, value in raw[0].items() if key not in coordinates
+    }
+    controller.shutdown()
+
+
+@pytest.mark.parametrize("canvas", [(1920, 1080), (800, 300), (640, 480), None])
+def test_legacy_overlay_screen_results_require_matching_saved_geometry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, canvas,
+) -> None:
+    controller, _ = _controller_with_profile(tmp_path)
+    monkeypatch.setattr(controller, "_display_size", lambda _index: (1920, 1080))
+    assert controller.setCaptureRegion(100, 200, 800, 300)
+    assert controller.saveCapture()
+    # Unsaved edits must not provide or displace the legacy estimate.
+    assert controller.setCaptureRegion(300, 400, 800, 300)
+    save_snapshot(controller._profile.directory, new_snapshot(
+        (SnapshotEntry("a", 1, "原文", "译文", 0.9, (10, 20, 110, 60)),),
+        (), ocr_peak_seconds=None, llm_peak_seconds=None, canvas_size=canvas,
+    ))
+    controller._reload_last_run_snapshot()
+
+    results = controller.lastRunOverlayScreenResults
+    note = controller.lastRunOverlayPlacementNote
+    if canvas == (1920, 1080):
+        assert results[0]["left"] == pytest.approx(10 / 1920)
+        assert results[0]["top"] == pytest.approx(20 / 1080)
+        assert note == ""
+    elif canvas == (800, 300):
+        assert results[0]["left"] == pytest.approx(110 / 1920)
+        assert results[0]["top"] == pytest.approx(220 / 1080)
+        assert "已保存的捕获范围推算" in note
+    else:
+        assert results == [] and controller.lastRunOverlayScreenWidth == 0
+        assert "无法确定" in note
+    assert controller.lastRunOverlayResults[0]["translatedText"] == "译文"
     controller.shutdown()
 
 

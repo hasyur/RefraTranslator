@@ -358,6 +358,7 @@ class _ProcessingTransaction:
         self._pending_roi_empty_retry = False
         self._last_effective_entries = ()
         self._last_effective_canvas_size = None
+        self._last_effective_capture_geometry = None
         self._roi_scheduler = self._new_roi_scheduler()
         self._roi_planner = (
             runtime.ContextualRoiPlanner() if self._roi_scheduler is not None else None
@@ -477,6 +478,7 @@ class _ProcessingTransaction:
         self._latest_context_order_group = -1
         self._last_effective_entries = ()
         self._last_effective_canvas_size = None
+        self._last_effective_capture_geometry = None
         self._snapshot_request_id = None
         self._snapshot_frame = None
         self._snapshot_is_current = None

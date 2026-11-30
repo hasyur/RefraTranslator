@@ -10,6 +10,7 @@ import game_screen_translator.live.snapshot as snapshot_module
 from game_screen_translator.live.snapshot import (
     CacheHit,
     LastRunSnapshot,
+    SnapshotCaptureGeometry,
     SnapshotEntry,
     load_snapshot,
     new_snapshot,
@@ -100,6 +101,8 @@ def test_snapshot_round_trips_one_bounded_run(tmp_path) -> None:
     assert restored.cache_hits == (CacheHit("命中原文", 3),)
     assert restored.ocr_peak_seconds == 0.125
     assert restored.llm_peak_seconds == 1.75
+    assert restored.capture_geometry is None
+    assert "capture_geometry" not in restored.to_dict()
 
 
 def test_new_snapshot_atomically_replaces_previous_content(tmp_path) -> None:
@@ -177,6 +180,16 @@ def test_malformed_snapshot_values_fail_closed(tmp_path, field, value) -> None:
     assert load_snapshot(tmp_path) is None
 
 
+@pytest.mark.parametrize("region", [(100, 200, 500, 1100), (100, 200, 500, 500)])
+def test_snapshot_rejects_out_of_screen_or_inconsistent_capture_geometry(tmp_path, region) -> None:
+    payload = _snapshot().to_dict()
+    payload["canvas_size"] = [800, 300]
+    payload["capture_geometry"] = {"screen_size": [1920, 1080], "region": list(region)}
+    snapshot_path(tmp_path).write_text(json.dumps(payload), encoding="utf-8")
+
+    assert load_snapshot(tmp_path) is None
+
+
 def test_snapshot_rejects_unbounded_entries() -> None:
     entries = tuple(
         SnapshotEntry(
@@ -227,8 +240,9 @@ def test_runtime_snapshot_uses_published_tracks_and_latency_peaks(tmp_path) -> N
     assert restored.cache_hits == (CacheHit("原文", 4),)
 
 
-def test_runtime_snapshot_keeps_last_effective_local_canvas_after_scene_clears(
-    tmp_path,
+@pytest.mark.parametrize("frame_width", [800, 799])
+def test_runtime_snapshot_keeps_effective_frame_and_verified_capture_geometry(
+    tmp_path, frame_width,
 ) -> None:
     controller = _controller_with_profile(tmp_path)
     controller._capture.region = (100, 200, 900, 500)
@@ -241,9 +255,13 @@ def test_runtime_snapshot_keeps_last_effective_local_canvas_after_scene_clears(
         (TranslationResult(update.stable_sources[0], "局部译文"),)
     )
     controller._publish_scene(
-        np.zeros((300, 800, 3), dtype=np.uint8), controller._tracker.visible_tracks
+        np.zeros((300, frame_width, 3), dtype=np.uint8), controller._tracker.visible_tracks
     )
     controller._publish_scene(None, ())
+    # The save must use geometry from the published frame, even if another
+    # monitor or an equally sized capture offset is reported before shutdown.
+    controller._capture.output_size = (2560, 1440)
+    controller._capture.region = (300, 450, 1100, 750)
     controller._save_last_run_snapshot()
 
     restored = load_snapshot(controller._profile.directory)
@@ -251,7 +269,11 @@ def test_runtime_snapshot_keeps_last_effective_local_canvas_after_scene_clears(
 
     assert restored is not None
     assert restored.entries[0].source_text == "局部原文"
-    assert restored.canvas_size == (800, 300)
+    assert restored.canvas_size == (frame_width, 300)
+    assert restored.capture_geometry == (
+        SnapshotCaptureGeometry((1920, 1080), (100, 200, 900, 500))
+        if frame_width == 800 else None
+    )
 
 
 def test_runtime_snapshot_cache_top5_has_stable_tie_order(tmp_path) -> None:

@@ -81,6 +81,37 @@ class CacheHit:
 
 
 @dataclass(frozen=True, slots=True)
+class SnapshotCaptureGeometry:
+    """Physical monitor size and the actual captured rectangle within it."""
+
+    screen_size: tuple[int, int]
+    region: Bounds
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.screen_size) is not tuple
+            or len(self.screen_size) != 2
+            or any(type(value) is not int or value <= 0 for value in self.screen_size)
+        ):
+            raise SnapshotError("快照 screen_size 必须是正整数宽高")
+        if (
+            type(self.region) is not tuple
+            or len(self.region) != 4
+            or any(type(value) is not int for value in self.region)
+        ):
+            raise SnapshotError("快照捕获区域必须是有效的像素矩形")
+        left, top, right, bottom = self.region
+        width, height = self.screen_size
+        if not (0 <= left < right <= width and 0 <= top < bottom <= height):
+            raise SnapshotError("快照捕获区域必须在显示器内")
+
+    @property
+    def canvas_size(self) -> tuple[int, int]:
+        left, top, right, bottom = self.region
+        return right - left, bottom - top
+
+
+@dataclass(frozen=True, slots=True)
 class LastRunSnapshot:
     entries: tuple[SnapshotEntry, ...]
     cache_hits: tuple[CacheHit, ...]
@@ -89,6 +120,7 @@ class LastRunSnapshot:
     canvas_size: tuple[int, int] | None
     created_at: str
     version: int = SNAPSHOT_VERSION
+    capture_geometry: SnapshotCaptureGeometry | None = None
 
     def __post_init__(self) -> None:
         if self.version != SNAPSHOT_VERSION:
@@ -117,9 +149,14 @@ class LastRunSnapshot:
             or any(value <= 0 for value in self.canvas_size)
         ):
             raise SnapshotError("快照 canvas_size 必须是正整数宽高")
+        if self.capture_geometry is not None and (
+            not isinstance(self.capture_geometry, SnapshotCaptureGeometry)
+            or self.capture_geometry.canvas_size != self.canvas_size
+        ):
+            raise SnapshotError("快照捕获区域与画布尺寸不符")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "version": self.version,
             "created_at": self.created_at,
             "entries": [
@@ -145,12 +182,19 @@ class LastRunSnapshot:
                 list(self.canvas_size) if self.canvas_size is not None else None
             ),
         }
+        if self.capture_geometry is not None:
+            payload["capture_geometry"] = {
+                "screen_size": list(self.capture_geometry.screen_size),
+                "region": list(self.capture_geometry.region),
+            }
+        return payload
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "LastRunSnapshot":
-        if set(payload) != {
+        required = {
             "version", "created_at", "entries", "cache_hits", "peaks", "canvas_size"
-        }:
+        }
+        if not required <= set(payload) <= required | {"capture_geometry"}:
             raise SnapshotError("快照包含未知或缺失字段")
         version = payload["version"]
         created_at = payload["created_at"]
@@ -182,6 +226,10 @@ class LastRunSnapshot:
             canvas_size=canvas_size,
             created_at=created_at,
             version=version,
+            capture_geometry=(
+                _capture_geometry_from_dict(payload["capture_geometry"])
+                if "capture_geometry" in payload else None
+            ),
         )
 
 
@@ -238,6 +286,7 @@ def new_snapshot(
     ocr_peak_seconds: float | None,
     llm_peak_seconds: float | None,
     canvas_size: tuple[int, int] | None = None,
+    capture_geometry: SnapshotCaptureGeometry | None = None,
 ) -> LastRunSnapshot:
     """Build a bounded snapshot with a UTC completion timestamp."""
 
@@ -248,7 +297,17 @@ def new_snapshot(
         llm_peak_seconds=llm_peak_seconds,
         canvas_size=canvas_size,
         created_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        capture_geometry=capture_geometry,
     )
+
+
+def _capture_geometry_from_dict(payload: Any) -> SnapshotCaptureGeometry:
+    if not isinstance(payload, Mapping) or set(payload) != {"screen_size", "region"}:
+        raise SnapshotError("快照捕获几何字段无效")
+    screen_size, region = payload["screen_size"], payload["region"]
+    if not isinstance(screen_size, list) or not isinstance(region, list):
+        raise SnapshotError("快照捕获几何类型无效")
+    return SnapshotCaptureGeometry(tuple(screen_size), tuple(region))
 
 
 def _entry_from_dict(payload: Any) -> SnapshotEntry:

@@ -57,7 +57,9 @@ from game_screen_translator.live.processing_session import (
 from game_screen_translator.live.snapshot import (
     MAX_SNAPSHOT_ENTRIES,
     CacheHit,
+    SnapshotCaptureGeometry,
     SnapshotEntry,
+    SnapshotError,
     new_snapshot,
     save_snapshot,
 )
@@ -430,6 +432,7 @@ class LiveController(
         ] = {}
         self._last_effective_entries: tuple[SnapshotEntry, ...] = ()
         self._last_effective_canvas_size: tuple[int, int] | None = None
+        self._last_effective_capture_geometry: SnapshotCaptureGeometry | None = None
         self._source_latency_origins: dict[
             tuple[str, int], _SourceLatencyOrigin
         ] = {}
@@ -772,6 +775,7 @@ class LiveController(
 
         self._last_effective_entries = ()
         self._last_effective_canvas_size = None
+        self._last_effective_capture_geometry = None
         self._overlay_geometry_pending = True
         self._overlay.set_scene(None, ())
         if self._browser_overlay is not None:
@@ -926,6 +930,7 @@ class LiveController(
                         self._last_effective_canvas_size
                         or self._snapshot_canvas_size()
                     ),
+                    capture_geometry=self._last_effective_capture_geometry,
                 ),
             )
         except (OSError, ValueError) as exc:
@@ -944,6 +949,19 @@ class LiveController(
             if right > left and bottom > top:
                 return right - left, bottom - top
         return None
+
+    def _snapshot_capture_geometry(
+        self, canvas_size: tuple[int, int],
+    ) -> SnapshotCaptureGeometry | None:
+        screen_size = getattr(self._capture, "output_size", None)
+        region = getattr(self._capture, "region", None)
+        if screen_size is None or region is None:
+            return None
+        try:
+            geometry = SnapshotCaptureGeometry(screen_size=screen_size, region=region)
+        except SnapshotError:
+            return None
+        return geometry if geometry.canvas_size == canvas_size else None
 
     @staticmethod
     def _entries_from_tracks(
@@ -988,6 +1006,9 @@ class LiveController(
                 height, width = frame.shape[:2]
                 if width > 0 and height > 0:
                     self._last_effective_canvas_size = int(width), int(height)
+                    self._last_effective_capture_geometry = self._snapshot_capture_geometry(
+                        self._last_effective_canvas_size,
+                    )
         self._overlay.set_scene(frame, visible_tracks)
         if self._browser_overlay is not None:
             self._browser_overlay.publish(visible_tracks)
