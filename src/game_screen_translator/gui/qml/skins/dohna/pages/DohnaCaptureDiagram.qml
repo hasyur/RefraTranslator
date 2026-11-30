@@ -13,17 +13,29 @@ Rectangle {
     readonly property real ratio: hasDisplay ? displayWidth / displayHeight : 1
     readonly property int regionWidth: workbench.customRegion ? workbench.captureWidth : displayWidth
     readonly property int regionHeight: workbench.customRegion ? workbench.captureHeight : displayHeight
+    readonly property real leftInset: Math.ceil(axisFont.advanceWidth(String(displayHeight))) + 11
+    readonly property real rightInset: 8
+    readonly property real topInset: axisFont.height + 10
+    readonly property real bottomInset: Math.max(sizePlate.height + 8, displayFootnote.height + 12)
+    readonly property real availableWidth: Math.max(0, width - leftInset - rightInset)
+    readonly property real availableHeight: Math.max(0, height - topInset - bottomInset)
 
     objectName: theme.active ? "captureGeometrySurface" : ""
     color: "#eae5e4"
 
+    FontMetrics {
+        id: axisFont
+        font.family: root.theme.monoFont
+        font.pixelSize: 11
+    }
+
     Item {
         id: stage
         objectName: root.theme.active ? "captureGeometryStage" : ""
-        width: Math.max(0, Math.min(root.width - 96, (root.height - 48) * root.ratio))
+        width: Math.min(root.availableWidth, root.availableHeight * root.ratio)
         height: width / root.ratio
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: 26 + Math.max(0, (root.height - 48 - height) / 2)
+        x: root.leftInset + (root.availableWidth - width) / 2
+        y: root.topInset + (root.availableHeight - height) / 2
         visible: root.hasDisplay && width > 0 && height > 0
 
         Rectangle {
@@ -69,8 +81,7 @@ Rectangle {
                 anchors.bottomMargin: 4
                 text: Math.round(modelData * root.displayWidth)
                 color: root.theme.innerMuted
-                font.family: root.theme.monoFont
-                font.pixelSize: 11
+                font: axisFont.font
             }
         }
 
@@ -84,8 +95,7 @@ Rectangle {
                 y: modelData * (stage.height - height)
                 text: Math.round(modelData * root.displayHeight)
                 color: root.theme.innerMuted
-                font.family: root.theme.monoFont
-                font.pixelSize: 11
+                font: axisFont.font
             }
         }
 
@@ -169,6 +179,7 @@ Rectangle {
     }
 
     Text {
+        id: displayFootnote
         visible: root.hasDisplay
         anchors.right: parent.right
         anchors.bottom: parent.bottom

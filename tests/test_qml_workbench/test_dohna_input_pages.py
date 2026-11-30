@@ -191,24 +191,20 @@ def test_dohna_capture_projects_edits_and_saves_custom_region(dohna_workbench) -
     assert feedback.count() == 2
     assert feedback.at(1) == ["scan"]
 
-    window.resize(1360, 840)
-    _wait_for_page_layout(window, diagram, app)
-    assert diagram.height() == pytest.approx(380, abs=2)
-    assert stage.width() / stage.height() == pytest.approx(1920 / 1080)
-
 
 def test_dohna_capture_uses_same_readable_monitor_labels_in_both_states(
     dohna_workbench, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app, controller, window, _path = dohna_workbench
     controller._monitor_values = [0, 1]
-    controller._monitor_details = [("H27T22C", 2560, 1440, 1), ("DISPLAY 2", 3840, 2160, 1.25)]
+    long_name = "DisplayPort Monitor High Resolution Extended Hardware Description"
+    controller._monitor_details = [("H27T22C", 2560, 1440, 1), (long_name, 3840, 2160, 1.25)]
     monkeypatch.setattr(
         controller, "_selected_display_size",
         lambda: controller._monitor_details[controller.monitorIndex][1:3]
         if controller._monitor_details else (0, 0),
     )
-    expected = ["显示器 1 · H27T22C · 2560×1440", "显示器 2 · DISPLAY 2 · 3840×2160 · 1.25x"]
+    expected = ["显示器 1 · H27T22C · 2560×1440", f"显示器 2 · {long_name} · 3840×2160 · 1.25x"]
     controller.setPage("CAPTURE")
     controller.stateChanged.emit()
     selector = item(window, "captureMonitorSelector")
@@ -227,7 +223,14 @@ def test_dohna_capture_uses_same_readable_monitor_labels_in_both_states(
         QTest.keyClick(window, Qt.Key.Key_Return)
         app.processEvents()
         assert controller.monitorIndex == target
+        _wait_for_page_layout(window, selector, app)
         assert_selector_label_fits(label, expected[target])
+        if target == 1:
+            assert label.property("lineCount") > 1
+            page = item(window, "capturePage")
+            coordinates = item(page, "captureRegionFields")
+            bottom = coordinates.mapToItem(page, QPointF(0, coordinates.height())).y()
+            assert bottom == pytest.approx(page.height() - 2, abs=1)
 
     controller._monitor_values = []
     controller._monitor_details = []
@@ -237,6 +240,75 @@ def test_dohna_capture_uses_same_readable_monitor_labels_in_both_states(
     assert_selector_label_fits(label, "没有可用的显示器")
     assert not item(window, "captureCustomAction").isEnabled()
     assert not item(window, "captureGeometryStage").isVisible()
+
+
+def test_dohna_capture_gives_spare_space_to_the_diagram_without_scrolling(
+    dohna_workbench,
+) -> None:
+    app, controller, window, _path = dohna_workbench
+    controller.setPage("CAPTURE")
+    page = item(window, "capturePage")
+    diagram = item(page, "captureGeometrySurface")
+    stage = item(diagram, "captureGeometryStage")
+    heading = item(page, "captureMonitorSelector").parentItem()
+    mode = item(page, "captureRegionHeader")
+    coordinates = item(page, "captureRegionFields")
+    assert _find_quick_item(page, "captureSettingsScroll") is None
+
+    stage_widths = []
+    for width, height in ((980, 700), (1360, 840), (1360, 1120)):
+        window.resize(width, height)
+        _wait_for_page_layout(window, diagram, app)
+        assert not any(
+            control.isVisible() and control.inherits("QQuickFlickable")
+            for control in page.findChildren(QQuickItem)
+        )
+        heading_bounds = heading.mapRectToItem(page, heading.boundingRect())
+        diagram_bounds = diagram.mapRectToItem(page, diagram.boundingRect())
+        mode_bounds = mode.mapRectToItem(page, mode.boundingRect())
+        coordinate_bounds = coordinates.mapRectToItem(page, coordinates.boundingRect())
+        assert heading_bounds.top() == pytest.approx(0, abs=1)
+        assert 0 <= diagram_bounds.top() - heading_bounds.bottom() <= 12
+        assert 0 <= mode_bounds.top() - diagram_bounds.bottom() <= 42
+        assert 0 <= coordinate_bounds.top() - mode_bounds.bottom() <= 10
+        assert coordinate_bounds.bottom() == pytest.approx(page.height() - 2, abs=1)
+        assert diagram.width() == pytest.approx(page.width(), abs=1)
+        assert stage.width() / stage.height() == pytest.approx(1920 / 1080)
+        assert diagram.boundingRect().contains(stage.mapRectToItem(diagram, stage.boundingRect()))
+        for tick in stage.findChildren(QQuickItem, "captureAxisTick"):
+            if tick.isVisible():
+                assert diagram.boundingRect().contains(tick.mapRectToItem(diagram, tick.boundingRect()))
+        stage_widths.append(stage.width())
+
+    assert stage_widths[0] > 500
+    assert stage_widths[1] > stage_widths[0]
+    assert stage_widths[2] > stage_widths[1]
+    assert diagram.width() - stage_widths[2] < 55
+
+
+def test_dohna_capture_contains_a_portrait_display_and_keeps_the_small_region_clear(
+    dohna_workbench, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, controller, window, _path = dohna_workbench
+    monkeypatch.setattr(controller, "_selected_display_size", lambda: (1080, 1920))
+    controller.setCaptureRegion(40, 1700, 150, 45)
+    controller.setPage("CAPTURE")
+    diagram = item(window, "captureGeometrySurface")
+    stage = item(diagram, "captureGeometryStage")
+    selection = item(stage, "captureRegionPreview")
+    plate = item(diagram, "captureSizeReadoutPlate")
+    readout = item(plate, "captureSizeReadout")
+
+    for width, height in ((980, 700), (1360, 840), (1360, 1120)):
+        window.resize(width, height)
+        _wait_for_page_layout(window, diagram, app)
+        assert stage.width() / stage.height() == pytest.approx(1080 / 1920)
+        assert diagram.height() - stage.height() < 65
+        assert diagram.boundingRect().contains(stage.mapRectToItem(diagram, stage.boundingRect()))
+        assert readout.property("text") == "150 × 45 px"
+        plate_bounds = plate.mapRectToItem(diagram, plate.boundingRect())
+        region_bounds = selection.mapRectToItem(diagram, selection.boundingRect())
+        assert not plate_bounds.intersects(region_bounds)
 
 
 def test_dohna_capture_readout_keeps_small_and_edge_regions_visible(dohna_workbench) -> None:
