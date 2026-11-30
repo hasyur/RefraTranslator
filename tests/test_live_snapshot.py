@@ -39,7 +39,7 @@ class _Ocr:
 
 class _Overlay:
     def set_scene(self, _frame, _tracks) -> None:
-        pass
+        self.last_tracks = _tracks
 
 
 class _Control:
@@ -240,13 +240,10 @@ def test_runtime_snapshot_uses_published_tracks_and_latency_peaks(tmp_path) -> N
     assert restored.cache_hits == (CacheHit("原文", 4),)
 
 
-@pytest.mark.parametrize("frame_width", [800, 799])
-def test_runtime_snapshot_keeps_effective_frame_and_verified_capture_geometry(
-    tmp_path, frame_width,
-) -> None:
-    controller = _controller_with_profile(tmp_path)
+def _publish_translated_scene(controller: LiveController, frame_width: int = 800) -> None:
     controller._capture.region = (100, 200, 900, 500)
     controller._capture.output_size = (1920, 1080)
+    controller._observe_capture_geometry()
     update = controller._tracker.observe(
         (OcrText("局部原文", 0.9, ((10, 20), (110, 20), (110, 60), (10, 60))),),
         1.0,
@@ -257,16 +254,28 @@ def test_runtime_snapshot_keeps_effective_frame_and_verified_capture_geometry(
     controller._publish_scene(
         np.zeros((300, frame_width, 3), dtype=np.uint8), controller._tracker.visible_tracks
     )
-    controller._publish_scene(None, ())
-    # The save must use geometry from the published frame, even if another
-    # monitor or an equally sized capture offset is reported before shutdown.
+
+
+@pytest.mark.parametrize("frame_width", [800, 799])
+@pytest.mark.parametrize("detect_change_before_close", [False, True])
+def test_normal_close_keeps_last_published_geometry_after_capture_moves(
+    tmp_path, frame_width, detect_change_before_close,
+) -> None:
+    controller = _controller_with_profile(tmp_path)
+    _publish_translated_scene(controller, frame_width)
+    assert controller._overlay.last_tracks
+
+    # The new capture region has the same dimensions but a different origin.
     controller._capture.output_size = (2560, 1440)
     controller._capture.region = (300, 450, 1100, 750)
-    controller._save_last_run_snapshot()
-
-    restored = load_snapshot(controller._profile.directory)
+    if detect_change_before_close:
+        controller._collect_completed_work(advance_processing=False)
+        assert controller._overlay.last_tracks == ()
     controller.close()
 
+    restored = load_snapshot(controller._profile.directory)
+    assert controller._tracker.visible_tracks == ()
+    assert controller._overlay.last_tracks == ()
     assert restored is not None
     assert restored.entries[0].source_text == "局部原文"
     assert restored.canvas_size == (frame_width, 300)
@@ -274,6 +283,26 @@ def test_runtime_snapshot_keeps_effective_frame_and_verified_capture_geometry(
         SnapshotCaptureGeometry((1920, 1080), (100, 200, 900, 500))
         if frame_width == 800 else None
     )
+
+
+@pytest.mark.parametrize("end_attempt", ["reset", "invalidate", "fatal"])
+def test_abandoned_or_fatal_attempt_does_not_replace_the_previous_snapshot(
+    tmp_path, end_attempt,
+) -> None:
+    controller = _controller_with_profile(tmp_path)
+    previous = _snapshot("上次完整运行")
+    save_snapshot(controller._profile.directory, previous)
+    _publish_translated_scene(controller)
+
+    if end_attempt == "reset":
+        controller._reset_processing_attempt()
+    elif end_attempt == "invalidate":
+        controller._invalidate_mouse_dwell_request()
+    else:
+        controller._fatal("模拟采集异常")
+    controller.close()
+
+    assert load_snapshot(controller._profile.directory) == previous
 
 
 def test_runtime_snapshot_cache_top5_has_stable_tie_order(tmp_path) -> None:

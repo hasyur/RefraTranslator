@@ -773,9 +773,8 @@ class LiveController(
             self._active_ocr_cost = None
             self._active_ocr_latency_origin = None
 
-        self._last_effective_entries = ()
-        self._last_effective_canvas_size = None
-        self._last_effective_capture_geometry = None
+        # Normal shutdown can still save the last published scene with its
+        # original geometry while the live overlays await the next frame.
         self._overlay_geometry_pending = True
         self._overlay.set_scene(None, ())
         if self._browser_overlay is not None:
@@ -1002,6 +1001,8 @@ class LiveController(
         entries = self._entries_from_tracks(visible_tracks)
         if entries:
             self._last_effective_entries = entries
+            self._last_effective_canvas_size = None
+            self._last_effective_capture_geometry = None
             if frame is not None and frame.ndim >= 2:
                 height, width = frame.shape[:2]
                 if width > 0 and height > 0:
