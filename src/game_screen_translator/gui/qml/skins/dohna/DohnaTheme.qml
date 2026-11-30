@@ -53,6 +53,9 @@ QtObject {
     readonly property color innerPink: "#ff2589"
     readonly property color innerCyan: "#70eadb"
     readonly property string innerUiFont: "Microsoft YaHei UI"
+    readonly property bool impactAvailable: Qt.fontFamilies().includes("Impact")
+    readonly property string innerDisplayFont: impactAvailable ? "Impact" : "sans-serif"
+    readonly property int innerDisplayWeight: impactAvailable ? Font.Normal : Font.Black
 
     readonly property bool wrapUnavailableBadge: false
     readonly property int sliderTrackHeight: 8

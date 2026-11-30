@@ -2015,6 +2015,29 @@ def test_host_uses_light_native_hint_for_dohna_without_changing_saved_theme() ->
     host.shutdown()
 
 
+def test_workbench_registers_impact_from_windows_font_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    font = tmp_path / "Fonts" / "impact.ttf"
+    font.parent.mkdir()
+    font.touch()
+    monkeypatch.setenv("WINDIR", str(tmp_path))
+    monkeypatch.setattr(host_module, "_SYSTEM_DISPLAY_FONTS_CHECKED", False)
+    monkeypatch.setattr(host_module, "_REGISTERED_DISPLAY_FONT_IDS", [])
+    registered: list[Path] = []
+
+    def add_font(path: str) -> int:
+        registered.append(Path(path))
+        return 19
+
+    monkeypatch.setattr(host_module.QFontDatabase, "addApplicationFont", add_font)
+    with monkeypatch.context() as platform_override:
+        platform_override.setattr(host_module.sys, "platform", "win32")
+        host_module._register_optional_system_display_fonts()
+    assert registered == [font]
+    assert host_module._REGISTERED_DISPLAY_FONT_IDS == [19]
+
+
 @pytest.mark.parametrize("font_state", ["missing", "registration-fails"])
 def test_workbench_starts_when_optional_system_display_font_is_unavailable(
     tmp_path: Path,
@@ -2035,6 +2058,7 @@ def test_workbench_starts_when_optional_system_display_font_is_unavailable(
             "ARIALNI.TTF",
             "ARIALNBI.TTF",
             "ARIBLK.TTF",
+            "impact.ttf",
         ):
             (font_directory / filename).touch()
 

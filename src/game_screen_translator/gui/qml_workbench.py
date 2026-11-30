@@ -69,6 +69,7 @@ def _register_optional_system_display_fonts() -> None:
         "ARIALNI.TTF",
         "ARIALNBI.TTF",
         "ARIBLK.TTF",
+        "impact.ttf",
     ):
         font_path = font_directory / filename
         if not font_path.is_file():
