@@ -286,7 +286,7 @@ Item {
                         onLiveToggleRequested: root.appShell.requestLiveToggle()
                         onSaveRequested: root.appShell.saveAll()
                     }
-                    CapturePage {
+                    DohnaCapturePage {
                         objectName: dohnaTheme.active ? "capturePage" : ""
                         theme: dohnaTheme
                         appShell: root.appShell
@@ -295,7 +295,7 @@ Item {
                         pageMotionEnabled: root.pageMotionEnabled
                         onVisualAction: action => root.pulseVisualAction(action)
                     }
-                    OcrPage {
+                    DohnaOcrPage {
                         objectName: dohnaTheme.active ? "ocrPage" : ""
                         theme: dohnaTheme
                         appShell: root.appShell
@@ -304,7 +304,7 @@ Item {
                         pageMotionEnabled: root.pageMotionEnabled
                         onVisualAction: action => root.pulseVisualAction(action)
                     }
-                    TranslationPage {
+                    DohnaTranslationPage {
                         objectName: dohnaTheme.active ? "translationPage" : ""
                         theme: dohnaTheme
                         appShell: root.appShell

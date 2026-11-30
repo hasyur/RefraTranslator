@@ -582,8 +582,9 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
     assert backdrop is not None and backdrop.isVisible()
     print_surface = backdrop.findChild(QQuickItem, "dohnaPosterPrint")
     assert print_surface is not None and print_surface.isVisible()
-    capture_page = _find_quick_item(window, "capturePage")
-    assert capture_page is not None and capture_page.isVisible()
+    capture_diagram = _find_quick_item(window, "captureGeometrySurface")
+    capture_custom_action = _find_quick_item(window, "captureCustomAction")
+    assert all(item is not None and item.isVisible() for item in (capture_diagram, capture_custom_action))
 
     def opacity_chain(item: QQuickItem) -> list[QQuickItem]:
         chain = []
@@ -596,11 +597,12 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
         assert chain[-1] is page_content
         return chain
 
-    capture_chain = opacity_chain(capture_page)
+    capture_chains = [opacity_chain(item) for item in (capture_diagram, capture_custom_action)]
 
     def assert_opaque_capture_tree() -> None:
-        for item in capture_chain:
-            assert float(item.property("opacity")) == pytest.approx(1.0), item.objectName()
+        for chain in capture_chains:
+            for item in chain:
+                assert float(item.property("opacity")) == pytest.approx(1.0), item.objectName()
 
     assert_opaque_capture_tree()
     assert float(page_content.property("opacity")) == 1

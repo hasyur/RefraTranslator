@@ -152,7 +152,7 @@ Rectangle {
         text: root.displayWidth + " × " + root.displayHeight + " px"
         color: root.theme.innerMuted
         font.family: root.theme.monoFont
-        font.pixelSize: 11
+        font.pixelSize: 12
     }
 
     Text {
