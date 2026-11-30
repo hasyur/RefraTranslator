@@ -37,7 +37,7 @@ from game_screen_translator.gui.theme import (
 )
 from game_screen_translator.gui.workbench_controller import WorkbenchController
 from game_screen_translator.live.latency import LiveLatencyStats
-from game_screen_translator.live.snapshot import CacheHit, SnapshotEntry, new_snapshot, save_snapshot
+from game_screen_translator.live.snapshot import CacheHit, SnapshotCaptureGeometry, SnapshotEntry, new_snapshot, save_snapshot
 from game_screen_translator.profiles import (
     apply_profile_runtime_settings,
     create_game_profile,
@@ -1791,6 +1791,9 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
             ocr_peak_seconds=0.4,
             llm_peak_seconds=2.5,
             canvas_size=(800, 600),
+            capture_geometry=SnapshotCaptureGeometry(
+                screen_size=(1600, 900), region=(200, 100, 1000, 700),
+            ),
         ),
     )
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
@@ -1966,7 +1969,9 @@ def test_real_last_run_snapshot_renders_all_output_pages_in_minimum_window(
     assert _visible_text_items(dohna_translation, f"{controller.lastRunStatus} · 3 条译文")
 
     _click_quick_item(window, "navigationButton4")
-    _click_quick_item(window, "overlayLastRunTab")
+    canvas = _find_quick_item(window, "overlayCanvas")
+    assert canvas is not None
+    _wait_for_page_layout(window, canvas, app)
     dohna_entries = _find_quick_items(window, "overlayLastRunEntry")
     assert len(dohna_entries) == 3
     assert all(entry.isVisible() and entry.width() > 0 and entry.height() > 0 for entry in dohna_entries)
@@ -2439,6 +2444,9 @@ def test_real_overlay_snapshot_keeps_portrait_canvas_contain_fit(
             ocr_peak_seconds=None,
             llm_peak_seconds=None,
             canvas_size=(600, 1200),
+            capture_geometry=SnapshotCaptureGeometry(
+                screen_size=(600, 1200), region=(0, 0, 600, 1200),
+            ),
         ),
     )
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
@@ -2450,13 +2458,6 @@ def test_real_overlay_snapshot_keeps_portrait_canvas_contain_fit(
     assert window is not None
     controller.setPage("OVERLAY")
     app.processEvents()
-    if skin == SKIN_DOHNA:
-        tab = _find_quick_item(window, "overlayLastRunTab")
-        assert tab is not None
-        _wait_for_page_layout(window, tab, app)
-        point = tab.mapToScene(QPointF(tab.width() / 2, tab.height() / 2))
-        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=point.toPoint())
-        app.processEvents()
     canvas_item = _find_quick_item(window, "overlayLastRunCanvas")
     drawn_canvas = _find_quick_item(window, "overlayCanvas")
     assert canvas_item is not None
@@ -2465,6 +2466,10 @@ def test_real_overlay_snapshot_keeps_portrait_canvas_contain_fit(
     assert float(drawn_canvas.property("width")) <= float(canvas_item.property("width"))
     assert float(drawn_canvas.property("height")) <= float(canvas_item.property("height"))
     assert float(drawn_canvas.property("height")) > float(drawn_canvas.property("width"))
+    if skin == SKIN_DOHNA:
+        assert drawn_canvas.width() / drawn_canvas.height() == pytest.approx(0.5)
+        source = _find_quick_item(window, "overlayPreviewSource")
+        assert source is not None and "历史屏幕 600 × 1200" in source.property("text")
     host.shutdown()
 
 
