@@ -219,6 +219,74 @@ def test_dohna_overlay_keeps_real_boxes_on_fitted_screen_without_covering_exampl
         host.shutdown()
 
 
+@pytest.mark.parametrize("small_first", [True, False], ids=["small-first", "large-first"])
+def test_dohna_overlay_draws_enclosed_small_outline_over_full_mask_regardless_of_order(
+    tmp_path: Path, small_first: bool,
+) -> None:
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    profile = create_game_profile(config_path, load_config(config_path), "layering")
+    screen = (2560, 1440)
+    small = SnapshotEntry("small", 0, "small", "small", 0.9, (850, 900, 853, 903))
+    large = SnapshotEntry("normal", 1, "normal", "normal", 0.9, (400, 780, 1620, 1100))
+    save_snapshot(
+        profile.directory,
+        new_snapshot(
+            (small, large) if small_first else (large, small),
+            (),
+            ocr_peak_seconds=None,
+            llm_peak_seconds=None,
+            canvas_size=screen,
+            capture_geometry=SnapshotCaptureGeometry(screen_size=screen, region=(0, 0, *screen)),
+        ),
+    )
+    controller, host = _host_for_page(config_path, "OVERLAY")
+    try:
+        window = host.window
+        assert window is not None
+        app = _application()
+        canvas = _item(window, "overlayCanvas")
+        _wait_for_page_layout(window, canvas, app)
+        controller.setOverlayOpacity(1)
+        controller.setOverlayTextColor(QColor("#ffffff"))
+        window.update()
+        QTest.qWait(85)
+
+        frames = _find_quick_items(canvas, "overlayLastRunEntry")
+        assert len(frames) == 2
+        tiny, readable = sorted(frames, key=lambda frame: frame.width() * frame.height())
+        tiny_rect = tiny.mapRectToScene(tiny.boundingRect())
+        assert tiny_rect.width() == pytest.approx(1) and tiny_rect.height() == pytest.approx(1)
+        assert readable.mapRectToScene(readable.boundingRect()).contains(tiny_rect)
+        assert readable.property("maskOpacity") == 1
+        assert not _item(window, "overlaySampleSubtitle").isVisible()
+        visible_labels = [label for label in _find_quick_items(canvas, "overlayHistorySubtitle")
+                          if label.isVisible()]
+        assert len(visible_labels) == 1 and visible_labels[0].property("text") == "normal"
+
+        image = window.grabWindow()
+        assert not image.isNull()
+        assert image.save(str(tmp_path / "overlapping-100-percent-mask.png"))
+        scale = image.width() / window.width()
+        center = tiny_rect.center()
+        px, py = round(center.x() * scale), round(center.y() * scale)
+        nearby = [image.pixelColor(x, y) for x in range(px - 2, px + 3) for y in range(py - 2, py + 3)]
+        assert any(pixel == QColor("#000000") for pixel in nearby)
+        assert any(pixel.red() > 160 and pixel.red() - pixel.green() > 65 for pixel in nearby), (
+            [pixel.name() for pixel in nearby]
+        )
+
+        label_rect = visible_labels[0].mapRectToScene(visible_labels[0].boundingRect())
+        label_pixels = (
+            image.pixelColor(x, y)
+            for x in range(round(label_rect.left() * scale), round(label_rect.right() * scale))
+            for y in range(round(label_rect.top() * scale), round(label_rect.bottom() * scale))
+        )
+        assert any(pixel == QColor("#ffffff") for pixel in label_pixels)
+    finally:
+        host.shutdown()
+
+
 def test_dohna_corrections_table_edits_validates_and_persists_real_rows(tmp_path: Path) -> None:
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
