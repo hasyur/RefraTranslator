@@ -748,6 +748,7 @@ Item {
                                 workbench: root.boundWorkbench
                                 skinPresented: root.skinPresented
                                 navigationPages: root.homeNavigation
+                                preferencesBackdrop: root
                                 preferencesEntry: () => sharedNavigationRepeater.itemAt(root.homeNavigation.length - 1)?.button
                             }
                             CapturePage {

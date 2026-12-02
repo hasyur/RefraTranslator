@@ -12,6 +12,7 @@ Item {
     required property var appShell
     property bool skinPresented: false
     required property var navigationPages
+    required property Item preferencesBackdrop
     required property var preferencesEntry
     readonly property real artScale: Math.min(width / 1551, height / 1014)
     readonly property int summaryFontSize: Math.max(14, Math.round(21 * artScale))
@@ -115,6 +116,7 @@ Item {
 
     PreferencesDialog {
         id: refraPreferencesDialog
+        backdropSource: root.preferencesBackdrop
         theme: root.theme
         workbench: root.workbench
         appShell: root.appShell

@@ -14,6 +14,7 @@ Popup {
     required property color shadeColor
     required property Item initialFocus
     required property var settings
+    property url backdropImage: ""
     property bool handingOffRecording: false
     readonly property bool recording: appShell.hotkeyRecording
 
@@ -26,7 +27,16 @@ Popup {
     closePolicy: recording ? Popup.CloseOnPressOutside
                            : Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    Overlay.modal: Rectangle { color: root.shadeColor }
+    Overlay.modal: Item {
+        Image {
+            anchors.fill: parent
+            source: root.backdropImage
+            smooth: true
+            visible: status === Image.Ready
+            cache: false
+        }
+        Rectangle { anchors.fill: parent; color: root.shadeColor }
+    }
 
     onOpened: {
         if (recording)

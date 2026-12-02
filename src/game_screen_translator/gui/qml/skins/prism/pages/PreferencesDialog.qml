@@ -9,6 +9,8 @@ import "../../../shared" as Shared
 Shared.WorkbenchPreferences {
     id: root
 
+    required property Item backdropSource
+    property int backdropRevision: 0
     readonly property bool dark: theme.dark
     readonly property bool compact: parent ? parent.width <= 1020 : false
     readonly property color panelColor: dark ? "#101c34" : "#f7faff"
@@ -25,6 +27,38 @@ Shared.WorkbenchPreferences {
     height: 536
     initialFocus: dismiss
     settings: settingsPanel
+
+    onOpened: Qt.callLater(captureBackdrop)
+    onClosed: {
+        backdropRevision++
+        backdropImage = ""
+    }
+    onDarkChanged: {
+        backdropRevision++
+        backdropImage = ""
+        if (opened)
+            Qt.callLater(captureBackdrop)
+    }
+
+    // Capture only the workbench, below the popup's window overlay.
+    function captureBackdrop() {
+        if (!opened || !backdropSource.visible || backdropSource.width < 1 || backdropSource.height < 1)
+            return
+        const revision = ++backdropRevision
+        const thumbnail = Qt.size(Math.ceil(backdropSource.width / 3),
+                                  Math.ceil(backdropSource.height / 3))
+        backdropSource.grabToImage(function(result) {
+            if (root.opened && revision === root.backdropRevision)
+                root.backdropImage = result.url
+        }, thumbnail)
+    }
+
+    Connections {
+        enabled: root.opened
+        target: root.backdropSource
+        function onWidthChanged() { Qt.callLater(root.captureBackdrop) }
+        function onHeightChanged() { Qt.callLater(root.captureBackdrop) }
+    }
 
     background: Rectangle {
         color: root.panelColor
