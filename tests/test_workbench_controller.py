@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -28,6 +29,7 @@ from game_screen_translator.branding import (
 from game_screen_translator.capture_region import FULL_SCREEN_REGION, pixels_to_region_ratio
 from game_screen_translator.config import load_config
 from game_screen_translator.domain import GlossaryEntry
+from game_screen_translator.gui import runtime
 from game_screen_translator.gui import workbench_controller as controller_module
 from game_screen_translator.gui.theme import (
     HOTKEY_BEHAVIOR_TOGGLE_SHOW,
@@ -432,6 +434,79 @@ def test_controller_restores_startup_entry_when_preferences_save_fails(
     assert controller.startWithWindows is False
     assert errors == [("保存开机启动设置失败", "disk full")]
     controller.shutdown()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires the Windows registry")
+@pytest.mark.parametrize(
+    "previous_entry", (None, "previous startup command"), ids=("absent", "existing"),
+)
+def test_controller_startup_settings_transaction_uses_real_winreg(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    previous_entry: str | None,
+) -> None:
+    import winreg
+
+    registry_path = rf"Software\RefraTranslator Startup Test {uuid4().hex}"
+    monkeypatch.setattr(runtime, "STARTUP_REGISTRY_PATH", registry_path)
+    try:
+        key = winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, registry_path, 0, winreg.KEY_SET_VALUE)
+    except PermissionError as error:
+        pytest.skip(f"cannot create an isolated Windows test registry key: {error}")
+
+    controller = None
+    try:
+        with key:
+            if previous_entry is not None:
+                winreg.SetValueEx(key, runtime.STARTUP_VALUE_NAME, 0, winreg.REG_SZ, previous_entry)
+        controller, config_path = _controller_with_profile(tmp_path)
+        errors: list[tuple[str, str]] = []
+        controller.errorRaised.connect(lambda title, message: errors.append((title, message)))
+
+        def fail_to_save(*_args, **_kwargs) -> None:
+            raise OSError("disk full")
+
+        with monkeypatch.context() as broken_save:
+            broken_save.setattr(controller_module, "save_gui_preferences", fail_to_save)
+            controller.setStartWithWindows(True)
+
+        assert errors == [("保存开机启动设置失败", "disk full")]
+        assert runtime.startup_entry() == previous_entry
+        assert controller.startWithWindows is False
+        assert load_gui_preferences(config_path).start_with_windows is False
+
+        controller.setStartWithWindows(True)
+        assert controller.startWithWindows is True
+        assert load_gui_preferences(config_path).start_with_windows is True
+        assert runtime.startup_entry() == runtime.startup_command(tmp_path)
+
+        controller.setStartWithWindows(False)
+        assert runtime.set_startup_enabled(tmp_path, False) is None
+        assert controller.startWithWindows is False
+        assert load_gui_preferences(config_path).start_with_windows is False
+        assert runtime.startup_entry() is None
+
+        # A real read-only Windows handle forces WinReg to raise a write error.
+        with monkeypatch.context() as denied_write:
+            denied_write.setattr(
+                winreg,
+                "CreateKeyEx",
+                lambda hive, path, _reserved, _access: winreg.OpenKey(hive, path),
+            )
+            controller.setStartWithWindows(True)
+
+        assert len(errors) == 2
+        assert errors[-1][0] == "保存开机启动设置失败"
+        assert errors[-1][1].startswith("开启开机启动失败：")
+        assert controller.startWithWindows is False
+        assert load_gui_preferences(config_path).start_with_windows is False
+        assert runtime.startup_entry() is None
+    finally:
+        try:
+            if controller is not None:
+                controller.shutdown()
+        finally:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, registry_path)
 
 
 def test_controller_reads_shared_finished_latency_log_on_refresh_and_profile_switch(

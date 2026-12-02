@@ -35,14 +35,6 @@ def test_startup_registry_round_trip_uses_the_project_command(
         def __exit__(self, *_args) -> None:
             return None
 
-        def SetValueEx(self, name, _reserved, _kind, value):  # noqa: N802
-            self.values[name] = value
-
-        def DeleteValue(self, name):  # noqa: N802
-            if name not in self.values:
-                raise FileNotFoundError(name)
-            del self.values[name]
-
     values: dict[str, str] = {}
 
     class Winreg:
@@ -56,13 +48,24 @@ def test_startup_registry_round_trip_uses_the_project_command(
 
         @staticmethod
         def OpenKey(*_args):  # noqa: N802
-            if not values:
-                raise FileNotFoundError
             return Key(values)
 
         @staticmethod
         def QueryValueEx(key, name):  # noqa: N802
-            return key.values[name], 1
+            if name not in key.values:
+                raise FileNotFoundError(name)
+            return key.values[name], Winreg.REG_SZ
+
+        @staticmethod
+        def SetValueEx(key, name, _reserved, kind, value):  # noqa: N802
+            assert kind == Winreg.REG_SZ
+            key.values[name] = value
+
+        @staticmethod
+        def DeleteValue(key, name):  # noqa: N802
+            if name not in key.values:
+                raise FileNotFoundError(name)
+            del key.values[name]
 
     monkeypatch.setattr(runtime.sys, "platform", "win32")
     monkeypatch.setattr(runtime, "_load_winreg", lambda: Winreg)
@@ -73,8 +76,15 @@ def test_startup_registry_round_trip_uses_the_project_command(
     assert runtime.startup_enabled(tmp_path)
 
     runtime.set_startup_enabled(tmp_path, False)
+    runtime.set_startup_enabled(tmp_path, False)
     assert not values
     assert not runtime.startup_enabled(tmp_path)
+
+    runtime.restore_startup_entry("previous command")
+    assert runtime.startup_entry() == "previous command"
+    runtime.restore_startup_entry(None)
+    runtime.restore_startup_entry(None)
+    assert runtime.startup_entry() is None
 
 
 def test_single_instance_guard_is_releasable_outside_windows(

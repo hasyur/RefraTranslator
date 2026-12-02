@@ -212,11 +212,11 @@ def restore_startup_entry(value: str | None) -> None:
         ) as key:
             if value is None:
                 try:
-                    key.DeleteValue(STARTUP_VALUE_NAME)
+                    winreg.DeleteValue(key, STARTUP_VALUE_NAME)
                 except FileNotFoundError:
                     pass
             else:
-                key.SetValueEx(STARTUP_VALUE_NAME, 0, winreg.REG_SZ, value)
+                winreg.SetValueEx(key, STARTUP_VALUE_NAME, 0, winreg.REG_SZ, value)
     except OSError as exc:
         raise GuiRuntimeError(f"恢复开机启动设置失败：{exc}") from exc
 
@@ -234,10 +234,10 @@ def set_startup_enabled(project_root: Path, enabled: bool) -> str | None:
         ) as key:
             if enabled:
                 command = startup_command(project_root)
-                key.SetValueEx(STARTUP_VALUE_NAME, 0, winreg.REG_SZ, command)
+                winreg.SetValueEx(key, STARTUP_VALUE_NAME, 0, winreg.REG_SZ, command)
                 return command
             try:
-                key.DeleteValue(STARTUP_VALUE_NAME)
+                winreg.DeleteValue(key, STARTUP_VALUE_NAME)
             except FileNotFoundError:
                 pass
     except OSError as exc:
