@@ -748,6 +748,7 @@ Item {
                                 workbench: root.boundWorkbench
                                 skinPresented: root.skinPresented
                                 navigationPages: root.homeNavigation
+                                preferencesEntry: () => sharedNavigationRepeater.itemAt(root.homeNavigation.length - 1)?.button
                             }
                             CapturePage {
                                 id: capturePage
@@ -908,6 +909,7 @@ Item {
             model: root.homeNavigation
 
             PrismNavigationMotion {
+                id: navigationMotion
                 required property int index
                 required property var modelData
                 readonly property bool opensPreferences: modelData === "PREFERENCES"
@@ -936,7 +938,7 @@ Item {
                 z: selected ? 2 : 1
                 onClicked: {
                     if (opensPreferences)
-                        homePage.openPreferences()
+                        homePage.openPreferences(navigationMotion.button)
                     else
                         root.boundWorkbench.setPage(String(modelData))
                 }

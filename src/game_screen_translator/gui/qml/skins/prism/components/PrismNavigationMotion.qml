@@ -8,6 +8,7 @@ Item {
 
     required property var theme
     property string motionObjectName: "prismNavigationMotion"
+    readonly property alias button: navigationButton
     property string buttonObjectName: ""
     property string text: ""
     property string subtitle: ""
@@ -109,6 +110,7 @@ Item {
     onTargetTiltChanged: retargetTilt()
 
     PrismButton {
+        id: navigationButton
         objectName: root.theme.active ? (root.buttonObjectName) : ""
         anchors.fill: parent
         theme: root.theme

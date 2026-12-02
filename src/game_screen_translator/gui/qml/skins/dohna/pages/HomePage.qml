@@ -3,7 +3,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Shapes
 import "../components"
-import "../../../shared" as Shared
 
 Item {
     id: root
@@ -17,6 +16,7 @@ Item {
     property string pendingMenuAction: ""
     property real menuProgress: 0
     property Item preferencesFocusReturn: null
+    property bool preferencesKeyboardFocus: false
     readonly property bool homePageSelected: root.workbench.currentPage === "HOME"
     readonly property bool reducedMenuMotion: root.workbench.reducedMotion
     readonly property bool menuInteractive: root.skinPresented && root.homePageSelected
@@ -27,21 +27,8 @@ Item {
     readonly property real menuAngleRadians: menuAngle * Math.PI / 180
     readonly property string homeVariant: root.appShell.dohnaHomeVariant || "normal"
     readonly property bool compactOverview: height < 580
-    readonly property var themeValues: ["system", "dark", "light"]
-    readonly property var skinValues: ["prism", "dohna"]
-    readonly property var hotkeyBehaviorValues: ["start_only", "toggle", "toggle_show"]
-    readonly property var hotkeyBehaviorLabels: ["仅启动", "启动 / 停止翻译", "启动 / 停止并打开 GUI"]
-    readonly property bool hotkeyRecording: appShell.hotkeyRecording
     signal liveToggleRequested()
     signal saveRequested()
-
-    function resumeHotkeyCapture() {
-        if (!root.hotkeyRecording || !root.skinPresented
-                || root.workbench.currentPage !== "HOME")
-            return
-        refraPreferencesDialog.open()
-        Qt.callLater(function() { refraHotkeyField.forceActiveFocus() })
-    }
 
     onSkinPresentedChanged: {
         if (!skinPresented) {
@@ -51,8 +38,11 @@ Item {
                 menuProgress = homePageSelected ? 0 : 1
                 preferencesFocusReturn = null
             }
-        } else if (hotkeyRecording) {
-            Qt.callLater(resumeHotkeyCapture)
+        } else if (homePageSelected && appShell.hotkeyRecording) {
+            Qt.callLater(function() {
+                if (root.skinPresented && root.homePageSelected && root.appShell.hotkeyRecording)
+                    refraPreferencesDialog.open()
+            })
         }
     }
 
@@ -82,76 +72,6 @@ Item {
     }
 
     Component.onCompleted: menuProgress = homePageSelected ? 0 : 1
-
-    function hotkeyKeyName(key) {
-        if (key >= Qt.Key_A && key <= Qt.Key_Z)
-            return String.fromCharCode(key)
-        if (key >= Qt.Key_0 && key <= Qt.Key_9)
-            return String.fromCharCode(key)
-        if (key >= Qt.Key_F1 && key <= Qt.Key_F24)
-            return "F" + (key - Qt.Key_F1 + 1)
-        if (key === Qt.Key_Space)
-            return "Space"
-        if (key === Qt.Key_Tab || key === Qt.Key_Backtab)
-            return "Tab"
-        if (key === Qt.Key_Return || key === Qt.Key_Enter)
-            return "Enter"
-        if (key === Qt.Key_Backspace)
-            return "Backspace"
-        if (key === Qt.Key_Escape
-                || key === Qt.Key_Control || key === Qt.Key_Alt
-                || key === Qt.Key_Shift || key === Qt.Key_Meta)
-            return ""
-        if (key === Qt.Key_Insert)
-            return "Insert"
-        if (key === Qt.Key_Delete)
-            return "Delete"
-        if (key === Qt.Key_Home)
-            return "Home"
-        if (key === Qt.Key_End)
-            return "End"
-        if (key === Qt.Key_PageUp)
-            return "PageUp"
-        if (key === Qt.Key_PageDown)
-            return "PageDown"
-        if (key === Qt.Key_Left)
-            return "Left"
-        if (key === Qt.Key_Right)
-            return "Right"
-        if (key === Qt.Key_Up)
-            return "Up"
-        if (key === Qt.Key_Down)
-            return "Down"
-        return ""
-    }
-
-    function recordHotkey(event) {
-        if (!root.hotkeyRecording)
-            return
-        event.accepted = true
-        if (event.isAutoRepeat)
-            return
-        if (event.key === Qt.Key_Escape) {
-            root.appShell.setHotkeyRecording(false)
-            return
-        }
-        var keyName = root.hotkeyKeyName(event.key)
-        if (keyName.length === 0)
-            return
-        var modifiers = []
-        if ((event.modifiers & Qt.ControlModifier) !== 0)
-            modifiers.push("Ctrl")
-        if ((event.modifiers & Qt.AltModifier) !== 0)
-            modifiers.push("Alt")
-        if ((event.modifiers & Qt.ShiftModifier) !== 0)
-            modifiers.push("Shift")
-        if ((event.modifiers & Qt.MetaModifier) !== 0)
-            modifiers.push("Win")
-        if (modifiers.length === 0)
-            return
-        root.appShell.setHotkeyRecording(false)
-        root.workbench.setHotkey(modifiers.join("+") + "+" + keyName)
-    }
 
     PrismDialog {
         id: createProfileDialog
@@ -221,197 +141,23 @@ Item {
         onAccepted: root.workbench.deleteProfileById(profileId)
     }
 
-    PrismDialog {
+    PreferencesDialog {
         id: refraPreferencesDialog
-        property bool preserveHotkeyRecording: false
-        objectName: root.theme.active ? ("refraPreferencesDialog") : ""
-        surfaceName: "refraPreferencesDialog"
         theme: root.theme
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        title: "工作台偏好"
-        acceptText: "完成"
-        showRejectButton: false
-        width: Math.min(650, root.width - 54)
+        workbench: root.workbench
+        appShell: root.appShell
 
-        ScrollView {
-            objectName: root.theme.active ? ("refraPreferencesScroll") : ""
-            Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(470, root.height - 280)
-            clip: true
-            ScrollBar.vertical: Shared.PrismScrollBar { theme: root.theme }
-
-            ColumnLayout {
-                width: parent.width
-                spacing: 12
-
-                SectionHeader {
-                    theme: root.theme
-                    title: "外观"
-                    meta: "APPEARANCE"
-                    Layout.fillWidth: true
-                }
-                PrismComboBox {
-                    objectName: root.theme.active ? ("refraHomeSkinSelector") : ""
-                    theme: root.theme
-                    accessibleName: "界面皮肤"
-                    settingDescription: "选择工作台的视觉皮肤；Dohna 使用固定的明亮配色。"
-                    settingKey: "home-skin"
-                    model: ["Prism", "Dohna"]
-                    currentIndex: root.workbench.skinPreference === "dohna" ? 1 : 0
-                    Layout.fillWidth: true
-                    onActivated: index => {
-                        const selectedSkin = index === 1 ? "dohna" : "prism"
-                        refraPreferencesDialog.preserveHotkeyRecording =
-                                root.hotkeyRecording && root.workbench.skinPreference !== selectedSkin
-                        root.workbench.setSkin(selectedSkin)
-                        refraPreferencesDialog.close()
-                    }
-                }
-                PrismComboBox {
-                    objectName: root.theme.active ? ("refraHomeThemeSelector") : ""
-                    theme: root.theme
-                    accessibleName: "界面主题"
-                    settingDescription: "选择工作台使用的颜色主题。"
-                    settingKey: "home-theme"
-                    model: ["跟随系统", "深色", "浅色"]
-                    currentIndex: Math.max(0, root.themeValues.indexOf(root.workbench.themePreference))
-                    enabled: root.workbench.skinPreference !== "dohna"
-                    Layout.fillWidth: true
-                    onActivated: index => {
-                        if (index >= 0 && index < root.themeValues.length)
-                            root.workbench.setTheme(root.themeValues[index])
-                        refraPreferencesDialog.close()
-                    }
-                }
-                PrismToggle {
-                    objectName: root.theme.active ? ("refraHomeReducedMotionToggle") : ""
-                    theme: root.theme
-                    text: "减少界面动效"
-                    settingDescription: "减少页面切换和反馈动画。"
-                    settingKey: "home-motion"
-                    checked: root.workbench.reducedMotion
-                    Layout.fillWidth: true
-                    onToggled: root.workbench.setReducedMotion(checked)
-                }
-                PrismToggle {
-                    objectName: root.theme.active ? ("refraHomeStartupToggle") : ""
-                    theme: root.theme
-                    text: "开机自启动"
-                    settingDescription: "Windows 登录后静默启动 RefraTranslator，并在系统托盘驻留。"
-                    settingKey: "home-startup"
-                    checked: root.workbench.startWithWindows
-                    Layout.fillWidth: true
-                    onToggled: root.workbench.setStartWithWindows(checked)
-                }
-
-                SectionHeader {
-                    theme: root.theme
-                    title: "全局快捷键"
-                    meta: "HOTKEY"
-                    Layout.fillWidth: true
-                    Layout.topMargin: 6
-                }
-                Item {
-                    id: refraHotkeyField
-                    objectName: root.theme.active ? ("refraHotkeyField") : ""
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    focus: root.hotkeyRecording
-                    activeFocusOnTab: true
-                    Accessible.name: "全局翻译快捷键"
-                    Keys.onPressed: event => root.recordHotkey(event)
-                    Rectangle {
-                        anchors.fill: parent
-                        color: root.theme.inputSurface
-                        border.color: refraHotkeyField.activeFocus ? root.theme.selectionEdge : root.theme.lineStrong
-                        border.width: refraHotkeyField.activeFocus ? 2 : 1
-                        Text {
-                            objectName: root.theme.active ? ("refraHotkeyDisplay") : ""
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            text: root.workbench.hotkeyPreference
-                            color: root.theme.text
-                            font.family: root.theme.uiFontFor(text)
-                            font.pixelSize: 15
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                    }
-                    Shared.SettingHint {
-                        theme: root.theme
-                        target: refraHotkeyField
-                        description: "按住 Ctrl、Alt、Shift 或 Win 中的至少一个，再按另一个键，例如 Ctrl+Alt+T。"
-                        settingKey: "home-hotkey"
-                    }
-                }
-                PrismComboBox {
-                    objectName: root.theme.active ? ("refraHotkeyBehaviorSelector") : ""
-                    theme: root.theme
-                    accessibleName: "快捷键行为"
-                    settingDescription: "选择翻译已经运行时再次按下全局快捷键的处理方式。"
-                    settingKey: "home-hotkey-behavior"
-                    model: root.hotkeyBehaviorLabels
-                    currentIndex: Math.max(0, root.hotkeyBehaviorValues.indexOf(root.workbench.hotkeyBehaviorPreference))
-                    Layout.fillWidth: true
-                    onActivated: index => {
-                        if (index >= 0 && index < root.hotkeyBehaviorValues.length)
-                            root.workbench.setHotkeyBehavior(root.hotkeyBehaviorValues[index])
-                    }
-                }
-                Text {
-                    objectName: root.theme.active ? ("refraHotkeyRecordingHint") : ""
-                    visible: root.hotkeyRecording
-                    text: "正在录制：按住 Ctrl、Alt、Shift 或 Win，再按另一个键；Esc 取消"
-                    color: root.theme.amber
-                    font.family: root.theme.uiFontFor(text)
-                    font.pixelSize: 13
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    PrismButton {
-                        objectName: root.theme.active ? ("refraHotkeyRecordButton") : ""
-                        theme: root.theme
-                        primary: root.hotkeyRecording
-                        text: root.hotkeyRecording ? "按下组合键…" : "录制快捷键"
-                        Layout.fillWidth: true
-                        onClicked: {
-                            root.appShell.setHotkeyRecording(true)
-                            refraHotkeyField.forceActiveFocus()
-                        }
-                    }
-                    PrismButton {
-                        objectName: root.theme.active ? ("refraHotkeyDefaultButton") : ""
-                        theme: root.theme
-                        text: "恢复默认"
-                        Layout.fillWidth: true
-                        onClicked: {
-                            root.appShell.setHotkeyRecording(false)
-                            root.workbench.setHotkey("Ctrl+Alt+T")
-                        }
-                    }
-                }
-            }
-        }
-        onOpened: {
-            if (root.hotkeyRecording)
-                Qt.callLater(function() { refraHotkeyField.forceActiveFocus() })
-        }
         onClosed: {
+            if (!root.skinPresented)
+                root.preferencesFocusReturn = null
+            else if (!root.preferencesFocusReturn)
+                root.preferencesFocusReturn = rightMenu.itemAt(rightMenu.count - 1)?.actionButton ?? null
             if (root.homePageSelected)
                 root.restoreMenus()
-            if (preserveHotkeyRecording) {
-                preserveHotkeyRecording = false
-                return
-            }
-            root.appShell.setHotkeyRecording(false)
+            if (root.menuInteractive && root.preferencesFocusReturn)
+                Qt.callLater(root.restorePreferencesFocus)
         }
     }
-
-
 
     function completeMenuAction() {
         const action = root.pendingMenuAction
@@ -428,8 +174,10 @@ Item {
     function requestMenuAction(action, source) {
         if (!root.menuInteractive)
             return
-        if (action === "preferences" && source.visualFocus)
+        if (action === "preferences") {
             root.preferencesFocusReturn = source
+            root.preferencesKeyboardFocus = source.visualFocus
+        }
         root.pendingMenuAction = action
         if (root.reducedMenuMotion) {
             root.completeMenuAction()
@@ -454,10 +202,11 @@ Item {
     function restorePreferencesFocus() {
         const button = root.preferencesFocusReturn
         if (root.menuInteractive && button) {
-            button.forceActiveFocus(Qt.TabFocusReason)
+            const reason = root.preferencesKeyboardFocus ? Qt.TabFocusReason : Qt.MouseFocusReason
+            button.forceActiveFocus(reason)
             // Popup can return focus itself before forceActiveFocus runs.
-            if (button.activeFocus && !button.visualFocus)
-                button.focusReason = Qt.TabFocusReason
+            if (button.activeFocus && button.focusReason !== reason)
+                button.focusReason = reason
             root.preferencesFocusReturn = null
         }
     }
@@ -485,6 +234,7 @@ Item {
     component MenuStrip: Item {
         id: strip
 
+        readonly property alias actionButton: button
         required property string menuKey
         required property string label
         required property bool themeActive
@@ -635,6 +385,7 @@ Item {
             enabled: root.menuInteractive
 
             Repeater {
+                id: rightMenu
                 model: [
                     { key: "cache", action: "CACHE", label: "翻译缓存" },
                     { key: "settings", action: "SETTINGS", label: "高级设置" },
