@@ -56,6 +56,7 @@ from ._support import (
     _quick_popup,
     _real_home_hotkey_host,
     _scroll_control_into_view,
+    _wait_for_page_layout,
     _write_config,
 )
 
@@ -552,34 +553,52 @@ def test_trigger_selector_has_three_modes_and_only_mouse_shows_wait_control(
         host.shutdown()
 
 
-def _begin_home_hotkey_recording(window: QQuickWindow) -> tuple[QObject, QObject]:
-    preferences_button = _find_quick_item(window, "refraDarkPreferencesButton")
+def _open_home_preferences(window: QQuickWindow, skin: str) -> QObject:
+    button_name = (
+        "dohnaHomeMenuButton_preferences"
+        if skin == SKIN_DOHNA
+        else "refraDarkPreferencesButton"
+    )
+    preferences_button = _find_quick_item(window, button_name)
+    assert preferences_button is not None and preferences_button.isVisible()
+    assert QMetaObject.invokeMethod(preferences_button, "click") is True
+    QCoreApplication.processEvents()
     dialog = window.findChild(QObject, "refraPreferencesDialog")
-    assert preferences_button is not None
-    assert dialog is not None
-    if dialog.property("visible") is not True:
-        assert QMetaObject.invokeMethod(preferences_button, "click") is True
-        QCoreApplication.processEvents()
+    assert dialog is not None and dialog.property("visible") is True
+    return dialog
+
+
+def _begin_home_hotkey_recording(
+    window: QQuickWindow,
+    skin: str = SKIN_PRISM,
+) -> tuple[QObject, QObject]:
+    dialog = window.findChild(QObject, "refraPreferencesDialog")
+    if dialog is None or not dialog.property("visible"):
+        dialog = _open_home_preferences(window, skin)
     assert dialog.property("visible") is True
 
-    record_button = window.findChild(QObject, "refraHotkeyRecordButton")
+    record_button = _find_quick_item(window, "refraHotkeyRecordButton")
     recording_hint = window.findChild(QObject, "refraHotkeyRecordingHint")
     assert record_button is not None
     assert recording_hint is not None
-    assert QMetaObject.invokeMethod(record_button, "click") is True
+    _wait_for_page_layout(window, record_button, _application())
+    center = record_button.mapToScene(record_button.boundingRect().center()).toPoint()
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
     QCoreApplication.processEvents()
     assert recording_hint.property("visible") is True
-    assert recording_hint.property("text") == (
-        "正在录制：按住 Ctrl、Alt、Shift 或 Win，再按另一个键；Esc 取消"
-    )
-    assert record_button.property("text") == "按下组合键…"
+    assert recording_hint.property("text") == "按下组合键 · Esc 取消"
+    assert record_button.property("text") == "录制快捷键"
     return record_button, recording_hint
 
 
+@pytest.mark.parametrize("skin", (SKIN_PRISM, SKIN_DOHNA))
 def test_home_hotkey_recording_normalizes_and_escape_cancels(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    skin: str,
 ) -> None:
-    app, controller, host, window = _real_home_hotkey_host(tmp_path)
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app, controller, host, window = _real_home_hotkey_host(tmp_path, skin=skin)
     field = window.findChild(QObject, "refraHotkeyField")
     display = window.findChild(QObject, "refraHotkeyDisplay")
     assert field is not None
@@ -590,7 +609,17 @@ def test_home_hotkey_recording_normalizes_and_escape_cancels(
         assert hint.property("description") == (
             "按住 Ctrl、Alt、Shift 或 Win 中的至少一个，再按另一个键，例如 Ctrl+Alt+T。"
         )
-        record_button, recording_hint = _begin_home_hotkey_recording(window)
+
+        def assert_visible_keycaps(keys: tuple[str, ...]) -> None:
+            for index, key in enumerate(keys):
+                cap = _find_quick_item(window, f"refraHotkeyKeycap{index}")
+                assert cap is not None and cap.isVisible()
+                assert cap.property("text") == key
+
+        record_button, recording_hint = _begin_home_hotkey_recording(window, skin)
+        assert field.property("activeFocus") is True
+        first_cap = _find_quick_item(window, "refraHotkeyKeycap0")
+        assert first_cap is None or not first_cap.isVisible()
         QTest.keyClick(
             window,
             Qt.Key.Key_T,
@@ -600,6 +629,7 @@ def test_home_hotkey_recording_normalizes_and_escape_cancels(
 
         assert controller.hotkeyPreference == "Ctrl+Shift+T"
         assert display.property("text") == "Ctrl+Shift+T"
+        assert_visible_keycaps(("Ctrl", "Shift", "T"))
         assert load_gui_preferences(
             controller._config_path,
         ).hotkey == "Ctrl+Shift+T"
@@ -609,13 +639,18 @@ def test_home_hotkey_recording_normalizes_and_escape_cancels(
         assert record_button.property("text") == "录制快捷键"
 
         old_value = controller.hotkeyPreference
-        record_button, recording_hint = _begin_home_hotkey_recording(window)
+        record_button, recording_hint = _begin_home_hotkey_recording(window, skin)
         QTest.keyClick(window, Qt.Key.Key_Escape)
         app.processEvents()
         assert controller.hotkeyPreference == old_value
         assert display.property("text") == old_value
+        assert_visible_keycaps(("Ctrl", "Shift", "T"))
+        assert load_gui_preferences(controller._config_path).hotkey == old_value
         assert recording_hint.property("visible") is False
         assert record_button.property("text") == "录制快捷键"
+        assert record_button.property("activeFocus") is True
+        dialog = window.findChild(QObject, "refraPreferencesDialog")
+        assert dialog is not None and dialog.property("visible") is True
     finally:
         host.shutdown()
 
@@ -736,69 +771,48 @@ def test_home_hotkey_recording_conflict_keeps_old_value_and_reports_error(
         host.shutdown()
 
 
+@pytest.mark.parametrize("skin", (SKIN_PRISM, SKIN_DOHNA))
 def test_home_hotkey_default_button_restores_default_and_updates_display(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    skin: str,
 ) -> None:
-    app = _application()
-    config_path = tmp_path / "config.toml"
-    _write_config(config_path)
-    create_game_profile(
-        config_path,
-        load_config(config_path),
-        "game",
-        display_name="测试游戏",
-    )
-    controller = WorkbenchController(config_path, probe_ocr_devices=False)
-    controller.setSkin(SKIN_PRISM)
-    controller.setTheme("light")
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app, controller, host, window = _real_home_hotkey_host(tmp_path, skin=skin)
     controller.setHotkey("Ctrl+Shift+T")
-    host = QmlWorkbenchHost(controller, application=app)
-    host.show()
-    app.processEvents()
-    window = host.window
-    assert window is not None
-    preferences_button = _find_quick_item(window, "refraDarkPreferencesButton")
-    assert preferences_button is not None
-    assert QMetaObject.invokeMethod(preferences_button, "click") is True
-    app.processEvents()
-    display = window.findChild(QObject, "refraHotkeyDisplay")
-    default_button = window.findChild(QObject, "refraHotkeyDefaultButton")
-    assert display is not None
-    assert default_button is not None
     try:
+        dialog = _open_home_preferences(window, skin)
+        display = window.findChild(QObject, "refraHotkeyDisplay")
+        default_button = _find_quick_item(window, "refraHotkeyDefaultButton")
+        assert display is not None
+        assert default_button is not None and default_button.isVisible()
         assert display.property("text") == "Ctrl+Shift+T"
-        assert QMetaObject.invokeMethod(default_button, "click") is True
+        _wait_for_page_layout(window, default_button, app)
+        center = default_button.mapToScene(default_button.boundingRect().center()).toPoint()
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
         app.processEvents()
+        assert dialog.property("visible") is True
         assert controller.hotkeyPreference == "Ctrl+Alt+T"
         assert display.property("text") == "Ctrl+Alt+T"
-        assert load_gui_preferences(config_path).hotkey == "Ctrl+Alt+T"
+        assert load_gui_preferences(controller._config_path).hotkey == "Ctrl+Alt+T"
     finally:
         host.shutdown()
 
 
+@pytest.mark.parametrize("skin", (SKIN_PRISM, SKIN_DOHNA))
 def test_home_hotkey_behavior_selector_persists_and_survives_live_recreate(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    skin: str,
 ) -> None:
-    app, controller, host, window = _real_home_hotkey_host(tmp_path)
-    preferences_button = _find_quick_item(window, "refraDarkPreferencesButton")
-    assert preferences_button is not None
-    assert QMetaObject.invokeMethod(preferences_button, "click") is True
-    app.processEvents()
-    selector = window.findChild(QObject, "refraHotkeyBehaviorSelector")
-    assert selector is not None
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app, controller, host, window = _real_home_hotkey_host(tmp_path, skin=skin)
     try:
+        _open_home_preferences(window, skin)
+        selector = _find_quick_item(window, "refraHotkeyBehaviorSelector")
+        assert selector is not None
+        _wait_for_page_layout(window, selector, app)
         assert selector.property("currentText") == "仅启动"
-        scroll = window.findChild(QObject, "refraPreferencesScroll")
-        assert scroll is not None
-        scroll.setProperty(
-            "contentY",
-            max(
-                0.0,
-                float(scroll.property("contentHeight"))
-                - float(scroll.property("height")),
-            ),
-        )
-        app.processEvents()
         assert selector.property("visible") is True
         center = selector.mapToScene(
             QPointF(selector.width() / 2, selector.height() / 2),

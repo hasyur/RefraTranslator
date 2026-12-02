@@ -12,7 +12,6 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (
-    Q_ARG,
     QMetaObject,
     QObject,
     QPoint,
@@ -677,36 +676,52 @@ def test_real_dohna_skin_switches_from_home_and_keeps_prism_theme_preference(
         window.resize(980, 700)
         app.processEvents()
 
-        dark_skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
-        dark_theme_selector = window.findChild(QObject, "refraHomeThemeSelector")
+        alternate_skin = window.findChild(QObject, "refraPreferencesAlternateSkin")
+        dark_theme_button = window.findChild(QObject, "refraPreferencesThemeDark")
         theme = window.findChild(QObject, "prismTheme")
         motion_feedback = window.findChild(QObject, "prismMotionFeedback")
         assert theme is not None and motion_feedback is not None
-        assert dark_skin_selector is not None and dark_theme_selector is not None
-        assert dark_skin_selector.property("visible") is False
-        assert dark_theme_selector.property("visible") is False
+        assert alternate_skin is not None and dark_theme_button is not None
+        assert alternate_skin.property("visible") is False
+        assert dark_theme_button.property("visible") is False
         assert theme.property("dohna") is False
         assert motion_feedback.property("visible") is False
 
-        preferences = _find_quick_item(window, "refraDarkPreferencesButton")
-        assert preferences is not None
-        assert QMetaObject.invokeMethod(preferences, "click") is True
-        app.processEvents()
-        assert dark_skin_selector.property("visible") is True
-        assert dark_theme_selector.property("visible") is True
-        assert dark_skin_selector.property("currentIndex") == 0
-        assert dark_skin_selector.property("currentText") == "Prism"
-        assert dark_theme_selector.property("currentText") == "深色"
-        assert dark_theme_selector.property("enabled") is True
-        assert QMetaObject.invokeMethod(
-            dark_skin_selector, "activated", Q_ARG(int, 1)
-        ) is True
+        def click(name: str) -> None:
+            button = _find_quick_item(window, name)
+            assert button is not None and button.isVisible() and button.isEnabled(), name
+            center = button.mapToScene(button.boundingRect().center()).toPoint()
+            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
+            app.processEvents()
+
+        click("refraDarkPreferencesButton")
+        preferences = window.findChild(QObject, "refraPreferencesDialog")
+        assert preferences is not None and preferences.property("visible") is True
+        assert dark_theme_button.isVisible() and dark_theme_button.isEnabled()
+        assert dark_theme_button.property("checked") is True
+        theme_segments = {
+            "system": "refraPreferencesThemeSystem",
+            "dark": "refraPreferencesThemeDark",
+            "light": "refraPreferencesThemeLight",
+        }
+        for saved_theme in ("system", "light", "dark"):
+            click(theme_segments[saved_theme])
+            assert preferences.property("visible") is True
+            assert controller.themePreference == saved_theme
+            assert load_gui_preferences(config_path).theme == saved_theme
+            for value, name in theme_segments.items():
+                button = _find_quick_item(window, name)
+                assert button is not None
+                assert button.property("checked") is (value == saved_theme)
+
+        click("refraPreferencesAlternateSkin")
         QTest.qWait(40)
         app.processEvents()
 
         assert controller.skinPreference == SKIN_DOHNA
         assert controller.themePreference == "dark"
         assert controller.effectiveTheme == "light"
+        assert load_gui_preferences(config_path).skin == SKIN_DOHNA
         dohna_theme = window.findChild(QObject, "dohnaTheme")
         home_stage = _find_quick_item(window, "dohnaHomeStage")
         artwork = _find_quick_item(window, "dohnaHomeArtwork")
@@ -718,25 +733,15 @@ def test_real_dohna_skin_switches_from_home_and_keeps_prism_theme_preference(
         assert window.findChild(QObject, "pageDisplayTitleLight").property("visible") is False
         assert motion_feedback.property("visible") is False
 
-        assert QMetaObject.invokeMethod(
-            _find_quick_item(window, "dohnaHomeMenuButton_preferences"), "click"
-        ) is True
-        app.processEvents()
+        click("dohnaHomeMenuButton_preferences")
         dohna_preferences = window.findChild(QObject, "refraPreferencesDialog")
-        skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
-        theme_selector = window.findChild(QObject, "refraHomeThemeSelector")
         assert dohna_preferences is not None and dohna_preferences.property("visible") is True
-        assert skin_selector is not None and skin_selector.property("currentIndex") == 1
-        assert theme_selector is not None and theme_selector.property("currentText") == "深色"
-        assert theme_selector.property("enabled") is False
+        fixed_theme = _find_quick_item(window, "refraPreferencesFixedTheme")
+        assert fixed_theme is not None and fixed_theme.isVisible()
+        assert _visible_text_items(window, "固定浅色")
+        assert all(_find_quick_item(window, name) is None for name in theme_segments.values())
         assert motion_feedback.property("visible") is False
-
-        skin_body = skin_selector.findChild(QObject, "prismComboBoxDohnaBody")
-        assert skin_body is not None and skin_body.property("visible") is True
-        assert skin_body.findChild(QObject, "prismComboBoxDohnaBodyPath").property("strokeWidth") == 0
-        assert skin_selector.findChild(QObject, "prismComboBoxDohnaArrowFace") is None
-        assert skin_selector.findChild(QObject, "prismComboBoxDohnaShadow") is None
-        assert skin_selector.findChild(QObject, "prismComboBoxDohnaCorner") is None
+        click("refraPreferencesDialogAcceptButton")
 
         page_titles = {
             "CAPTURE": "画面捕获",
@@ -764,35 +769,37 @@ def test_real_dohna_skin_switches_from_home_and_keeps_prism_theme_preference(
         app.processEvents()
         assert window.findChild(QObject, "pageDisplayTitleLight").property("text") == "画面捕获"
         controller.setPage("HOME")
-        assert QMetaObject.invokeMethod(skin_selector, "activated", Q_ARG(int, 0)) is True
+        app.processEvents()
+        click("dohnaHomeMenuButton_preferences")
+        click("refraPreferencesAlternateSkin")
         QTest.qWait(40)
         app.processEvents()
         assert controller.themePreference == "dark"
+        assert load_gui_preferences(config_path).skin == SKIN_PRISM
         assert theme.property("dohna") is False
         assert theme.property("dark") is True
         assert motion_feedback.property("visible") is False
         assert motion_feedback.property("motionEnabled") is False
 
-        for saved_theme, label in (("system", "跟随系统"), ("light", "浅色")):
+        for saved_theme in ("system", "light"):
             controller.setTheme(saved_theme)
             controller.setSkin(SKIN_DOHNA)
             QTest.qWait(40)
             app.processEvents()
             assert controller.themePreference == saved_theme
-            assert theme_selector.property("currentText") == label
-            assert theme_selector.property("enabled") is False
+            click("dohnaHomeMenuButton_preferences")
+            assert _visible_text_items(window, "固定浅色")
+            assert controller.effectiveTheme == "light"
+            click("refraPreferencesDialogAcceptButton")
             controller.setSkin(SKIN_PRISM)
             QTest.qWait(40)
             app.processEvents()
             assert theme.property("refraStyle") is True
-            preferences = _find_quick_item(window, "refraDarkPreferencesButton")
-            assert preferences is not None and preferences.isVisible()
-            assert QMetaObject.invokeMethod(preferences, "click") is True
-            app.processEvents()
-            assert dark_theme_selector.property("visible") is True
-            assert dark_theme_selector.property("currentText") == label
-            assert dark_theme_selector.property("enabled") is True
-            _click_quick_item(window, "refraPreferencesDialogAcceptButton")
+            click("refraDarkPreferencesButton")
+            selected = _find_quick_item(window, theme_segments[saved_theme])
+            assert selected is not None and selected.isVisible() and selected.isEnabled()
+            assert selected.property("checked") is True
+            click("refraPreferencesDialogAcceptButton")
     finally:
         host.shutdown()
 
@@ -1223,12 +1230,12 @@ def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:
             ).toPoint()
             QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=point)
             app.processEvents()
-            skin_selector = _find_quick_item(window, "refraHomeSkinSelector")
+            selector = _find_quick_item(window, "refraHotkeyBehaviorSelector")
         else:
-            skin_selector = _find_quick_item(window, "homeSkinSelector")
-        assert skin_selector is not None and skin_selector.isVisible()
-        combo_surface = skin_selector.findChild(QObject, "prismComboBoxBackground")
-        chevron = skin_selector.findChild(QObject, "prismComboBoxChevron")
+            selector = _find_quick_item(window, "homeSkinSelector")
+        assert selector is not None and selector.isVisible()
+        combo_surface = selector.property("background")
+        chevron = selector.property("indicator")
         assert combo_surface is not None
         assert chevron is not None
         assert QColor(combo_surface.property("color")).alpha() == 255
@@ -1773,15 +1780,15 @@ def test_refra_dark_home_surfaces_save_state_and_preferences_hotkey_feedback(
         display = item("refraHotkeyDisplay")
         record = item("refraHotkeyRecordButton")
         recording_hint = item("refraHotkeyRecordingHint")
-        preferences_scroll = item("refraPreferencesScroll")
+        preferences_body = item("refraPreferencesBody")
         assert dialog is not None and dialog.property("visible") is True
         assert field.isVisible() and display.isVisible() and record.isVisible()
 
         def start_recording() -> None:
             # Hiding the recording hint queues a layout pass that moves the button.
             _wait_for_page_layout(window, record, app)
-            center = record.mapToItem(preferences_scroll, record.boundingRect().center())
-            assert preferences_scroll.contains(center), center
+            center = record.mapToItem(preferences_body, record.boundingRect().center())
+            assert preferences_body.contains(center), center
             click(record)
             assert recording_hint.isVisible()
             assert field.hasActiveFocus()
@@ -2073,17 +2080,15 @@ def test_skin_switch_transfers_shared_ui_session_and_scroll_state(
         app.processEvents()
         preferences = window.findChild(QObject, "refraPreferencesDialog")
         record_button = _find_quick_item(window, "refraHotkeyRecordButton")
-        skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
+        alternate_skin = _find_quick_item(window, "refraPreferencesAlternateSkin")
         assert preferences is not None and preferences.property("visible") is True
-        assert record_button is not None and skin_selector is not None
+        assert record_button is not None and alternate_skin is not None
         assert QMetaObject.invokeMethod(record_button, "click") is True
         app.processEvents()
         assert window.property("hotkeyRecording") is True
         hotkey_field = window.findChild(QObject, "refraHotkeyField")
         assert hotkey_field is not None and hotkey_field.property("activeFocus") is True
-        assert QMetaObject.invokeMethod(
-            skin_selector, "activated", Q_ARG(int, 0)
-        ) is True
+        assert QMetaObject.invokeMethod(alternate_skin, "click") is True
         QTest.qWait(40)
         app.processEvents()
         assert controller.skinPreference == SKIN_PRISM

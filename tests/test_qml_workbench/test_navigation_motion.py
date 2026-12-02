@@ -44,6 +44,7 @@ from ._support import (
     _click_quick_item,
     _find_quick_item,
     _find_quick_items,
+    _quick_popup,
     _theme_for_skin,
     _wait_for_page_layout,
     _workbench_save_button_name,
@@ -541,30 +542,22 @@ def test_real_dohna_uses_local_control_feedback_and_settles_on_switch_or_hide(
     while not preferences_dialog.property("visible") and time.monotonic() < preferences_deadline:
         QTest.qWait(10)
     assert preferences_dialog.property("visible") is True
-    skin_selector = window.findChild(QObject, "refraHomeSkinSelector")
-    assert skin_selector is not None and skin_selector.isVisible()
-    selector_center = skin_selector.mapToScene(
-        QPointF(skin_selector.width() / 2, skin_selector.height() / 2)
+    behavior_selector = _find_quick_item(window, "refraHotkeyBehaviorSelector")
+    assert behavior_selector is not None and behavior_selector.isVisible()
+    selector_center = behavior_selector.mapToScene(
+        behavior_selector.boundingRect().center()
     ).toPoint()
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=selector_center)
     QTest.qWait(30)
     app.processEvents()
-    popup_bodies = window.findChildren(QObject, "prismComboBoxDohnaPopupBody")
-    assert popup_bodies
-    assert any(item.property("visible") is True for item in popup_bodies)
-    delegate_cuts = _find_quick_items(
-        window, "prismComboBoxDohnaDelegateCut"
-    )
-    assert delegate_cuts
-    assert any(
-        item.property("visible") is True
-        and item.property("x") >= 4
-        and item.property("x") + item.property("width") <= skin_selector.width() - 13
-        and item.property("height") > 0
-        for item in delegate_cuts
-    )
+    popup = _quick_popup(behavior_selector)
+    assert popup.property("visible") is True
+    assert float(popup.property("width")) == pytest.approx(behavior_selector.width())
+    assert popup.property("contentItem").property("count") == 3
     QTest.keyClick(window, Qt.Key.Key_Escape)
     app.processEvents()
+    assert popup.property("visible") is False
+    assert preferences_dialog.property("visible") is True
     accept = _find_quick_item(window, "refraPreferencesDialogAcceptButton")
     assert accept is not None and accept.isVisible()
     accept_point = accept.mapToScene(
@@ -1702,16 +1695,16 @@ def test_refra_dark_home_keeps_one_enabled_navigation_tree_and_shared_preference
         assert preferences_dialog is not None
         assert preferences_dialog.property("visible") is True
         assert controller.currentPage == "HOME"
-        dark_theme_selector = item("refraHomeThemeSelector")
-        dark_skin_selector = item("refraHomeSkinSelector")
+        theme_light_button = item("refraPreferencesThemeLight")
+        alternate_skin = item("refraPreferencesAlternateSkin")
         reduced_motion_toggle = item("refraHomeReducedMotionToggle")
-        assert dark_theme_selector.isVisible()
-        assert dark_skin_selector.isVisible()
+        assert theme_light_button.isVisible()
+        assert alternate_skin.isVisible()
         assert reduced_motion_toggle.isVisible()
         assert reduced_motion_toggle.property("checked") is True
-        dark_theme_selector.forceActiveFocus()
+        theme_light_button.forceActiveFocus(Qt.FocusReason.TabFocusReason)
         app.processEvents()
-        assert dark_theme_selector.property("activeFocus") is True
+        assert theme_light_button.hasActiveFocus()
 
         # Toggle reduced motion through the real preferences control and make
         # sure its setting remains connected to the shared controller.
@@ -1728,15 +1721,12 @@ def test_refra_dark_home_keeps_one_enabled_navigation_tree_and_shared_preference
 
         # The active skin's preferences dialog stays bound to the shared
         # Workbench theme preference.
-        theme_point = dark_theme_selector.mapToScene(
-            QPointF(dark_theme_selector.width() / 2, dark_theme_selector.height() / 2)
-        )
-        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=theme_point.toPoint())
-        app.processEvents()
-        QTest.keyClick(window, Qt.Key.Key_Down)
-        QTest.keyClick(window, Qt.Key.Key_Return)
+        theme_light_button.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+        QTest.keyClick(window, Qt.Key.Key_Space)
         app.processEvents()
         assert controller.themePreference == "light"
+        assert theme_light_button.property("checked") is True
+        assert preferences_dialog.property("visible") is True
         assert dark_home.isVisible() and dark_home.isEnabled()
         assert _find_quick_item(window, "homePrimaryPanel") is None
         assert _find_quick_item(window, "homePrimaryScroll") is None
@@ -1748,27 +1738,9 @@ def test_refra_dark_home_keeps_one_enabled_navigation_tree_and_shared_preference
         assert _find_quick_item(window, "homePrimaryPanel") is None
         assert _find_quick_item(window, "homePrimaryScroll") is None
 
-        # The dark preferences dialog can also change skin through its actual
-        # selector; Dohna remains fixed-light and Prism restores the approved
-        # dark workbench branch with the same current page.
-        position = item("refraDarkPreferencesButton").mapToScene(
-            QPointF(
-                item("refraDarkPreferencesButton").width() / 2,
-                item("refraDarkPreferencesButton").height() / 2,
-            )
-        )
-        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position.toPoint())
-        app.processEvents()
-        dark_skin_selector = item("refraHomeSkinSelector")
-        dark_skin_selector.forceActiveFocus()
-        assert dark_skin_selector.property("activeFocus") is True
-        skin_point = dark_skin_selector.mapToScene(
-            QPointF(dark_skin_selector.width() / 2, dark_skin_selector.height() / 2)
-        )
-        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=skin_point.toPoint())
-        app.processEvents()
-        QTest.keyClick(window, Qt.Key.Key_Down)
-        QTest.keyClick(window, Qt.Key.Key_Return)
+        alternate_skin.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+        assert alternate_skin.hasActiveFocus()
+        QTest.keyClick(window, Qt.Key.Key_Space)
         app.processEvents()
         assert controller.skinPreference == SKIN_DOHNA
         assert controller.effectiveTheme == "light"

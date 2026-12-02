@@ -286,6 +286,7 @@ def _real_home_hotkey_host(
     tmp_path: Path,
     *,
     display_name: str = "测试游戏",
+    skin: str = SKIN_PRISM,
 ) -> tuple[QApplication, WorkbenchController, QmlWorkbenchHost, QQuickWindow]:
     app = _application()
     config_path = tmp_path / "config.toml"
@@ -297,11 +298,7 @@ def _real_home_hotkey_host(
         display_name=display_name,
     )
     controller = WorkbenchController(config_path, probe_ocr_devices=False)
-    # These legacy Home checks exercise the original preferences tree. Keep
-    # their theme and skin explicit so an elevated Windows account's system
-    # color scheme cannot silently route them through the new dark Home. Tests
-    # for the replacement dark preferences enter dark mode explicitly below.
-    controller.setSkin(SKIN_PRISM)
+    controller.setSkin(skin)
     controller.setTheme("light")
     controller.setReducedMotion(True)
     host = QmlWorkbenchHost(controller, application=app)

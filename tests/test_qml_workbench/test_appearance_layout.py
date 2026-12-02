@@ -17,6 +17,7 @@ from PySide6.QtCore import (
     QObject,
     QPoint,
     QPointF,
+    QRectF,
     Qt,
 )
 from PySide6.QtGui import QColor, QFontInfo, QFontMetricsF, QWheelEvent
@@ -26,6 +27,7 @@ from PySide6.QtTest import QTest
 
 from game_screen_translator.config import load_config
 from game_screen_translator.gui import qml_workbench as host_module
+from game_screen_translator.gui import workbench_controller as controller_module
 from game_screen_translator.gui.qml_workbench import QmlWorkbenchHost
 from game_screen_translator.gui.theme import (
     GuiPreferences,
@@ -33,6 +35,7 @@ from game_screen_translator.gui.theme import (
     HOTKEY_BEHAVIOR_TOGGLE_SHOW,
     SKIN_DOHNA,
     SKIN_PRISM,
+    load_gui_preferences,
     save_gui_preferences,
 )
 from game_screen_translator.gui.workbench_controller import WorkbenchController
@@ -96,8 +99,139 @@ def _open_preferences_from_home(
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
     app.processEvents()
     dialog = window.findChild(QObject, "refraPreferencesDialog")
-    assert dialog is not None and dialog.property("visible") is True
+    assert dialog is not None
+    deadline = time.monotonic() + 1.0
+    while not dialog.property("visible") and time.monotonic() < deadline:
+        QTest.qWait(10)
+    assert dialog.property("visible") is True
     return dialog
+
+
+@pytest.mark.parametrize("skin", (SKIN_PRISM, SKIN_DOHNA))
+@pytest.mark.parametrize("window_size", ((980, 700), (1360, 840)), ids=("980x700", "1360x840"))
+def test_preferences_show_both_columns_and_all_actions_without_scrolling(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    skin: str,
+    window_size: tuple[int, int],
+) -> None:
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    monkeypatch.setattr(controller_module, "startup_entry", lambda: None)
+    startup_calls: list[tuple[Path, bool]] = []
+    monkeypatch.setattr(
+        controller_module, "set_startup_enabled",
+        lambda root, enabled: startup_calls.append((root, enabled)),
+    )
+    app, controller, host, window = _real_home_hotkey_host(tmp_path, skin=skin)
+    try:
+        controller.setHotkey("Ctrl+Shift+T")
+        controller.setHotkeyBehavior(HOTKEY_BEHAVIOR_TOGGLE_SHOW)
+        window.resize(*window_size)
+        app.processEvents()
+        assert (window.width(), window.height()) == window_size
+
+        dialog = _open_preferences_from_home(window, app, skin)
+
+        def visible_item(name: str) -> QQuickItem:
+            item = _find_quick_item(window, name)
+            assert item is not None and item.isVisible(), name
+            return item
+
+        def rectangle(item: QQuickItem) -> QRectF:
+            rect = item.mapRectToScene(item.boundingRect())
+            assert not rect.isEmpty(), item.objectName()
+            return rect
+
+        def press(item: QQuickItem) -> None:
+            assert item.isEnabled()
+            QTest.mouseClick(
+                window, Qt.MouseButton.LeftButton, pos=rectangle(item).center().toPoint(),
+            )
+            app.processEvents()
+
+        body = visible_item("refraPreferencesBody")
+        _wait_for_page_layout(window, body, app)
+        appearance = visible_item("refraPreferencesAppearance")
+        settings = visible_item("refraPreferencesSettings")
+        assert body.property("contentY") is None
+        assert rectangle(appearance).right() <= rectangle(settings).left()
+        assert rectangle(body).contains(rectangle(appearance))
+        assert rectangle(body).contains(rectangle(settings))
+        theme_controls = (
+            ("refraPreferencesFixedTheme",)
+            if skin == SKIN_DOHNA
+            else ("refraPreferencesThemeSystem", "refraPreferencesThemeDark", "refraPreferencesThemeLight")
+        )
+        for names, section in (
+            (
+                ("refraPreferencesCurrentSkin", "refraPreferencesAlternateSkin", *theme_controls),
+                appearance,
+            ),
+            (
+                (
+                    "refraHotkeyDisplay", "refraHotkeyRecordButton", "refraHotkeyDefaultButton",
+                    "refraHotkeyBehaviorSelector", "refraHomeReducedMotionToggle",
+                    "refraHomeStartupToggle",
+                ),
+                settings,
+            ),
+        ):
+            for name in names:
+                assert rectangle(section).contains(rectangle(visible_item(name))), name
+
+        behavior = visible_item("refraHotkeyBehaviorSelector")
+        caption = behavior.property("contentItem")
+        assert isinstance(caption, QQuickItem) and caption.isVisible()
+        assert caption.property("text") == "启动 / 停止并打开 GUI"
+        assert caption.property("truncated") is False
+        assert caption.width() >= caption.implicitWidth()
+
+        window_rect = QRectF(0, 0, window.width(), window.height())
+        close = visible_item("refraPreferencesDialogCloseButton")
+        accept = visible_item("refraPreferencesDialogAcceptButton")
+        assert window_rect.contains(rectangle(body))
+        assert window_rect.contains(rectangle(close))
+        assert window_rect.contains(rectangle(accept))
+        assert rectangle(accept).top() >= rectangle(body).bottom()
+        entry_name = (
+            "dohnaHomeMenuButton_preferences"
+            if skin == SKIN_DOHNA
+            else "refraDarkPreferencesButton"
+        )
+
+        def assert_entry_refocused() -> None:
+            entry = visible_item(entry_name)
+            deadline = time.monotonic() + 1.0
+            while not entry.hasActiveFocus() and time.monotonic() < deadline:
+                QTest.qWait(10)
+            assert entry.hasActiveFocus()
+
+        motion = visible_item("refraHomeReducedMotionToggle")
+        startup = visible_item("refraHomeStartupToggle")
+        assert motion.property("checked") is True
+        assert startup.property("checked") is False
+        for control in (motion, startup):
+            indicator = control.property("indicator")
+            assert isinstance(indicator, QQuickItem)
+            press(indicator)
+        assert motion.property("checked") is False
+        assert controller.reducedMotion is False
+        assert startup.property("checked") is True
+        assert controller.startWithWindows is True
+        assert startup_calls == [(tmp_path, True)]
+        assert load_gui_preferences(tmp_path / "config.toml").start_with_windows is True
+
+        press(accept)
+        assert dialog.property("visible") is False
+        assert_entry_refocused()
+        _open_preferences_from_home(window, app, skin)
+        assert visible_item("refraHomeReducedMotionToggle").property("checked") is False
+        assert visible_item("refraHomeStartupToggle").property("checked") is True
+        press(visible_item("refraPreferencesDialogCloseButton"))
+        assert dialog.property("visible") is False
+        assert_entry_refocused()
+    finally:
+        host.shutdown()
 
 
 @pytest.mark.parametrize("skin", (SKIN_PRISM, SKIN_DOHNA))
@@ -116,11 +250,9 @@ def test_combo_box_opening_cancels_pending_and_visible_setting_hints(
         controller.setSkin(skin)
         _open_preferences_from_home(window, app, skin)
         selector = _find_quick_item(window, "refraHotkeyBehaviorSelector")
-        scroll = _find_quick_item(window, "refraPreferencesScroll")
-        assert selector is not None and scroll is not None
-        assert selector.isVisible()
+        assert selector is not None and selector.isVisible()
         hint = _setting_hint_for_target(window, selector)
-        _scroll_control_into_view(window, scroll, selector, app)
+        _wait_for_page_layout(window, selector, app)
         center = selector.mapToScene(
             QPointF(selector.width() / 2, selector.height() / 2),
         ).toPoint()
@@ -168,13 +300,12 @@ def test_open_combo_box_stays_above_delayed_label_hint(
         controller.setTheme("light")
         _open_preferences_from_home(window, app, skin)
         selector = _find_quick_item(window, "refraHotkeyBehaviorSelector")
-        scroll = _find_quick_item(window, "refraPreferencesScroll")
-        assert selector is not None and scroll is not None
-        hint = _setting_hint_for_target(window, selector)
-        assert selector is not None and hint is not None and scroll is not None
+        assert selector is not None and selector.isVisible()
+        hint = window.findChild(QObject, "settingHint-home-hotkey-behavior-label")
+        assert hint is not None
         # A longer explanation wraps far enough to overlap the first menu option.
         hint.setProperty("description", str(hint.property("description")) * 3)
-        _scroll_control_into_view(window, scroll, selector, app)
+        _wait_for_page_layout(window, selector, app)
         label = hint.property("target")
         QTest.mouseMove(window, QPoint(2, 2))
         QTest.mouseMove(
@@ -210,7 +341,7 @@ def test_open_combo_box_stays_above_delayed_label_hint(
 
 
 @pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
-def test_real_skin_dropdown_highlight_uses_skin_specific_surface(
+def test_real_ocr_trigger_dropdown_highlight_uses_skin_specific_surface(
     tmp_path: Path,
     skin: str,
 ) -> None:
@@ -227,17 +358,20 @@ def test_real_skin_dropdown_highlight_uses_skin_specific_surface(
     controller.setSkin(skin)
     controller.setTheme("light")
     controller.setReducedMotion(True)
+    controller.setTriggerMethodIndex(1 if skin == SKIN_DOHNA else 0)
     host = QmlWorkbenchHost(controller, application=app)
     host.show()
     app.processEvents()
 
     window = host.window
     assert window is not None
-    _open_preferences_from_home(window, app, skin)
-    selector = _find_quick_item(window, "refraHomeSkinSelector")
+    controller.setPage("OCR")
+    app.processEvents()
+    selector = _find_quick_item(window, "triggerMethodSelector")
     theme = _active_theme(window)
     assert isinstance(selector, QQuickItem)
     assert theme is not None
+    _wait_for_page_layout(window, selector, app)
     center = selector.mapToScene(
         QPointF(selector.width() / 2, selector.height() / 2)
     ).toPoint()
@@ -278,6 +412,8 @@ def test_real_skin_dropdown_highlight_uses_skin_specific_surface(
             assert len({color.name(QColor.HexArgb) for color in colors}) >= 2
 
     if skin == SKIN_PRISM:
+        chevron = selector.findChild(QObject, "prismComboBoxChevron")
+        assert chevron is not None and chevron.property("visible") is True
         popup_backgrounds = window.findChildren(
             QObject, "prismComboBoxPopupPrismBackground"
         )
@@ -315,6 +451,8 @@ def test_real_skin_dropdown_highlight_uses_skin_specific_surface(
                 assert paths
                 assert all(path.property("strokeWidth") == 0 for path in paths)
             assert selector.findChild(QObject, "prismComboBoxDohnaArrowFace") is None
+            assert selector.findChild(QObject, "prismComboBoxDohnaShadow") is None
+            assert selector.findChild(QObject, "prismComboBoxDohnaCorner") is None
             assert not window.findChildren(QObject, "prismComboBoxDohnaPopupShadow")
 
         assert_borderless_selection()
@@ -353,7 +491,9 @@ def test_real_skin_dropdown_highlight_uses_skin_specific_surface(
         # Border removal must keep the real keyboard selection path working.
         QTest.keyClick(window, Qt.Key.Key_Return)
         app.processEvents()
-        assert controller.skinPreference == SKIN_PRISM
+        assert selector.property("currentIndex") == 0
+        assert selector.property("currentText") == "原生"
+        assert controller.triggerMethodIndex == 0
 
     QTest.keyClick(window, Qt.Key.Key_Escape)
     app.processEvents()
@@ -389,9 +529,9 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         "home-skin": {"control"},
         "home-theme": {"control"},
         "home-motion": {"control"},
-            "home-startup": {"control"},
-            "home-hotkey": {"control"},
-            "home-hotkey-behavior": {"control"},
+        "home-startup": {"control"},
+        "home-hotkey": {"control"},
+        "home-hotkey-behavior": {"label", "control"},
         "capture-monitor": {"label", "control"},
         "capture-fullscreen": {"control"},
         "capture-custom": {"control"},
@@ -578,10 +718,11 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=preferences_point)
     app.processEvents()
     assert startup_toggle.isVisible()
-    theme_selector = _find_quick_item(window, "refraHomeThemeSelector")
-    assert theme_selector is not None and theme_selector.isVisible()
-    control_hint = _setting_hint_for_target(window, theme_selector)
-    hover_target(control_hint, theme_selector)
+    control_hint = window.findChild(QObject, "settingHint-home-theme-control")
+    assert control_hint is not None
+    theme_segments = control_hint.property("target")
+    assert isinstance(theme_segments, QQuickItem) and theme_segments.isVisible()
+    hover_target(control_hint, theme_segments)
     move_out(control_hint)
     accept_button = _find_quick_item(window, "refraPreferencesDialogAcceptButton")
     assert accept_button is not None and accept_button.isVisible()
@@ -2329,15 +2470,12 @@ def test_prism_profile_picker_and_footer_stay_aligned_after_dohna_round_trip(
             assert start.mapRectToScene(start.boundingRect()).bottom() < summary_rect.top()
             assert apply.mapRectToScene(apply.boundingRect()).left() > summary_rect.right()
 
-        def choose_skin_through_combo(combo: QQuickItem, key: Qt.Key) -> None:
-            combo.forceActiveFocus()
-            center = combo.mapToScene(
-                QPointF(combo.width() / 2, combo.height() / 2)
-            ).toPoint()
-            QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
-            app.processEvents()
-            QTest.keyClick(window, key)
-            QTest.keyClick(window, Qt.Key.Key_Return)
+        def choose_alternate_skin() -> None:
+            button = _find_quick_item(window, "refraPreferencesAlternateSkin")
+            assert button is not None and button.isVisible() and button.isEnabled()
+            button.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+            assert button.hasActiveFocus()
+            QTest.keyClick(window, Qt.Key.Key_Space)
             QTest.qWait(50)
             app.processEvents()
 
@@ -2350,9 +2488,7 @@ def test_prism_profile_picker_and_footer_stay_aligned_after_dohna_round_trip(
             ).toPoint()
             QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=pref_center)
             app.processEvents()
-            prism_selector = _find_quick_item(window, "refraHomeSkinSelector")
-            assert prism_selector is not None and prism_selector.isVisible()
-            choose_skin_through_combo(prism_selector, Qt.Key.Key_Down)
+            choose_alternate_skin()
             assert controller.skinPreference == SKIN_DOHNA
             assert window.width() >= window.minimumWidth()
             stage = _find_quick_item(window, "dohnaHomeStage")
@@ -2388,9 +2524,7 @@ def test_prism_profile_picker_and_footer_stay_aligned_after_dohna_round_trip(
             assert profile_overlay.isVisible() is False
 
             _open_preferences_from_home(window, app, SKIN_DOHNA)
-            dohna_selector = _find_quick_item(window, "refraHomeSkinSelector")
-            assert dohna_selector is not None and dohna_selector.isVisible()
-            choose_skin_through_combo(dohna_selector, Qt.Key.Key_Up)
+            choose_alternate_skin()
             assert controller.skinPreference == SKIN_PRISM
             QTest.qWait(80)
             app.processEvents()
