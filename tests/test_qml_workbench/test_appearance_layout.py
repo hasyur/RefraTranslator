@@ -19,8 +19,9 @@ from PySide6.QtCore import (
     QPointF,
     QRectF,
     Qt,
+    QUrl,
 )
-from PySide6.QtGui import QColor, QFontInfo, QFontMetricsF, QImage, QWheelEvent
+from PySide6.QtGui import QColor, QFontInfo, QFontMetricsF, QImage, QWheelEvent, qGray
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression, QQmlProperty
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -105,6 +106,17 @@ def _open_preferences_from_home(
         QTest.qWait(10)
     assert dialog.property("visible") is True
     return dialog
+
+
+def _scene_image_region(frame: QImage, rect: QRectF) -> QImage:
+    assert not frame.isNull()
+    scale = frame.devicePixelRatio()
+    pixels = QRectF(
+        rect.x() * scale, rect.y() * scale,
+        rect.width() * scale, rect.height() * scale,
+    ).toAlignedRect()
+    assert frame.rect().contains(pixels)
+    return frame.copy(pixels)
 
 
 @pytest.mark.parametrize("skin", (SKIN_PRISM, SKIN_DOHNA))
@@ -269,16 +281,9 @@ def test_preferences_skin_card_artwork_is_rendered_in_native_window(
         def capture_card(card: QQuickItem) -> QImage:
             window.update()
             QTest.qWait(30)
-            frame = window.grabWindow()
-            assert not frame.isNull()
-            scale = frame.devicePixelRatio()
-            rect = card.mapRectToScene(card.boundingRect())
-            pixels = QRectF(
-                rect.x() * scale, rect.y() * scale,
-                rect.width() * scale, rect.height() * scale,
-            ).toAlignedRect()
-            assert frame.rect().contains(pixels)
-            return frame.copy(pixels)
+            return _scene_image_region(
+                window.grabWindow(), card.mapRectToScene(card.boundingRect()),
+            )
 
         for name in ("refraPreferencesCurrentSkin", "refraPreferencesAlternateSkin"):
             card = _find_quick_item(window, name)
@@ -301,6 +306,100 @@ def test_preferences_skin_card_artwork_is_rendered_in_native_window(
                 for x in columns
             )
             assert different_pixels >= len(rows) * len(columns) * 0.01, name
+    finally:
+        host.shutdown()
+
+
+def test_prism_preferences_soften_only_the_workbench_and_refresh_its_backdrop(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if _application().platformName() != "windows":
+        pytest.skip("requires native Windows rendering for backdrop pixel checks")
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app, controller, host, window = _real_home_hotkey_host(tmp_path)
+    try:
+        controller.setTheme("dark")
+        window.resize(1360, 840)
+        assert QTest.qWaitForWindowExposed(window)
+        dialog = _open_preferences_from_home(window, app, SKIN_PRISM)
+
+        def wait_for_new_backdrop(previous: QUrl | None = None) -> QUrl:
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                backdrop = dialog.property("backdropImage")
+                assert isinstance(backdrop, QUrl)
+                if not backdrop.isEmpty() and backdrop != previous:
+                    return backdrop
+                QTest.qWait(20)
+            pytest.fail("Prism did not capture the updated workbench backdrop")
+
+        def capture() -> QImage:
+            window.update()
+            QTest.qWait(30)
+            return window.grabWindow()
+
+        def edge_strength(image: QImage) -> int:
+            return sum(
+                abs(
+                    2 * qGray(image.pixel(x, y))
+                    - qGray(image.pixel(x - 1, y))
+                    - qGray(image.pixel(x + 1, y))
+                )
+                for y in range(1, image.height(), 3)
+                for x in range(1, image.width() - 1, 3)
+            )
+
+        dark_backdrop = wait_for_new_backdrop()
+        content = dialog.property("contentItem")
+        assert isinstance(content, QQuickItem)
+        _wait_for_page_layout(window, content, app)
+        panel = content.mapRectToScene(content.boundingRect())
+        assert panel.top() >= 24
+        background = QRectF(0, 0, window.width(), panel.top() - 4)
+        foreground = panel.adjusted(8, 8, -8, -8)
+        softened = capture()
+
+        # Clear the captured workbench layer while retaining the dimming and dialog.
+        assert dialog.setProperty("backdropImage", QUrl())
+        clear = capture()
+        assert _scene_image_region(softened, foreground) == _scene_image_region(clear, foreground)
+        assert edge_strength(_scene_image_region(softened, background)) < edge_strength(
+            _scene_image_region(clear, background),
+        )
+
+        light = _find_quick_item(window, "refraPreferencesThemeLight")
+        assert light is not None and light.isVisible()
+        QTest.mouseClick(
+            window, Qt.MouseButton.LeftButton, pos=light.mapToScene(
+                light.boundingRect().center(),
+            ).toPoint(),
+        )
+        light_backdrop = wait_for_new_backdrop(dark_backdrop)
+        assert dialog.property("visible") is True
+        assert controller.themePreference == "light"
+        light_frame = capture()
+        center_top = QRectF(window.width() / 2, 20, 1, 1)
+        assert _scene_image_region(light_frame, center_top).pixelColor(0, 0).lightness() > (
+            _scene_image_region(softened, center_top).pixelColor(0, 0).lightness()
+        )
+
+        window.resize(980, 700)
+        narrow_backdrop = wait_for_new_backdrop(light_backdrop)
+        resized = capture()
+        assert resized.deviceIndependentSize().toSize().toTuple() == (980, 700)
+
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        app.processEvents()
+        assert dialog.property("visible") is False
+        assert dialog.property("backdropImage").isEmpty()
+        window.resize(1360, 840)
+        app.processEvents()
+        QTest.qWait(50)
+        assert dialog.property("backdropImage").isEmpty()
+
+        _open_preferences_from_home(window, app, SKIN_PRISM)
+        wait_for_new_backdrop(narrow_backdrop)
     finally:
         host.shutdown()
 
