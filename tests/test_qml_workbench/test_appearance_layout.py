@@ -20,7 +20,7 @@ from PySide6.QtCore import (
     QRectF,
     Qt,
 )
-from PySide6.QtGui import QColor, QFontInfo, QFontMetricsF, QWheelEvent
+from PySide6.QtGui import QColor, QFontInfo, QFontMetricsF, QImage, QWheelEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression, QQmlProperty
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -124,7 +124,8 @@ def test_preferences_show_both_columns_and_all_actions_without_scrolling(
     )
     app, controller, host, window = _real_home_hotkey_host(tmp_path, skin=skin)
     try:
-        controller.setHotkey("Ctrl+Shift+T")
+        hotkey_keys = ("Ctrl", "Alt", "Shift", "Win", "PageDown")
+        controller.setHotkey("+".join(hotkey_keys))
         controller.setHotkeyBehavior(HOTKEY_BEHAVIOR_TOGGLE_SHOW)
         window.resize(*window_size)
         app.processEvents()
@@ -186,6 +187,16 @@ def test_preferences_show_both_columns_and_all_actions_without_scrolling(
         assert caption.property("truncated") is False
         assert caption.width() >= caption.implicitWidth()
 
+        behavior_label_hint = window.findChild(QObject, "settingHint-home-hotkey-behavior-label")
+        assert behavior_label_hint is not None
+        behavior_label = behavior_label_hint.property("target")
+        assert isinstance(behavior_label, QQuickItem) and behavior_label.isVisible()
+        behavior_top = min(rectangle(behavior).top(), rectangle(behavior_label).top())
+        for index, key in enumerate(hotkey_keys):
+            keycap = visible_item(f"refraHotkeyKeycap{index}")
+            assert keycap.property("text") == key
+            assert rectangle(keycap).bottom() <= behavior_top, key
+
         window_rect = QRectF(0, 0, window.width(), window.height())
         close = visible_item("refraPreferencesDialogCloseButton")
         accept = visible_item("refraPreferencesDialogAcceptButton")
@@ -230,6 +241,66 @@ def test_preferences_show_both_columns_and_all_actions_without_scrolling(
         press(visible_item("refraPreferencesDialogCloseButton"))
         assert dialog.property("visible") is False
         assert_entry_refocused()
+    finally:
+        host.shutdown()
+
+
+@pytest.mark.parametrize(("skin", "theme_name"), (
+    (SKIN_PRISM, "dark"),
+    (SKIN_PRISM, "light"),
+    (SKIN_DOHNA, "light"),
+))
+def test_preferences_skin_card_artwork_is_rendered_in_native_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    skin: str,
+    theme_name: str,
+) -> None:
+    if _application().platformName() != "windows":
+        pytest.skip("requires native Windows rendering for skin card pixel checks")
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app, controller, host, window = _real_home_hotkey_host(tmp_path, skin=skin)
+    try:
+        controller.setTheme(theme_name)
+        window.resize(980, 700)
+        assert QTest.qWaitForWindowExposed(window)
+        _open_preferences_from_home(window, app, skin)
+
+        def capture_card(card: QQuickItem) -> QImage:
+            window.update()
+            QTest.qWait(30)
+            frame = window.grabWindow()
+            assert not frame.isNull()
+            scale = frame.devicePixelRatio()
+            rect = card.mapRectToScene(card.boundingRect())
+            pixels = QRectF(
+                rect.x() * scale, rect.y() * scale,
+                rect.width() * scale, rect.height() * scale,
+            ).toAlignedRect()
+            assert frame.rect().contains(pixels)
+            return frame.copy(pixels)
+
+        for name in ("refraPreferencesCurrentSkin", "refraPreferencesAlternateSkin"):
+            card = _find_quick_item(window, name)
+            assert card is not None and card.isVisible(), name
+            _wait_for_page_layout(window, card, app)
+            images = [item for item in card.findChildren(QQuickItem) if item.inherits("QQuickImage")]
+            assert len(images) == 1, name
+            artwork = images[0]
+            assert artwork.isVisible(), name
+            with_artwork = capture_card(card)
+            artwork.setVisible(False)
+            without_artwork = capture_card(card)
+            artwork.setVisible(True)
+
+            rows = range(0, with_artwork.height(), 2)
+            columns = range(0, with_artwork.width(), 2)
+            different_pixels = sum(
+                with_artwork.pixel(x, y) != without_artwork.pixel(x, y)
+                for y in rows
+                for x in columns
+            )
+            assert different_pixels >= len(rows) * len(columns) * 0.01, name
     finally:
         host.shutdown()
 
