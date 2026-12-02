@@ -75,7 +75,7 @@ Item {
 
         anchors.top: heading.bottom
         width: parent.width
-        height: root.hotkeyHeight
+        height: Math.max(root.hotkeyHeight, implicitHeight + 4)
         spacing: 10
 
         Item {

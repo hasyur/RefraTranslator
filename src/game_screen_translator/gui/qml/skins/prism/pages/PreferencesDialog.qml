@@ -173,7 +173,7 @@ Shared.WorkbenchPreferences {
                         anchors.right: parent.right
                         anchors.rightMargin: -43
                         y: -35
-                        height: width * sourceSize.height / Math.max(1, sourceSize.width)
+                        height: width * implicitHeight / Math.max(1, implicitWidth)
                         rotation: -4
                         sourceSize.width: 380
                         mipmap: true

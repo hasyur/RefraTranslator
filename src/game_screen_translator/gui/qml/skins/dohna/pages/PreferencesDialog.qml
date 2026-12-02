@@ -241,7 +241,7 @@ Shared.WorkbenchPreferences {
 
                         Image {
                             width: Math.min(238, parent.width * 0.66)
-                            height: width * sourceSize.height / Math.max(1, sourceSize.width)
+                            height: width * implicitHeight / Math.max(1, implicitWidth)
                             anchors.right: parent.right
                             anchors.rightMargin: -4
                             anchors.verticalCenter: parent.verticalCenter
