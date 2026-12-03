@@ -318,6 +318,7 @@ Item {
                         theme: dohnaTheme
                         appShell: root.appShell
                         workbench: root.boundWorkbench
+                        workbenchDialogVisible: errorDialog.visible
                         transitionSerial: root.pageTransitionSequence
                         pageMotionEnabled: root.pageMotionEnabled
                         onVisualAction: action => root.pulseVisualAction(action)
