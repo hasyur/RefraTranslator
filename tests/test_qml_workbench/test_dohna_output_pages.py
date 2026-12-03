@@ -294,7 +294,7 @@ def test_dohna_overlay_lens_tracks_center_and_edges_and_renders_preview_content(
         assert not normal_image.isNull()
 
         center = canvas.boundingRect().center()
-        sampling_point = QPointF(frame.x() - 12, frame.y() + 14)
+        sampling_point = QPointF(frame.x() - 12, frame.y() + 12)
         crop_points = (
             center,
             QPointF(4, 4),
@@ -322,8 +322,8 @@ def test_dohna_overlay_lens_tracks_center_and_edges_and_renders_preview_content(
             assert destination.left() + (sample.x() - source.left()) * 3 == pytest.approx(sample.x())
             assert destination.top() + (sample.y() - source.top()) * 3 == pytest.approx(sample.y())
 
-        # The backdrop just left of the mask expands over a formerly black area.
-        source_probe = QPointF(frame.x() - 3, sample.y() + 6)
+        # Use the strip above the text so glyph antialiasing cannot affect the probes.
+        source_probe = QPointF(frame.x() - 3, sample.y() - 2)
         destination_probe = destination.topLeft() + (source_probe - source.topLeft()) * 3
         assert source.contains(source_probe) and destination.contains(destination_probe)
         original_color = _pixel_at(window, normal_image, canvas.mapToScene(source_probe))
@@ -334,7 +334,7 @@ def test_dohna_overlay_lens_tracks_center_and_edges_and_renders_preview_content(
         assert not lens_image.isNull()
         assert _pixel_at(window, lens_image, canvas.mapToScene(destination_probe)) == original_color
 
-        source_mask = QPointF(frame.x() + 4, sample.y() + 6)
+        source_mask = QPointF(frame.x() + 4, source_probe.y())
         destination_mask = destination.topLeft() + (source_mask - source.topLeft()) * 3
         assert source.contains(source_mask) and destination.contains(destination_mask)
         mask_sample = canvas.mapToScene(destination_mask)
@@ -353,7 +353,7 @@ def test_dohna_overlay_lens_tracks_center_and_edges_and_renders_preview_content(
 
 
 @pytest.mark.parametrize("small_first", [True, False], ids=["small-first", "large-first"])
-def test_dohna_overlay_draws_enclosed_small_outline_over_full_mask_regardless_of_order(
+def test_dohna_overlay_draws_enclosed_small_subtitle_over_full_mask_regardless_of_order(
     tmp_path: Path, small_first: bool,
 ) -> None:
     config_path = tmp_path / "config.toml"
@@ -420,13 +420,20 @@ def test_dohna_overlay_draws_enclosed_small_outline_over_full_mask_regardless_of
                               for channel in (before.red(), before.green(), before.blue())), abs=3,
                     )
 
-            center = tiny_rect.center()
-            px, py = round(center.x() * scale), round(center.y() * scale)
-            nearby = [image.pixelColor(x, y)
-                      for x in range(px - 2, px + 3) for y in range(py - 2, py + 3)]
             if opacity == 1:
-                assert any(pixel == QColor("#000000") for pixel in nearby)
-                assert any(0 < pixel.red() < pixel.green() < pixel.blue() < 45 for pixel in nearby)
+                # A one-pixel box may show a border or glyph ink after rasterization.
+                # Keep the overlapping mask fixed and compare the same patch without the delegate.
+                tiny.setVisible(False)
+                window.update()
+                QTest.qWait(85)
+                without_tiny = window.grabWindow()
+                tiny.setVisible(True)
+                assert not without_tiny.isNull()
+                center = tiny_rect.center()
+                px, py = round(center.x() * scale), round(center.y() * scale)
+                patch = [(x, y) for x in range(px - 2, px + 3) for y in range(py - 2, py + 3)]
+                assert all(without_tiny.pixelColor(x, y) == QColor("#000000") for x, y in patch)
+                assert any(image.pixelColor(x, y) != without_tiny.pixelColor(x, y) for x, y in patch)
 
             label = labels["normal"]
             label_rect = label.mapRectToScene(label.boundingRect())
