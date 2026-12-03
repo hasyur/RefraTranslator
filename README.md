@@ -7,7 +7,7 @@ RefraTranslator 是一款 Windows 游戏屏幕翻译工具：它自动识别画�
 > [!IMPORTANT]
 > 当前版本只支持 Windows 10/11 和 NVIDIA 显卡。没有可用的 NVIDIA 显卡时，实时翻译无法启动。
 
-[**下载 Windows 安装包**](https://github.com/hasyur/RefraTranslator/releases)
+[**下载 Windows 安装包**](https://github.com/hasyur/RefraTranslator/releases) · [在哔哩哔哩观看项目演示视频](https://www.bilibili.com/video/BV1TcHm6eEjj/)
 
 [产品界面](#产品界面) · [核心功能](#核心功能) · [技术方案](#技术方案) · [安装与启动](#安装与启动) · [常见问题](#常见问题)
 
