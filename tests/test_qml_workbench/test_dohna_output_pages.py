@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,12 @@ from game_screen_translator.gui.qml_workbench import QmlWorkbenchHost
 from game_screen_translator.gui.theme import SKIN_DOHNA
 from game_screen_translator.gui.workbench_controller import WorkbenchController
 from game_screen_translator.live.snapshot import SnapshotCaptureGeometry, SnapshotEntry, new_snapshot, save_snapshot
-from game_screen_translator.profiles import apply_profile_runtime_settings, create_game_profile, load_game_profile
+from game_screen_translator.profiles import (
+    apply_profile_runtime_settings,
+    create_game_profile,
+    load_game_profile,
+    save_profile_runtime_settings,
+)
 
 from ._support import (
     _application,
@@ -23,6 +29,7 @@ from ._support import (
     _find_quick_items,
     _key_clicks,
     _slider_scene_point,
+    _visible_text_items,
     _wait_for_page_layout,
     _workbench_save_button_name,
     _write_config,
@@ -165,6 +172,160 @@ def test_dohna_overlay_sample_controls_and_history_empty_state(
         _mouse_click(window, _item(window, _workbench_save_button_name(window)))
         assert saved_preview().overlay_opacity == controller.overlayOpacity
         assert not controller.settingsDirty
+    finally:
+        host.shutdown()
+
+
+@pytest.mark.parametrize("history", [False, True], ids=["sample", "history"])
+def test_dohna_overlay_opacity_previews_during_drag_without_repeated_workbench_updates(
+    tmp_path: Path, history: bool,
+) -> None:
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    profile = create_game_profile(config_path, load_config(config_path), "opacity-drag")
+    if history:
+        screen = (1000, 600)
+        entries = (
+            SnapshotEntry("first", 0, "原文一", "译文一", 0.9, (150, 100, 400, 200)),
+            SnapshotEntry("second", 1, "原文二", "译文二", 0.9, (500, 350, 850, 450)),
+        )
+        save_snapshot(
+            profile.directory,
+            new_snapshot(
+                entries, (), ocr_peak_seconds=None, llm_peak_seconds=None, canvas_size=screen,
+                capture_geometry=SnapshotCaptureGeometry(screen_size=screen, region=(0, 0, *screen)),
+            ),
+        )
+
+    def saved_opacity() -> float:
+        config = load_config(config_path)
+        loaded = load_game_profile(config_path, config, profile.profile_id)
+        return apply_profile_runtime_settings(config, loaded).preview.overlay_opacity
+
+    controller, host = _host_for_page(config_path, "OVERLAY")
+    try:
+        window = host.window
+        assert window is not None
+        app = _application()
+        slider = _item(window, "overlayProjectionAction")
+        _wait_for_page_layout(window, slider, app)
+        masks = (_find_quick_items(window, "overlayLastRunEntry") if history
+                 else [_item(window, "overlaySampleMask")])
+        assert len(masks) == (2 if history else 1)
+        assert all(mask.isVisible() for mask in masks)
+        label = _item(window, "overlayOpacityValue")
+
+        def assert_preview(opacity: float) -> None:
+            assert label.property("text") == f"{opacity:.0%}"
+            assert all(mask.property("maskOpacity") == pytest.approx(opacity) for mask in masks)
+
+        initial = saved_opacity()
+        assert controller.overlayOpacity == initial and not controller.settingsDirty
+        assert_preview(initial)
+        changes = QSignalSpy(controller.stateChanged)
+        meta = controller.metaObject()
+        notifications = {
+            name: QSignalSpy(controller, meta.property(meta.indexOfProperty(name)).notifySignal())
+            for name in ("overlayOpacity", "blurMode", "overlayStatus", "settingsDirty")
+        }
+        start = _slider_scene_point(slider, initial)
+        QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=start)
+        app.processEvents()
+        assert slider.property("pressed")
+        mode = "OBS 译文源：" + ("开启" if controller.browserOverlayEnabled else "关闭")
+        for opacity in (0.18, 0.82, 0.0, 0.71):
+            before = {name: spy.count() for name, spy in notifications.items()}
+            was_blur_only = controller.blurMode == "blur_only"
+            position = _slider_scene_point(slider, opacity)
+            QTest.mouseMove(window, position)
+            app.processEvents()
+            assert slider.property("pressed")
+            assert_preview(opacity)
+            assert controller.overlayOpacity == opacity
+            assert controller.blurMode == ("dark_blur" if opacity else "blur_only")
+            expected_background = f"模糊 + {opacity:.0%} 黑色遮罩" if opacity else "仅模糊"
+            assert controller.overlayStatus == f"背景：{expected_background} · {mode}"
+            assert _visible_text_items(window, "仅模糊 · " + mode if opacity == 0 else mode)
+            assert notifications["overlayOpacity"].count() > before["overlayOpacity"]
+            assert notifications["overlayStatus"].count() > before["overlayStatus"]
+            if was_blur_only != (opacity == 0):
+                assert notifications["blurMode"].count() > before["blurMode"]
+
+        assert changes.count() == 0
+        assert notifications["settingsDirty"].count() == 1
+        assert _visible_text_items(window, "● 未应用")
+        assert saved_opacity() == initial
+        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=position)
+        app.processEvents()
+        assert not slider.property("pressed")
+        assert changes.count() == 0
+        assert notifications["settingsDirty"].count() == 1
+        assert controller.overlayOpacity == 0.71 and controller.settingsDirty
+        assert_preview(0.71)
+        assert saved_opacity() == initial
+
+        _mouse_click(window, _item(window, _workbench_save_button_name(window)))
+        assert saved_opacity() == 0.71 and not controller.settingsDirty
+        assert not _visible_text_items(window, "● 未应用")
+
+        slider.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+        QTest.keyClick(window, Qt.Key.Key_Right)
+        app.processEvents()
+        assert controller.overlayOpacity == 0.72
+        assert_preview(0.72)
+        controller.setOverlayOpacity(0.33)
+        app.processEvents()
+        assert slider.property("value") == pytest.approx(0.33)
+        assert_preview(0.33)
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.47))
+        app.processEvents()
+        assert controller.overlayOpacity == 0.47
+        assert_preview(0.47)
+        assert saved_opacity() == 0.71 and controller.settingsDirty
+    finally:
+        host.shutdown()
+
+
+def test_dohna_overlay_opacity_dependencies_stay_current_after_apply_and_profile_switch(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    config = load_config(config_path)
+    profile = create_game_profile(config_path, config, "opacity-original")
+    blur_only = create_game_profile(config_path, config, "opacity-blur-only")
+    save_profile_runtime_settings(blur_only, replace(config, preview=replace(config.preview, overlay_opacity=0.0)))
+    controller, host = _host_for_page(config_path, "OVERLAY")
+    try:
+        window = host.window
+        assert window is not None
+        app = _application()
+        controller.selectProfile(controller.profileIds.index(profile.profile_id))
+        controller.setOverlayOpacity(0.42)
+        controller.setPage("HOME")
+        app.processEvents()
+        dirty_status = _item(window, "dohnaHomeDirtyStatus")
+        _wait_for_page_layout(window, dirty_status, app)
+        assert dirty_status.isVisible()
+        _mouse_click(window, _item(window, _workbench_save_button_name(window)))
+        assert not dirty_status.isVisible() and not controller.settingsDirty
+
+        controller.setPage("OVERLAY")
+        app.processEvents()
+        opacity_label = _item(window, "overlayOpacityValue")
+        _wait_for_page_layout(window, opacity_label, app)
+        assert opacity_label.property("text") == "42%"
+        for selected, opacity, blur_mode, status in (
+            (blur_only, 0.0, "blur_only", "仅模糊"),
+            (profile, 0.42, "dark_blur", "模糊 + 42% 黑色遮罩"),
+        ):
+            controller.selectProfile(controller.profileIds.index(selected.profile_id))
+            app.processEvents()
+            assert controller.currentProfileId == selected.profile_id
+            assert not controller.settingsDirty
+            assert controller.overlayOpacity == opacity
+            assert controller.blurMode == blur_mode
+            assert status in controller.overlayStatus
+            assert opacity_label.property("text") == f"{opacity:.0%}"
+            assert _item(window, "overlaySampleMask").property("maskOpacity") == opacity
     finally:
         host.shutdown()
 
