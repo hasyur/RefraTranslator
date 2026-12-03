@@ -16,6 +16,10 @@ LINKS = re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", README)
 IMAGES = re.findall(r"!\[[^\]]+\]\(([^)]+)\)", README)
 
 
+def test_readme_links_to_project_demo_video() -> None:
+    assert "https://www.bilibili.com/video/BV1TcHm6eEjj/" in LINKS
+
+
 @pytest.mark.parametrize("target", LINKS)
 def test_readme_local_links_resolve(target: str) -> None:
     url = urlsplit(target)
