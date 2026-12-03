@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtQuick import QQuickItem, QQuickWindow
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 from game_screen_translator.config import load_config
 from game_screen_translator.gui import qml_workbench as host_module
@@ -472,6 +472,60 @@ def test_dohna_overlay_elided_translation_opens_complete_text(tmp_path: Path) ->
         assert full_text.property("readOnly")
         _mouse_click(window, _item(window, "overlayHistoryTranslationDialogAcceptButton"))
         assert not full_text.isVisible()
+    finally:
+        host.shutdown()
+
+
+@pytest.mark.parametrize("small_first", [True, False], ids=["small-first", "large-first"])
+def test_dohna_overlay_clicking_overlapping_subtitles_opens_the_smaller_translation_once(
+    tmp_path: Path, small_first: bool,
+) -> None:
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    profile = create_game_profile(config_path, load_config(config_path), "overlapping-translations")
+    screen = (1000, 1000)
+    small = SnapshotEntry("small", 0, "短框原文", "小框完整译文\n第二行", 0.9, (450, 440, 550, 500))
+    large = SnapshotEntry("large", 1, "长框原文", "大框完整译文", 0.9, (270, 320, 720, 620))
+    save_snapshot(
+        profile.directory,
+        new_snapshot(
+            (small, large) if small_first else (large, small),
+            (),
+            ocr_peak_seconds=None,
+            llm_peak_seconds=None,
+            canvas_size=screen,
+            capture_geometry=SnapshotCaptureGeometry(screen_size=screen, region=(0, 0, *screen)),
+        ),
+    )
+    _, host = _host_for_page(config_path, "OVERLAY")
+    try:
+        window = host.window
+        assert window is not None
+        app = _application()
+        canvas = _item(window, "overlayCanvas")
+        _wait_for_page_layout(window, canvas, app)
+        frames = {frame.property("modelData")["fullText"]: frame
+                  for frame in _find_quick_items(canvas, "overlayLastRunEntry")}
+        target = frames[small.translated_text]
+        container = frames[large.translated_text]
+        center = target.mapToScene(target.boundingRect().center()).toPoint()
+        assert container.mapRectToScene(container.boundingRect()).contains(QPointF(center))
+
+        dialog = window.findChild(QObject, "overlayHistoryTranslationDialog")
+        assert dialog is not None
+        translations = QSignalSpy(dialog.translationChanged)
+        openings = QSignalSpy(dialog.opened)
+        QTest.mouseMove(window, QPoint(2, 2))
+        QTest.mouseMove(window, center)
+        app.processEvents()
+        lens = _item(window, "overlayPreviewLens")
+        assert lens.isVisible()
+        _mouse_click(window, target)
+        assert openings.count() == 1 or openings.wait(300)
+        assert openings.count() == translations.count() == 1
+        assert not lens.isVisible()
+        full_text = _item(window, "overlayHistoryFullTranslation")
+        assert full_text.isVisible() and full_text.property("text") == small.translated_text
     finally:
         host.shutdown()
 
