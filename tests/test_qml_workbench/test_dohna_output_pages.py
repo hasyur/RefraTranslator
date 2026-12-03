@@ -4,8 +4,8 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
@@ -46,6 +46,29 @@ def _mouse_click(window: QQuickWindow, item: QQuickItem) -> None:
     assert 0 <= center.x() < window.width() and 0 <= center.y() < window.height()
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=center)
     _application().processEvents()
+
+
+def _pixel_at(window: QQuickWindow, image: QImage, point: QPointF) -> QColor:
+    scale = image.width() / window.width()
+    return image.pixelColor(round(point.x() * scale), round(point.y() * scale))
+
+
+def _assert_history_subtitles_in_place(canvas: QQuickItem) -> dict[str, QQuickItem]:
+    frames = _find_quick_items(canvas, "overlayLastRunEntry")
+    labels = _find_quick_items(canvas, "overlayHistorySubtitle")
+    by_text = {label.property("text"): label for label in labels}
+    assert frames and len(frames) == len(labels) == len(by_text)
+    for frame in frames:
+        assert frame.isVisible()
+        label = by_text[frame.property("modelData")["text"]]
+        assert label.isVisible()
+        frame_rect = frame.mapRectToItem(canvas, frame.boundingRect())
+        assert canvas.boundingRect().contains(frame_rect)
+        label_rect = QRectF(0, 0, label.width(), label.height())
+        assert frame_rect.contains(label.mapRectToItem(canvas, label_rect))
+    assert not _find_quick_items(canvas, "overlayHistoryLeader")
+    assert not _find_quick_items(canvas, "overlayHistoryLabelMask")
+    return by_text
 
 
 def _host_for_page(config_path: Path, page: str) -> tuple[WorkbenchController, QmlWorkbenchHost]:
@@ -91,12 +114,23 @@ def test_dohna_overlay_sample_controls_and_history_empty_state(
         assert canvas.width() / canvas.height() == pytest.approx(display_size[0] / display_size[1])
         assert _find_quick_item(window, "overlayLastRunTab") is None
         assert _find_quick_item(window, "overlayLastRunEntry") is None
-        assert not _item(window, "overlayHistoryGroupNumber").isVisible()
+        assert _find_quick_item(window, "overlayHistoryGroupNumber") is None
+
+        lens = _item(window, "overlayPreviewLens")
+        QTest.mouseMove(window, QPoint(2, 2))
+        app.processEvents()
+        assert not lens.isVisible()
+        QTest.mouseMove(window, canvas.mapToScene(canvas.boundingRect().center()).toPoint())
+        app.processEvents()
+        assert lens.isVisible()
+        assert lens.property("sourceRect").contains(lens.property("samplePoint"))
 
         saved_opacity = saved_preview().overlay_opacity
         position = _slider_scene_point(slider, 0.79)
+        QTest.mouseMove(window, position)
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=position)
         app.processEvents()
+        assert not lens.isVisible()
         assert controller.overlayOpacity == pytest.approx(0.79, abs=0.01)
         assert mask.property("maskOpacity") == controller.overlayOpacity
         assert _item(window, "overlayOpacityValue").property("text") == "79%"
@@ -137,7 +171,7 @@ def test_dohna_overlay_sample_controls_and_history_empty_state(
 
 @pytest.mark.parametrize("tiny_only", [False, True], ids=["readable-overlap", "adjacent-small-boxes"])
 @pytest.mark.parametrize("reverse_records", [False, True], ids=["original-order", "reverse-order"])
-def test_dohna_overlay_keeps_real_boxes_and_readable_labels_on_fitted_screen(
+def test_dohna_overlay_keeps_all_subtitles_in_place_on_fitted_screen(
     tmp_path: Path, tiny_only: bool, reverse_records: bool,
 ) -> None:
     config_path = tmp_path / "config.toml"
@@ -200,21 +234,15 @@ def test_dohna_overlay_keeps_real_boxes_and_readable_labels_on_fitted_screen(
             assert tiny.x() + 0.5 == pytest.approx(canvas.width() * 0.5005)
             assert tiny.y() + 0.5 == pytest.approx(canvas.height() * 0.8805)
 
-            texts = [label for label in _find_quick_items(canvas, "overlayHistorySubtitle")
-                     if label.isVisible()]
-            assert {label.property("text") for label in texts} == (
+            texts = _assert_history_subtitles_in_place(canvas)
+            assert set(texts) == (
                 {"译文 0", "译文 1"} if tiny_only else {"译文 0", "译文 1", "译文 3", "译文 4"}
             )
             assert not example.isVisible()
-            assert not _item(page, "overlayHistoryGroupNumber").isVisible()
-            assert all(label.property("subtitlePixelSize") >= 14 and not label.property("truncated")
-                       for label in texts)
-            label_rects = [label.mapRectToItem(canvas, label.boundingRect()) for label in texts]
-            assert all(canvas.boundingRect().contains(rect) for rect in label_rects)
-            assert all(not rect.intersects(other) for i, rect in enumerate(label_rects)
-                       for other in label_rects[i + 1:])
-            leaders = _find_quick_items(canvas, "overlayHistoryLeader")
-            assert sum(leader.isVisible() for leader in leaders) >= 2
+            assert _find_quick_item(page, "overlayHistoryGroupNumber") is None
+            if not tiny_only:
+                assert all(texts[f"译文 {index}"].property("font").pixelSize() >= 14
+                           and not texts[f"译文 {index}"].property("truncated") for index in (3, 4))
 
         slider = _item(page, "overlayProjectionAction")
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0.7))
@@ -223,8 +251,103 @@ def test_dohna_overlay_keeps_real_boxes_and_readable_labels_on_fitted_screen(
         assert all(frame.property("maskOpacity") == controller.overlayOpacity for frame in frames)
         controller.setOverlayTextColor(QColor("#f4cc33"))
         controller.setOverlayOutlineColor(QColor("#15d3ae"))
-        assert all(label.property("color") == QColor("#f4cc33") for label in texts)
-        assert all(label.property("styleColor") == QColor("#15d3ae") for label in texts)
+        assert all(label.property("color") == QColor("#f4cc33") for label in texts.values())
+        assert all(label.property("styleColor") == QColor("#15d3ae") for label in texts.values())
+    finally:
+        host.shutdown()
+
+
+def test_dohna_overlay_lens_tracks_center_and_edges_and_renders_preview_content(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    profile = create_game_profile(config_path, load_config(config_path), "preview-lens")
+    screen = (1000, 1000)
+    save_snapshot(
+        profile.directory,
+        new_snapshot(
+            (SnapshotEntry("line", 0, "原文", "Readable translation", 0.9, (480, 160, 820, 440)),),
+            (),
+            ocr_peak_seconds=None,
+            llm_peak_seconds=None,
+            canvas_size=screen,
+            capture_geometry=SnapshotCaptureGeometry(screen_size=screen, region=(0, 0, *screen)),
+        ),
+    )
+    controller, host = _host_for_page(config_path, "OVERLAY")
+    try:
+        window = host.window
+        assert window is not None
+        app = _application()
+        canvas = _item(window, "overlayCanvas")
+        _wait_for_page_layout(window, canvas, app)
+        frame = _item(canvas, "overlayLastRunEntry")
+        lens = _item(window, "overlayPreviewLens")
+        hover = window.findChild(QObject, "overlayPreviewHover")
+        assert hover is not None
+        outside = QPoint(2, 2)
+        QTest.mouseMove(window, outside)
+        controller.setOverlayOpacity(1.0)
+        QTest.qWait(85)
+        assert not lens.isVisible()
+        assert hover.property("cursorShape") == Qt.CursorShape.ArrowCursor
+        normal_image = window.grabWindow()
+        assert not normal_image.isNull()
+
+        center = canvas.boundingRect().center()
+        sampling_point = QPointF(frame.x() - 12, frame.y() + 14)
+        crop_points = (
+            center,
+            QPointF(4, 4),
+            QPointF(canvas.width() - 4, 4),
+            QPointF(4, canvas.height() - 4),
+            QPointF(canvas.width() - 4, canvas.height() - 4),
+            sampling_point,
+        )
+        for point in crop_points:
+            scene_point = canvas.mapToScene(point).toPoint()
+            QTest.mouseMove(window, scene_point)
+            app.processEvents()
+            assert lens.isVisible()
+            assert hover.property("cursorShape") == Qt.CursorShape.BlankCursor
+            assert lens.property("magnification") == pytest.approx(3)
+            sample = lens.property("samplePoint")
+            assert sample == canvas.mapFromScene(QPointF(scene_point))
+            source = lens.property("sourceRect")
+            destination = lens.mapRectToItem(canvas, lens.boundingRect())
+            canvas_rect = canvas.boundingRect().adjusted(-0.01, -0.01, 0.01, 0.01)
+            assert canvas_rect.contains(source) and canvas_rect.contains(destination)
+            assert destination.contains(sample) and source.contains(sample)
+            assert destination.width() == pytest.approx(source.width() * 3)
+            assert destination.height() == pytest.approx(source.height() * 3)
+            assert destination.left() + (sample.x() - source.left()) * 3 == pytest.approx(sample.x())
+            assert destination.top() + (sample.y() - source.top()) * 3 == pytest.approx(sample.y())
+
+        # The backdrop just left of the mask expands over a formerly black area.
+        source_probe = QPointF(frame.x() - 3, sample.y() + 6)
+        destination_probe = destination.topLeft() + (source_probe - source.topLeft()) * 3
+        assert source.contains(source_probe) and destination.contains(destination_probe)
+        original_color = _pixel_at(window, normal_image, canvas.mapToScene(source_probe))
+        assert original_color != QColor("#000000")
+        assert _pixel_at(window, normal_image, canvas.mapToScene(destination_probe)) == QColor("#000000")
+        QTest.qWait(85)
+        lens_image = window.grabWindow()
+        assert not lens_image.isNull()
+        assert _pixel_at(window, lens_image, canvas.mapToScene(destination_probe)) == original_color
+
+        source_mask = QPointF(frame.x() + 4, sample.y() + 6)
+        destination_mask = destination.topLeft() + (source_mask - source.topLeft()) * 3
+        assert source.contains(source_mask) and destination.contains(destination_mask)
+        mask_sample = canvas.mapToScene(destination_mask)
+        assert _pixel_at(window, lens_image, mask_sample) == QColor("#000000")
+        controller.setOverlayOpacity(0.0)
+        QTest.qWait(85)
+        assert lens.isVisible()
+        assert _pixel_at(window, window.grabWindow(), mask_sample) != QColor("#000000")
+
+        QTest.mouseMove(window, outside)
+        app.processEvents()
+        assert not lens.isVisible()
+        assert hover.property("cursorShape") == Qt.CursorShape.ArrowCursor
     finally:
         host.shutdown()
 
@@ -266,17 +389,11 @@ def test_dohna_overlay_draws_enclosed_small_outline_over_full_mask_regardless_of
         readable_rect = readable.mapRectToScene(readable.boundingRect())
         assert readable_rect.contains(tiny_rect)
         assert not _item(window, "overlaySampleSubtitle").isVisible()
-        visible_labels = [label for label in _find_quick_items(canvas, "overlayHistorySubtitle")
-                          if label.isVisible()]
-        assert {label.property("text") for label in visible_labels} == {"normal", "small"}
-        callout_masks = [mask for mask in _find_quick_items(canvas, "overlayHistoryLabelMask")
-                         if mask.isVisible()]
-        assert len(callout_masks) == 1
-        callout_rect = callout_masks[0].mapRectToScene(callout_masks[0].boundingRect())
-        assert not callout_rect.intersects(readable_rect)
+        labels = _assert_history_subtitles_in_place(canvas)
+        assert set(labels) == {"normal", "small"}
 
-        probes = [QPointF(rect.right() - 3, rect.bottom() - 3)
-                  for rect in (readable_rect, callout_rect)]
+        probes = [QPointF(readable_rect.left() + 3, readable_rect.bottom() - 3),
+                  QPointF(readable_rect.right() - 3, readable_rect.bottom() - 3)]
         landscape_point = canvas.mapToScene(QPointF(8, 8))
         unmasked = []
         landscape_color = QColor()
@@ -289,10 +406,8 @@ def test_dohna_overlay_draws_enclosed_small_outline_over_full_mask_regardless_of
             assert not image.isNull()
             assert image.save(str(tmp_path / f"overlapping-{round(opacity * 100)}-percent-mask.png"))
             scale = image.width() / window.width()
-            pixels = [image.pixelColor(round(point.x() * scale), round(point.y() * scale))
-                      for point in probes]
-            untouched = image.pixelColor(round(landscape_point.x() * scale),
-                                         round(landscape_point.y() * scale))
+            pixels = [_pixel_at(window, image, point) for point in probes]
+            untouched = _pixel_at(window, image, landscape_point)
             if opacity == 0:
                 unmasked = pixels
                 landscape_color = untouched
@@ -311,16 +426,16 @@ def test_dohna_overlay_draws_enclosed_small_outline_over_full_mask_regardless_of
                       for x in range(px - 2, px + 3) for y in range(py - 2, py + 3)]
             if opacity == 1:
                 assert any(pixel == QColor("#000000") for pixel in nearby)
-            assert any(pixel.red() > 160 and pixel.red() - pixel.green() > 65 for pixel in nearby)
+                assert any(0 < pixel.red() < pixel.green() < pixel.blue() < 45 for pixel in nearby)
 
-            for label in visible_labels:
-                label_rect = label.mapRectToScene(label.boundingRect())
-                label_pixels = (
-                    image.pixelColor(x, y)
-                    for x in range(round(label_rect.left() * scale), round(label_rect.right() * scale))
-                    for y in range(round(label_rect.top() * scale), round(label_rect.bottom() * scale))
-                )
-                assert any(pixel == QColor("#ffffff") for pixel in label_pixels), label.property("text")
+            label = labels["normal"]
+            label_rect = label.mapRectToScene(label.boundingRect())
+            label_pixels = (
+                image.pixelColor(x, y)
+                for x in range(round(label_rect.left() * scale), round(label_rect.right() * scale))
+                for y in range(round(label_rect.top() * scale), round(label_rect.bottom() * scale))
+            )
+            assert any(pixel == QColor("#ffffff") for pixel in label_pixels)
     finally:
         host.shutdown()
 
@@ -334,7 +449,7 @@ def test_dohna_overlay_elided_translation_opens_complete_text(tmp_path: Path) ->
     save_snapshot(
         profile.directory,
         new_snapshot(
-            (SnapshotEntry("long", 0, "历史原文", full_translation, 0.9, (40, 40, 43, 43)),),
+            (SnapshotEntry("long", 0, "历史原文", full_translation, 0.9, (40, 40, 290, 120)),),
             (),
             ocr_peak_seconds=None,
             llm_peak_seconds=None,
@@ -350,7 +465,7 @@ def test_dohna_overlay_elided_translation_opens_complete_text(tmp_path: Path) ->
         _wait_for_page_layout(window, _item(window, "overlayCanvas"), app)
         label = _item(window, "overlayHistorySubtitle")
         _wait_for_page_layout(window, label, app)
-        assert label.property("truncated") and label.property("subtitlePixelSize") >= 14
+        assert label.property("truncated")
         _mouse_click(window, label)
         full_text = _item(window, "overlayHistoryFullTranslation")
         assert full_text.isVisible() and full_text.property("text") == full_translation
@@ -361,7 +476,7 @@ def test_dohna_overlay_elided_translation_opens_complete_text(tmp_path: Path) ->
         host.shutdown()
 
 
-def test_dohna_overlay_pages_dense_portrait_history_without_losing_records(tmp_path: Path) -> None:
+def test_dohna_overlay_displays_dense_portrait_history_together_after_resize(tmp_path: Path) -> None:
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
     profile = create_game_profile(config_path, load_config(config_path), "dense-portrait")
@@ -391,71 +506,35 @@ def test_dohna_overlay_pages_dense_portrait_history_without_losing_records(tmp_p
         canvas = _item(page, "overlayCanvas")
         _wait_for_page_layout(window, canvas, app)
 
-        def visible_labels() -> list[QQuickItem]:
-            labels = [label for label in _find_quick_items(canvas, "overlayHistorySubtitle")
-                      if label.isVisible()]
-            assert labels
-            rects = [label.mapRectToItem(canvas, label.boundingRect()) for label in labels]
-            assert all(canvas.boundingRect().contains(rect) for rect in rects)
-            overlaps = [(i, j) for i, rect in enumerate(rects)
-                        for j in range(i + 1, len(rects)) if rect.intersects(rects[j])]
-            assert not overlaps, overlaps
-            assert all(label.property("subtitlePixelSize") >= 14 for label in labels)
-            return labels
-
-        assert window.grabWindow().save(str(tmp_path / "portrait-first.png"))
-        labels = visible_labels()
-        first = {label.property("text") for label in labels}
-        assert 0 < len(first) < len(entries)
+        labels = _assert_history_subtitles_in_place(canvas)
+        translations = {entry.translated_text for entry in entries}
+        assert set(labels) == translations
         assert not _item(page, "overlaySampleSubtitle").isVisible()
         assert _find_quick_item(page, "overlayPageScroll") is None
-        previous = _item(page, "overlayHistoryPreviousGroup")
-        following = _item(page, "overlayHistoryNextGroup")
-        indicator = _item(page, "overlayHistoryGroupNumber")
-        assert previous.isVisible() and not previous.isEnabled()
-        assert following.isVisible() and following.isEnabled()
-        group_count = int(indicator.property("text").split("/")[-1])
+        for name in ("overlayHistoryPreviousGroup", "overlayHistoryNextGroup", "overlayHistoryGroupNumber"):
+            assert _find_quick_item(page, name) is None
 
-        def positions() -> dict[str, object]:
-            return {frame.property("modelData")["fullText"]: frame.mapRectToItem(canvas, frame.boundingRect())
-                    for frame in _find_quick_items(canvas, "overlayLastRunEntry") if frame.isVisible()}
+        for text, label in labels.items():
+            assert label.property("activeFocusOnTab")
+            label.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+            QTest.keyClick(window, Qt.Key.Key_Return)
+            app.processEvents()
+            full_text = _item(window, "overlayHistoryFullTranslation")
+            assert full_text.isVisible() and full_text.property("text") == text
+            _mouse_click(window, _item(window, "overlayHistoryTranslationDialogAcceptButton"))
 
-        initial_positions = positions()
-        assert len(initial_positions) == len(entries)
-        seen = set()
-        for group in range(1, group_count + 1):
-            assert indicator.property("text") == f"{group} / {group_count}"
-            assert positions() == initial_positions
-            for label in visible_labels():
-                text = label.property("text")
-                assert text not in seen
-                seen.add(text)
-                _mouse_click(window, label)
-                assert _item(window, "overlayHistoryFullTranslation").property("text") == text
-                _mouse_click(window, _item(window, "overlayHistoryTranslationDialogAcceptButton"))
-            if following.isEnabled():
-                _mouse_click(window, following)
-        assert seen == {entry.translated_text for entry in entries}
-        assert not following.isEnabled() and previous.isEnabled()
-        assert window.grabWindow().save(str(tmp_path / "portrait-final.png"))
-
-        while previous.isEnabled():
-            _mouse_click(window, previous)
-        assert {label.property("text") for label in visible_labels()} == first
-
-        while following.isEnabled():
-            _mouse_click(window, following)
-        window.resize(980, 1100)
-        _wait_for_page_layout(window, canvas, app)
-        assert not indicator.isVisible()
-        assert len(visible_labels()) == len(entries)
-        assert len(positions()) == len(entries)
-
-        window.resize(980, 700)
-        _wait_for_page_layout(window, canvas, app)
-        assert indicator.isVisible() and not previous.isEnabled()
-        assert {label.property("text") for label in visible_labels()} == first
-        assert positions() == initial_positions
+        for height in (700, 1100, 700):
+            window.resize(980, height)
+            _wait_for_page_layout(window, canvas, app)
+            assert canvas.width() / canvas.height() == pytest.approx(screen[0] / screen[1])
+            assert set(_assert_history_subtitles_in_place(canvas)) == translations
+            frames = {frame.property("modelData")["fullText"]: frame
+                      for frame in _find_quick_items(canvas, "overlayLastRunEntry")}
+            for index, entry in enumerate(entries):
+                frame = frames[entry.translated_text]
+                center = frame.mapRectToItem(canvas, frame.boundingRect()).center()
+                assert center.x() == pytest.approx(canvas.width() * (481.5 + index % 3 * 6) / screen[0])
+                assert center.y() == pytest.approx(canvas.height() * (1101.5 + index // 3 * 6) / screen[1])
     finally:
         host.shutdown()
 
