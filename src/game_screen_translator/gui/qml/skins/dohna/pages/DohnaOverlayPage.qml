@@ -184,6 +184,8 @@ Item {
                 width: modelData.width
                 height: modelData.height
                 clip: true
+                // Prefer the smaller box when coverage areas overlap.
+                z: 2 - width * height / (scene.width * scene.height)
 
                 Rectangle {
                     anchors.fill: parent
@@ -221,10 +223,14 @@ Item {
                     Keys.onReturnPressed: showFullText()
                     Keys.onEnterPressed: showFullText()
                     Keys.onSpacePressed: showFullText()
-                    TapHandler {
-                        enabled: scene.interactive
-                        onTapped: historySubtitle.showFullText()
-                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: scene.interactive
+                    cursorShape: previewHover.cursorShape
+                    z: 3
+                    onClicked: historySubtitle.showFullText()
                 }
             }
         }
