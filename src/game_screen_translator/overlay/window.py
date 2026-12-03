@@ -777,7 +777,7 @@ class TranslationOverlay(QWidget):
         if len(source_lines) > 1 and rect.width() >= rect.height():
             source_line_upper = int(rect.height() / len(source_lines) * 0.64)
             upper = max(12, min(upper, source_line_upper))
-        for size in range(upper, 9, -1):
+        for size in range(upper, 7, -1):
             font = self._make_font(self._inline_font_family, size, self._inline_font_face)
             metrics = QT["QFontMetrics"](font)
             lines = self._wrap(text, metrics, rect.width())
@@ -785,6 +785,7 @@ class TranslationOverlay(QWidget):
                 metrics.horizontalAdvance(line) <= rect.width() for line in lines
             ):
                 return font
+        # Keep truncated text readable when shrinking cannot fit the whole translation.
         return self._make_font(self._inline_font_family, 10, self._inline_font_face)
 
     @staticmethod

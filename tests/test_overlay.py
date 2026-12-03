@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtGui import QFont, QFontInfo, QImage, QPainter
+from PySide6.QtGui import QFont, QFontInfo, QFontMetrics, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 from game_screen_translator.branding import PRODUCT_NAME
@@ -605,6 +605,42 @@ def test_inline_font_uses_local_file_without_changing_hover_or_debug_font(tmp_pa
     custom_font.write_bytes(b"invalid TrueType data")
     assert inline_family(OverlayStyle(font_path=str(custom_font))) == "Microsoft YaHei UI"
     assert inline_family(style) == inline_family(OverlayStyle())
+    app.processEvents()
+
+
+def test_overlay_draws_full_translation_below_ten_pixels(monkeypatch) -> None:
+    app = QApplication.instance() or QApplication([])
+    overlay = TranslationOverlay(geometry=(0, 0, 160, 100), style=OverlayStyle())
+    translation = "提高装备附加属性"
+    font = overlay._make_font(overlay._inline_font_family, 8)
+    metrics = QFontMetrics(font)
+    track = TrackedText(
+        "small-track",
+        1,
+        "装備",
+        0.99,
+        (20, 20, 28 + metrics.horizontalAdvance(translation), 28 + metrics.lineSpacing()),
+        0,
+        1,
+        1,
+        True,
+        translation,
+    )
+    drawn_lines = []
+    draw_text = overlay._draw_text_line
+
+    def observe_line(painter, x, baseline, text):
+        drawn_lines.append((painter.font().pixelSize(), text))
+        draw_text(painter, x, baseline, text)
+
+    monkeypatch.setattr(overlay, "_draw_text_line", observe_line)
+    overlay.set_scene(None, (track,))
+    _render_overlay(overlay)
+
+    [(pixel_size, text)] = drawn_lines
+    assert text == translation
+    assert 8 <= pixel_size < 10
+    assert not overlay._overflow_hits
     app.processEvents()
 
 
