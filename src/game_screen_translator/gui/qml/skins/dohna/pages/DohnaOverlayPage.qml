@@ -21,7 +21,7 @@ Item {
 
     readonly property bool compact: width < 750 || height < 570
     // The controller also notifies for style edits. Keep the coverage delegates
-    // alive while the user drags the mask slider or picks colors.
+    // alive when opacity, font or color changes.
     readonly property string historyKey: JSON.stringify(workbench.lastRunOverlayScreenResults)
     readonly property var historyRecords: JSON.parse(historyKey)
     readonly property int historyScreenWidth: workbench.lastRunOverlayScreenWidth
@@ -405,6 +405,7 @@ Item {
             }
 
             Text {
+                objectName: root.theme.active ? "overlayPreviewMode" : ""
                 text: (root.workbench.overlayOpacity === 0 ? "仅模糊 · " : "") + "OBS 译文源："
                       + (root.workbench.browserOverlayEnabled ? "开启" : "关闭")
                 color: root.theme.innerMuted
@@ -449,6 +450,10 @@ Item {
             objectName: root.theme.active ? "overlayProjectionAction" : ""
             Accessible.name: "黑色遮罩强度"
             property bool changedDuringGesture: false
+            property int pressedProfileRevision: -1
+            readonly property int editableProfileRevision: root.visible && root.theme.active
+                && opacitySlider.Window.active && !root.workbenchDialogVisible
+                && root.workbench.hasProfile ? root.workbench.profileRevision : -1
             from: 0
             to: 1
             stepSize: 0.01
@@ -486,17 +491,26 @@ Item {
                 border.color: "#211b27"
             }
 
+            onEditableProfileRevisionChanged: pressedProfileRevision = -1
             onMoved: {
+                if (editableProfileRevision < 0 || (pressed && pressedProfileRevision !== editableProfileRevision)) {
+                    value = Qt.binding(() => root.workbench.overlayOpacity)
+                    return
+                }
                 root.workbench.setOverlayOpacity(value)
                 if (pressed)
                     changedDuringGesture = true
             }
             onPressedChanged: {
                 if (pressed) {
+                    pressedProfileRevision = editableProfileRevision
                     changedDuringGesture = false
-                } else if (changedDuringGesture) {
-                    changedDuringGesture = false
-                    root.visualAction("projection")
+                } else {
+                    pressedProfileRevision = -1
+                    if (changedDuringGesture) {
+                        changedDuringGesture = false
+                        root.visualAction("projection")
+                    }
                 }
             }
 

@@ -124,6 +124,8 @@ class WorkbenchController(QObject):
     """QML façade for the workbench services and desktop integration."""
 
     stateChanged = Signal()
+    overlayPreviewChanged = Signal()
+    settingsDirtyChanged = Signal()
     profilesChanged = Signal()
     errorRaised = Signal(str, str)
     noticeRaised = Signal(str)
@@ -269,6 +271,8 @@ class WorkbenchController(QObject):
 
     def _emit_state(self) -> None:
         self.stateChanged.emit()
+        self.overlayPreviewChanged.emit()
+        self.settingsDirtyChanged.emit()
 
     def _emit_draft_state(self) -> None:
         self._api_models.invalidate_stale_reply()
@@ -344,7 +348,7 @@ class WorkbenchController(QObject):
         )
 
     runPhase = _field_property(str, "_live.run_phase", stateChanged)
-    settingsDirty = _field_property(bool, "_drafts.settings_dirty", stateChanged)
+    settingsDirty = _field_property(bool, "_drafts.settings_dirty", settingsDirtyChanged)
 
     @Property(bool, constant=True)
     def telemetryAvailable(self) -> bool:
@@ -693,7 +697,7 @@ class WorkbenchController(QObject):
     downloadProgress = _field_property(int, "_local_models.progress", stateChanged)
     downloading = _field_property(bool, "_local_models.downloading", stateChanged)
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=overlayPreviewChanged)
     def blurMode(self) -> str:
         return (
             _BLUR_MODE_DARK
@@ -701,7 +705,7 @@ class WorkbenchController(QObject):
             else _BLUR_MODE_ONLY
         )
 
-    overlayOpacity = _field_property(float, "_drafts.overlay_opacity", stateChanged)
+    overlayOpacity = _field_property(float, "_drafts.overlay_opacity", overlayPreviewChanged)
     overlayFontPath = _field_property(str, "_drafts.overlay_font_path", stateChanged)
     overlayOutlineEnabled = _field_property(bool, "_drafts.overlay_outline_enabled", stateChanged)
     browserOverlayEnabled = _field_property(bool, "_drafts.browser_overlay_enabled", stateChanged)
@@ -738,7 +742,7 @@ class WorkbenchController(QObject):
     def overlayOutlineColor(self) -> QColor:
         return QColor(self._drafts.overlay_outline_color)
 
-    @Property(str, notify=stateChanged)
+    @Property(str, notify=overlayPreviewChanged)
     def overlayStatus(self) -> str:
         percentage = int(self._drafts.overlay_opacity * 100 + 0.5)
         background = (
@@ -1315,7 +1319,11 @@ class WorkbenchController(QObject):
     @Slot(float)
     def setOverlayOpacity(self, value: float) -> None:
         value = round(max(0.0, min(1.0, float(value))), 2)
-        self._drafts.set_runtime_value("overlay_opacity", value)
+        was_dirty = self.settingsDirty
+        if self._drafts.set_runtime_value("overlay_opacity", value, notify=False):
+            self.overlayPreviewChanged.emit()
+            if not was_dirty:
+                self.settingsDirtyChanged.emit()
 
     @Slot(QUrl)
     def setOverlayFontFile(self, url: QUrl) -> None:

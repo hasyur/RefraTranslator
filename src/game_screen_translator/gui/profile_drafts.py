@@ -217,11 +217,16 @@ class ProfileDrafts:
             load_snapshot(self.profile.directory) if self.profile else None
         )
 
-    def set_runtime_value(self, field: str, value: str | int | float | bool) -> None:
-        if value != getattr(self, field):
-            setattr(self, field, value)
-            self.runtime_dirty = True
+    def set_runtime_value(
+        self, field: str, value: str | int | float | bool, *, notify: bool = True
+    ) -> bool:
+        if value == getattr(self, field):
+            return False
+        setattr(self, field, value)
+        self.runtime_dirty = True
+        if notify:
             self._emit_state()
+        return True
 
     def set_detection_quality_index(self, index: int) -> None:
         index = max(0, min(len(_DETECTION_QUALITY_PRESETS) - 1, int(index)))
