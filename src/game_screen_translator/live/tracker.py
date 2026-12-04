@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from typing import Iterable
 
+from game_screen_translator.config import MAX_SUBTITLE_RECHECK_PERCENT
 from game_screen_translator.domain import SourceText, TranslationResult
 from game_screen_translator.ocr.types import OcrText
 
@@ -13,6 +14,8 @@ from game_screen_translator.ocr.types import OcrText
 Bounds = tuple[int, int, int, int]
 _INLINE_SPACE_RE = re.compile(r"[^\S\r\n]+")
 _LINE_BREAK_RE = re.compile(r"\r\n?|\n")
+_NUMERIC_CONTENT_RE = re.compile(r"(?:[+\-−＋－±∓] *)?\d+(?:[.,，．٫٬:：/／] *\d+)*(?: *[%％])?")
+_SUBTITLE_RECHECK_SECONDS = 0.65
 
 
 def normalize_text(text: str) -> str:
@@ -21,6 +24,44 @@ def normalize_text(text: str) -> str:
         for line in _LINE_BREAK_RE.split(text)
     )
     return "\n".join(line for line in lines if line)
+
+
+def _within_edit_percentage(first: str, second: str, percent: int) -> bool:
+    """Compare by Levenshtein distance without computing cells outside the usable band."""
+    limit = max(len(first), len(second)) * percent // 100
+    if not limit:
+        return first == second
+    if abs(len(first) - len(second)) > limit:
+        return False
+
+    # Shared ends cost no edits. Keep the budget from the original full lengths.
+    start, first_end, second_end = 0, len(first), len(second)
+    while start < min(first_end, second_end) and first[start] == second[start]:
+        start += 1
+    while first_end > start and second_end > start and first[first_end - 1] == second[second_end - 1]:
+        first_end -= 1
+        second_end -= 1
+    first, second = first[start:first_end], second[start:second_end]
+    if max(len(first), len(second)) <= limit:
+        return True
+
+    outside = limit + 1
+    previous = {column: column for column in range(min(len(second), limit) + 1)}
+    for row, first_char in enumerate(first, start=1):
+        current = {}
+        for column in range(max(0, row - limit), min(len(second), row + limit) + 1):
+            if column == 0:
+                current[column] = row
+            else:
+                current[column] = min(
+                    previous.get(column, outside) + 1,
+                    current.get(column - 1, outside) + 1,
+                    previous.get(column - 1, outside) + (first_char != second[column - 1]),
+                )
+        if min(current.values()) > limit:
+            return False
+        previous = current
+    return previous.get(len(second), outside) <= limit
 
 
 def _intersection_over_union(first: Bounds, second: Bounds) -> float:
@@ -61,11 +102,12 @@ class TrackedText:
     retained_translation: str | None = None
     source_track_ids: tuple[str, ...] = ()
     translation_suppressed: bool = False
+    recheck_until: float | None = None
 
     @property
     def display_translation(self) -> str | None:
-        """Return a translation only while it still describes current source text."""
-        if self.translation_suppressed:
+        """Keep already visible text during a bounded OCR recheck."""
+        if self.translation_suppressed and self.recheck_until is None:
             return None
         if self.translated_text is not None:
             return self.translated_text
@@ -80,6 +122,7 @@ class TrackerUpdate:
     stable_sources: tuple[SourceText, ...]
     visible_tracks: tuple[TrackedText, ...]
     removed_track_ids: tuple[str, ...]
+    hidden_track_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +145,7 @@ class StableTextTracker:
         stable_seconds: float = 0.0,
         clear_after_seconds: float = 0.9,
         revision_confirmations: int = 2,
+        subtitle_recheck_percent: int = 0,
     ) -> None:
         if not zone_id.strip():
             raise ValueError("zone_id 不能为空")
@@ -111,11 +155,17 @@ class StableTextTracker:
             raise ValueError("revision_confirmations 必须至少为 1")
         if stable_seconds < 0 or clear_after_seconds < 0:
             raise ValueError("稳定与清理时间不能为负数")
+        if (
+            type(subtitle_recheck_percent) is not int
+            or not 0 <= subtitle_recheck_percent <= MAX_SUBTITLE_RECHECK_PERCENT
+        ):
+            raise ValueError(f"字幕差异复核阈值必须是 0 到 {MAX_SUBTITLE_RECHECK_PERCENT} 的整数")
         self.zone_id = zone_id
         self.stable_observations = stable_observations
         self.stable_seconds = stable_seconds
         self.clear_after_seconds = clear_after_seconds
         self.revision_confirmations = revision_confirmations
+        self.subtitle_recheck_percent = subtitle_recheck_percent
         self._tracks: dict[str, TrackedText] = {}
         self._revision_candidates: dict[str, _RevisionCandidate] = {}
         self._counter = 0
@@ -135,11 +185,14 @@ class StableTextTracker:
         self._revision_candidates.clear()
         return removed
 
-    def observe(self, observations: Iterable[OcrText], now: float) -> TrackerUpdate:
+    def observe(
+        self, observations: Iterable[OcrText], now: float, *, allow_recheck: bool = True
+    ) -> TrackerUpdate:
         return self._observe_replacing(
             observations,
             now,
             replace_track_ids=set(self._tracks),
+            allow_recheck=allow_recheck,
         )
 
     def observe_partial(
@@ -170,9 +223,11 @@ class StableTextTracker:
         now: float,
         *,
         replace_track_ids: set[str],
+        allow_recheck: bool = True,
     ) -> TrackerUpdate:
         unmatched_tracks = set(replace_track_ids)
         stable_sources: list[SourceText] = []
+        hidden: list[str] = []
         ordered_observations = tuple(
             sorted(observations, key=lambda item: (item.bounds[1], item.bounds[0]))
         )
@@ -188,7 +243,10 @@ class StableTextTracker:
                 track = self._new_track(observation, now)
             else:
                 unmatched_tracks.remove(track_id)
-                track = self._update_track(self._tracks[track_id], observation, now)
+                previous = self._tracks[track_id]
+                track = self._update_track(previous, observation, now, allow_recheck=allow_recheck)
+                if previous.recheck_until is not None and track.display_translation is None:
+                    hidden.append(track_id)
 
             if self._is_stable(track, now) and not track.stable_emitted:
                 track = replace(track, stable_emitted=True)
@@ -216,13 +274,15 @@ class StableTextTracker:
             elif track.missing_since is None:
                 self._tracks[track_id] = replace(track, missing_since=now)
 
-        return TrackerUpdate(tuple(stable_sources), self.visible_tracks, tuple(removed))
+        return TrackerUpdate(tuple(stable_sources), self.visible_tracks, tuple(removed), tuple(hidden))
 
     def expire(self, now: float) -> TrackerUpdate:
         return self.observe((), now)
 
     def expire_missing(self, now: float) -> TrackerUpdate:
+        """Expire missing tracks and end any due provisional display."""
         removed: list[str] = []
+        hidden: list[str] = []
         for track_id, track in tuple(self._tracks.items()):
             if (
                 track.missing_since is not None
@@ -231,7 +291,10 @@ class StableTextTracker:
                 removed.append(track_id)
                 self._revision_candidates.pop(track_id, None)
                 del self._tracks[track_id]
-        return TrackerUpdate((), self.visible_tracks, tuple(removed))
+            elif track.recheck_until is not None and now >= track.recheck_until:
+                self._tracks[track_id] = replace(track, recheck_until=None)
+                hidden.append(track_id)
+        return TrackerUpdate((), self.visible_tracks, tuple(removed), tuple(hidden))
 
     def apply_translations(self, results: Iterable[TranslationResult]) -> tuple[TrackedText, ...]:
         for result in results:
@@ -269,7 +332,9 @@ class StableTextTracker:
             source_track_ids=observation.source_track_ids,
         )
 
-    def _update_track(self, track: TrackedText, observation: OcrText, now: float) -> TrackedText:
+    def _update_track(
+        self, track: TrackedText, observation: OcrText, now: float, *, allow_recheck: bool
+    ) -> TrackedText:
         text = normalize_text(observation.text)
         if text == track.text:
             self._revision_candidates.pop(track.track_id, None)
@@ -282,9 +347,10 @@ class StableTextTracker:
                 source_track_ids=observation.source_track_ids,
                 missing_since=None,
                 translation_suppressed=False,
+                recheck_until=None,
             )
         if track.translated_text is not None or track.retained_translation is not None:
-            return self._stage_revision(track, observation, text, now)
+            return self._stage_revision(track, observation, text, now, allow_recheck=allow_recheck)
         self._revision_candidates.pop(track.track_id, None)
         return replace(
             track,
@@ -301,6 +367,7 @@ class StableTextTracker:
             translated_text=None,
             retained_translation=None,
             translation_suppressed=False,
+            recheck_until=None,
         )
 
     def _stage_revision(
@@ -309,6 +376,8 @@ class StableTextTracker:
         observation: OcrText,
         text: str,
         now: float,
+        *,
+        allow_recheck: bool,
     ) -> TrackedText:
         candidate = self._revision_candidates.get(track.track_id)
         if candidate is None or candidate.text != text:
@@ -331,16 +400,25 @@ class StableTextTracker:
             )
         self._revision_candidates[track.track_id] = candidate
         if candidate.observations < self.revision_confirmations:
+            deadline = track.recheck_until
+            if deadline is None and not track.translation_suppressed and track.missing_since is None:
+                deadline = now + _SUBTITLE_RECHECK_SECONDS
+            recheck_until = (
+                deadline
+                if allow_recheck and deadline is not None and now < deadline
+                and self._can_recheck(track, observation, text)
+                else None
+            )
             return replace(
                 track,
                 confidence=observation.confidence,
                 bounds=observation.bounds,
                 last_seen=now,
                 missing_since=None,
-                # Keep the old translation internally so a one-scan OCR error
-                # can recover without another LLM request, but stop painting it
-                # as soon as the recognized source no longer matches.
+                # Do not accept another result for a source under revision, even
+                # while the previously displayed translation is still painted.
                 translation_suppressed=True,
+                recheck_until=recheck_until,
             )
 
         del self._revision_candidates[track.track_id]
@@ -359,6 +437,17 @@ class StableTextTracker:
             translated_text=None,
             retained_translation=None,
             translation_suppressed=False,
+            recheck_until=None,
+        )
+
+    def _can_recheck(self, track: TrackedText, observation: OcrText, text: str) -> bool:
+        return bool(
+            self.subtitle_recheck_percent
+            and track.source_track_ids
+            and track.source_track_ids == observation.source_track_ids
+            and _intersection_over_union(track.bounds, observation.bounds) > 0
+            and _NUMERIC_CONTENT_RE.findall(track.text) == _NUMERIC_CONTENT_RE.findall(text)
+            and _within_edit_percentage(track.text, text, self.subtitle_recheck_percent)
         )
 
     def _best_match(self, observation: OcrText, candidates: set[str]) -> str | None:

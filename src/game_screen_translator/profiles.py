@@ -22,6 +22,7 @@ from game_screen_translator.capture_region import (
 from game_screen_translator.config import (
     AppConfig,
     ConfigError,
+    DEFAULT_SUBTITLE_RECHECK_PERCENT,
     LEGACY_DYNAMIC_ROI_TIMING_FIELDS,
     LiveConfig,
     OcrConfig,
@@ -244,6 +245,7 @@ _LIVE_SETTING_FIELDS = tuple(
     field.name for field in fields(LiveConfig)
     if field.name not in _LIVE_CAPTURE_FIELDS
 )
+_REQUIRED_LIVE_SETTING_FIELDS = frozenset(_LIVE_SETTING_FIELDS) - {"subtitle_recheck_percent"}
 _PROFILE_SETTING_SECTIONS = frozenset(
     {"capture", "translation", "ocr", "preview", "recording", "live"}
 )
@@ -361,11 +363,7 @@ def _load_profile_settings(
         raise ProfileError(f"Profile 运行设置无效：{exc}") from exc
     live_config = _replace_settings(
         base_config.live,
-        {
-            name: value
-            for name, value in live.items()
-            if name in _LIVE_SETTING_FIELDS
-        },
+        {"subtitle_recheck_percent": DEFAULT_SUBTITLE_RECHECK_PERCENT, **live},
         _LIVE_SETTING_FIELDS,
     )
     live_config = apply_profile_capture_settings(live_config, capture_settings)
@@ -383,7 +381,7 @@ def _load_profile_settings(
         and set(ocr) >= set(_OCR_SETTING_FIELDS)
         and set(preview) >= set(_REQUIRED_PREVIEW_SETTING_FIELDS)
         and set(recording) >= set(_RECORDING_SETTING_FIELDS)
-        and set(live) >= set(_LIVE_SETTING_FIELDS)
+        and set(live) >= _REQUIRED_LIVE_SETTING_FIELDS
     )
     return capture_settings, runtime_settings, custom_prompt, complete
 

@@ -427,6 +427,47 @@ Item {
                             onEdited: value => root.workbench.setClearAfterMs(value)
                         }
 
+                        RowLayout {
+                            visible: root.workbench.triggerMethodIndex !== 2
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: root.compact ? 40 : 46
+                            spacing: 10
+
+                            Text {
+                                text: "字幕差异复核阈值"
+                                font.family: root.theme.uiFontFor(text)
+                                font.pixelSize: 15
+                                color: root.theme.text
+                                Layout.fillWidth: true
+                            }
+
+                            PrismSlider {
+                                objectName: root.theme.active ? "settingsSubtitleRecheckSlider" : ""
+                                theme: root.theme
+                                accessibleName: "字幕差异复核阈值"
+                                settingDescription: "同一字幕的 OCR 文字差异不超过此比例时，复核期间最多保留旧译文 650 ms。0% 关闭复核。"
+                                settingKey: "settings-subtitle-recheck"
+                                from: 0
+                                to: 50
+                                stepSize: 1
+                                focusPolicy: Qt.StrongFocus
+                                value: root.workbench.subtitleRecheckPercent
+                                Layout.minimumWidth: 86
+                                Layout.preferredWidth: 138
+                                onMoved: root.workbench.setSubtitleRecheckPercent(Math.round(value))
+                            }
+
+                            Text {
+                                objectName: root.theme.active ? "settingsSubtitleRecheckValue" : ""
+                                text: root.workbench.subtitleRecheckPercent + "%"
+                                font.family: root.theme.monoFontFor(text)
+                                font.pixelSize: 15
+                                color: root.theme.text
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 36
+                            }
+                        }
+
                         ColumnLayout {
                             objectName: root.theme.active ? "dynamicRoiSchedule" : ""
                             visible: root.workbench.dynamicRoiEnabled

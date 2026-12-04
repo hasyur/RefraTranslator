@@ -21,7 +21,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtQml import QQmlProperty
 from PySide6.QtQuick import QQuickItem
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QDialog
 
 from game_screen_translator.capture_region import pixels_to_region_ratio
@@ -1139,6 +1139,68 @@ def test_real_ocr_quality_slider_snaps_three_presets_and_keeps_merge_guard(
     assert controller.detectionQualityIndex == 0
     assert controller.textMergeAllowed is False
     host.shutdown()
+
+
+@pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
+def test_subtitle_recheck_slider_edits_and_saves_continuous_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skin: str,
+) -> None:
+    monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    app = _application()
+    config_path = tmp_path / "config.toml"
+    _write_config(config_path)
+    config = load_config(config_path)
+    profile = create_game_profile(config_path, config, "game")
+    controller = WorkbenchController(config_path, probe_ocr_devices=False)
+    controller.setSkin(skin)
+    controller.setReducedMotion(True)
+    controller.setPage("SETTINGS")
+    host = QmlWorkbenchHost(controller, application=app)
+    try:
+        window = host.window
+        assert window is not None
+        window.resize(window.minimumWidth(), window.minimumHeight())
+        host.show()
+        app.processEvents()
+        slider = _find_quick_item(window, "settingsSubtitleRecheckSlider")
+        readout = _find_quick_item(window, "settingsSubtitleRecheckValue")
+        form = _find_quick_item(window, "settingsFormScroll")
+        assert slider is not None and readout is not None and form is not None
+        assert slider.property("accessibleName") == "字幕差异复核阈值"
+        assert (
+            slider.property("from"), slider.property("to"), slider.property("stepSize")
+        ) == (0, 50, 1)
+        assert slider.property("value") == 12 and readout.property("text") == "12%"
+
+        for trigger_index in (0, 2, 1):
+            controller.setTriggerMethodIndex(trigger_index)
+            app.processEvents()
+            assert slider.isVisible() is (trigger_index != 2)
+            assert readout.isVisible() is (trigger_index != 2)
+
+        _scroll_control_into_view(window, form, slider, app)
+        broad_changes = QSignalSpy(controller.stateChanged)
+        preview_changes = QSignalSpy(controller.overlayPreviewChanged)
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 1))
+        assert controller.subtitleRecheckPercent == 50
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=_slider_scene_point(slider, 0))
+        assert controller.subtitleRecheckPercent == 0
+        assert slider.hasActiveFocus()
+        QTest.keyClick(window, Qt.Key.Key_Right)
+        assert controller.subtitleRecheckPercent == 1 and readout.property("text") == "1%"
+        QTest.keyClick(window, Qt.Key.Key_Left)
+        assert controller.subtitleRecheckPercent == 0 and readout.property("text") == "0%"
+        assert broad_changes.count() == preview_changes.count() == 0
+        assert controller.settingsDirty
+        saved = load_game_profile(config_path, config, profile.profile_id)
+        assert saved.runtime_settings.live.subtitle_recheck_percent == 12
+
+        _click_quick_item(window, _workbench_save_button_name(window))
+        assert not controller.settingsDirty
+        saved = load_game_profile(config_path, config, profile.profile_id)
+        assert saved.runtime_settings.live.subtitle_recheck_percent == 0
+    finally:
+        host.shutdown()
 
 
 def test_real_workbench_pages_and_themes_are_usable(tmp_path: Path) -> None:

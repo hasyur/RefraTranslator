@@ -363,6 +363,7 @@ class LiveController(
             stable_observations=config.live.stable_observations,
             stable_seconds=config.live.stable_ms / 1000,
             clear_after_seconds=config.live.clear_after_ms / 1000,
+            subtitle_recheck_percent=config.live.subtitle_recheck_percent,
         )
         self._ocr_line_tracker = StableTextTracker(
             "live-ocr-lines",
@@ -866,25 +867,23 @@ class LiveController(
         ):
             return
 
-        if publish_removal and update.removed_track_ids:
+        if publish_removal and (update.removed_track_ids or update.hidden_track_ids):
             self._publish_scene(self._latest_frame, update.visible_tracks)
 
-        # Missing text keeps its OCR grace period, independently of capture ticks.
-        oldest_missing = min(
-            (
-                track.missing_since
-                for track in update.visible_tracks
-                if track.missing_since is not None
-            ),
-            default=None,
+        # Both deadlines also apply if no new capture frame or OCR result arrives.
+        deadlines = [
+            track.missing_since + self._tracker.clear_after_seconds
+            for track in update.visible_tracks
+            if track.missing_since is not None
+        ]
+        deadlines.extend(
+            track.recheck_until for track in update.visible_tracks if track.recheck_until is not None
         )
-        if oldest_missing is None:
+        if not deadlines:
             self._track_expiry_timer.stop()
             return
 
-        remaining_ms = (
-            self._tracker.clear_after_seconds - (time.monotonic() - oldest_missing)
-        ) * 1000
+        remaining_ms = (min(deadlines) - time.monotonic()) * 1000
         # QTimer accepts a signed 32-bit millisecond interval.
         self._track_expiry_timer.start(max(1, math.ceil(min(remaining_ms, 2**31 - 1))))
 
@@ -977,6 +976,7 @@ class LiveController(
             )
             for track in tracks
             if track.missing_since is None
+            and not track.translation_suppressed
             and (translation := track.display_translation)
         )
         if len(entries) > MAX_SNAPSHOT_ENTRIES:

@@ -1,14 +1,17 @@
+import pytest
+
 from game_screen_translator.domain import TranslationResult
 from game_screen_translator.live.tracker import StableTextTracker
 from game_screen_translator.ocr.types import OcrText
 
 
-def _ocr(text: str, bounds=(10, 20, 210, 60)) -> OcrText:
+def _ocr(text: str, bounds=(10, 20, 210, 60), source_track_ids=()) -> OcrText:
     left, top, right, bottom = bounds
     return OcrText(
         text,
         0.99,
         ((left, top), (right, top), (right, bottom), (left, bottom)),
+        source_track_ids,
     )
 
 
@@ -102,6 +105,149 @@ def test_single_changed_observation_hides_translation_until_source_recovers() ->
     assert not tracker.has_pending_revisions
     assert not tracker.visible_tracks[0].translation_suppressed
     assert tracker.visible_tracks[0].display_translation == "旧译文"
+
+
+@pytest.mark.parametrize(
+    ("original", "uncertain"),
+    [
+        ("Sold out. This season's clientele was not entirely blind to beauty.",
+         "Sold out. This season's clientele was not entirely blind to beauty"),
+        ("四・脚・奴。店の扉を閉める時間だ。", "四一脚一奴。店の扉を閉める時間だ。"),
+        ("When I take a quick stroll during the off seasons,",
+         "WhenItake a quick stroll during the off seasons,"),
+        ("Hey, F.L.L., we're closing.", "Hey, F.L.L.,we're closing."),
+    ],
+)
+def test_subtitle_recheck_keeps_display_but_rejects_late_result_until_exact_recovery(
+    original, uncertain,
+) -> None:
+    tracker = StableTextTracker("zone", subtitle_recheck_percent=12)
+
+    def subtitle(text):
+        return _ocr(text, source_track_ids=("ocr-line",))
+
+    source = tracker.observe((subtitle(original),), 1.0).stable_sources[0]
+    tracker.apply_translations((TranslationResult(source, "已有译文"),))
+
+    held = tracker.observe((subtitle(uncertain),), 2.0)
+    assert held.visible_tracks[0].display_translation == "已有译文"
+    assert held.visible_tracks[0].source("zone") == source
+    assert held.visible_tracks[0].translation_suppressed
+    assert tracker.has_pending_revisions
+    assert held.stable_sources == ()
+    tracker.apply_translations((TranslationResult(source, "迟到译文"),))
+    assert tracker.visible_tracks[0].display_translation == "已有译文"
+
+    restored = tracker.observe((subtitle(original),), 2.5)
+    assert not tracker.has_pending_revisions
+    assert restored.stable_sources == ()
+    assert restored.visible_tracks[0].display_translation == "已有译文"
+
+
+def test_subtitle_recheck_deadline_is_not_extended_by_alternating_readings() -> None:
+    tracker = StableTextTracker("zone", clear_after_seconds=0.2, subtitle_recheck_percent=12)
+
+    def subtitle(text):
+        return _ocr(text, source_track_ids=("ocr-line",))
+
+    original = "Please tell me what happened."
+    source = tracker.observe((subtitle(original),), 1.0).stable_sources[0]
+    tracker.apply_translations((TranslationResult(source, "已有译文"),))
+    tracker.observe((subtitle("Please tell me what happened"),), 2.0)
+    tracker.observe((subtitle("Please tell me whathappened."),), 2.55)
+
+    assert tracker.expire_missing(2.649).visible_tracks[0].display_translation == "已有译文"
+    expiry = tracker.expire_missing(2.65)
+    assert expiry.removed_track_ids == ()
+    assert expiry.hidden_track_ids == (source.track_id,)
+    assert expiry.visible_tracks[0].display_translation is None
+    assert tracker.has_pending_revisions
+
+    follow_up = tracker.observe((subtitle("Please tell me what happened"),), 2.7)
+    assert follow_up.visible_tracks[0].display_translation is None
+    restored = tracker.observe((subtitle(original),), 2.8)
+    assert restored.visible_tracks[0].display_translation == "已有译文"
+
+
+@pytest.mark.parametrize("missing_grace", [0.125, 1.0])
+def test_subtitle_recheck_and_missing_grace_keep_their_own_deadlines(missing_grace) -> None:
+    tracker = StableTextTracker("zone", clear_after_seconds=missing_grace, subtitle_recheck_percent=12)
+    line_ids = ("ocr-line",)
+    source = tracker.observe((_ocr("Please wait here.", source_track_ids=line_ids),), 1.0).stable_sources[0]
+    tracker.apply_translations((TranslationResult(source, "已有译文"),))
+    tracker.observe((_ocr("Please wait here", source_track_ids=line_ids),), 2.0)
+    missing = tracker.observe((), 2.125).visible_tracks[0]
+    assert missing.display_translation == "已有译文"
+
+    if missing_grace < 0.65:
+        expired = tracker.expire_missing(2.25)
+        assert expired.removed_track_ids == (source.track_id,)
+        assert not expired.hidden_track_ids
+    else:
+        expired = tracker.expire_missing(2.65)
+        assert expired.hidden_track_ids == (source.track_id,)
+        assert expired.removed_track_ids == ()
+        assert expired.visible_tracks[0].missing_since == 2.125
+        assert tracker.expire_missing(3.125).removed_track_ids == (source.track_id,)
+
+
+@pytest.mark.parametrize(
+    ("percent", "original", "observed", "held"),
+    [
+        (0, "Long stable text.", "Long stable text", False),
+        (10, "abcdefghij", "abcdeXghij", True),
+        (9, "abcdefghij", "abcdeXghij", False),
+        (50, "The reserve remaining is 15 units.", "The reserve remaining is 1.5 units.", False),
+        (50, "The reserve remaining is +15 units.", "The reserve remaining is -15 units.", False),
+        (50, "The reserve remaining is １５ units.", "The reserve remaining is １６ units.", False),
+        (50, "The reserve remaining is 1,000 units.", "The reserve remaining is 1000 units.", False),
+        (50, "The temperature tolerance is ±5 degrees.", "The temperature tolerance is 5 degrees.", False),
+        (50, "The temperature tolerance is ±5 degrees.", "The temperature tolerance is ∓5 degrees.", False),
+        (50, "درجة الحرارة ١٫٢٥ اليوم.", "درجة الحرارة ١٬٢٥ اليوم.", False),
+        (50, "Attack", "Defend", False),
+    ],
+)
+def test_subtitle_recheck_respects_threshold_and_clear_replacements(percent, original, observed, held) -> None:
+    tracker = StableTextTracker("zone", subtitle_recheck_percent=percent)
+    line_ids = ("ocr-line",)
+    source = tracker.observe((_ocr(original, source_track_ids=line_ids),), 1.0).stable_sources[0]
+    tracker.apply_translations((TranslationResult(source, "已有译文"),))
+
+    pending = tracker.observe((_ocr(observed, source_track_ids=line_ids),), 2.0)
+    assert (pending.visible_tracks[0].display_translation is not None) is held
+
+    confirmed = tracker.observe((_ocr(observed, source_track_ids=line_ids),), 2.1)
+    assert confirmed.visible_tracks[0].display_translation is None
+    (new,) = confirmed.stable_sources
+    assert new.revision == source.revision + 1
+    assert new.text == observed
+
+
+@pytest.mark.parametrize(
+    ("members", "bounds"),
+    [((), (10, 20, 210, 60)), (("ocr-other",), (10, 20, 210, 60)),
+     (("ocr-line",), (600, 220, 800, 260))],
+)
+def test_subtitle_recheck_requires_same_source_group_and_bounds(members, bounds) -> None:
+    tracker = StableTextTracker("zone", subtitle_recheck_percent=50)
+    initial_members = ("ocr-line",) if members else ()
+    source = tracker.observe(
+        (_ocr("Please wait here.", source_track_ids=initial_members),), 1.0
+    ).stable_sources[0]
+    tracker.apply_translations((TranslationResult(source, "已有译文"),))
+
+    update = tracker.observe((_ocr("Please wait here", bounds, members),), 2.0)
+    assert update.visible_tracks[0].display_translation is None
+
+
+def test_subtitle_recheck_can_be_disabled_for_single_frame_processing() -> None:
+    tracker = StableTextTracker("zone", subtitle_recheck_percent=12)
+    line_ids = ("ocr-line",)
+    source = tracker.observe((_ocr("Please wait here.", source_track_ids=line_ids),), 1.0).stable_sources[0]
+    tracker.apply_translations((TranslationResult(source, "已有译文"),))
+
+    pending = tracker.observe((_ocr("Please wait here", source_track_ids=line_ids),), 2.0, allow_recheck=False)
+    assert pending.visible_tracks[0].display_translation is None
 
 
 def test_confirmed_change_does_not_paint_old_translation_while_waiting() -> None:

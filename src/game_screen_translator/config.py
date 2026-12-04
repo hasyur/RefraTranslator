@@ -27,6 +27,8 @@ DEFAULT_BROWSER_OVERLAY_PORT = 47831
 CAPTURE_FPS_PER_CHANGE_POLL = 2
 MAX_CAPTURE_FPS = 240
 MAX_CHANGE_POLL_FPS = MAX_CAPTURE_FPS // CAPTURE_FPS_PER_CHANGE_POLL
+DEFAULT_SUBTITLE_RECHECK_PERCENT = 12
+MAX_SUBTITLE_RECHECK_PERCENT = 50
 BUILTIN_CUDA_DEVICE_FOLLOW_OCR = "follow_ocr"
 BUILTIN_CONTEXT_PER_SLOT = 2048
 BUILTIN_MAX_OUTPUT_TOKENS = 512
@@ -304,6 +306,7 @@ class LiveConfig:
     dynamic_roi_enabled: bool = True
     debug_border: bool = False
     dynamic_roi_response_target_ms: int = 350
+    subtitle_recheck_percent: int = DEFAULT_SUBTITLE_RECHECK_PERCENT
 
     def __post_init__(self) -> None:
         try:
@@ -325,6 +328,13 @@ class LiveConfig:
             raise ConfigError("live.stable_observations 必须至少为 1")
         if self.stable_ms < 0 or self.clear_after_ms < 0:
             raise ConfigError("live.stable_ms/clear_after_ms 不能为负数")
+        if (
+            type(self.subtitle_recheck_percent) is not int
+            or not 0 <= self.subtitle_recheck_percent <= MAX_SUBTITLE_RECHECK_PERCENT
+        ):
+            raise ConfigError(
+                f"live.subtitle_recheck_percent 必须是 0 到 {MAX_SUBTITLE_RECHECK_PERCENT} 的整数"
+            )
         if self.context_pairs < 0:
             raise ConfigError("live.context_pairs 不能为负数")
         if self.max_batch_size < 1:

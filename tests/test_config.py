@@ -167,6 +167,7 @@ def test_fresh_config_and_installer_template_share_runtime_defaults(tmp_path: Pa
         assert config.live.trigger_mode == "continuous"
         assert config.live.mouse_dwell_ms == 300
         assert config.live.clear_after_ms == 150
+        assert config.live.subtitle_recheck_percent == 12
         assert config.live.dynamic_roi_response_target_ms == 350
 
 
@@ -182,6 +183,7 @@ builtin_parallel = 1
 [live]
 dynamic_roi_enabled = false
 clear_after_ms = 900
+subtitle_recheck_percent = 0
 dynamic_roi_response_target_ms = 500
 """,
         encoding="utf-8",
@@ -192,7 +194,18 @@ dynamic_roi_response_target_ms = 500
     assert config.translation.builtin_parallel == 1
     assert config.live.dynamic_roi_enabled is False
     assert config.live.clear_after_ms == 900
+    assert config.live.subtitle_recheck_percent == 0
     assert config.live.dynamic_roi_response_target_ms == 500
+
+
+def test_subtitle_recheck_percent_accepts_upper_bound() -> None:
+    assert LiveConfig(subtitle_recheck_percent=50).subtitle_recheck_percent == 50
+
+
+@pytest.mark.parametrize("value", [-1, 51, 12.5, True, "12"])
+def test_subtitle_recheck_percent_rejects_non_integer_or_out_of_range_values(value) -> None:
+    with pytest.raises(ConfigError, match="live.subtitle_recheck_percent"):
+        LiveConfig(subtitle_recheck_percent=value)
 
 
 def test_mouse_dwell_config_is_persisted_and_requires_roi(tmp_path: Path) -> None:

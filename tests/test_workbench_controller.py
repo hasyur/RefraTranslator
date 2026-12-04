@@ -1227,6 +1227,7 @@ def test_controller_round_trips_complete_runtime_settings_and_preserves_external
     controller.setChangePollFps(10)
     controller.setRoiResponseTargetMs(700)
     controller.setClearAfterMs(750)
+    controller.setSubtitleRecheckPercent(27)
     controller.setSettleRescanMs(800)
     controller.setIdleRescanMs(4000)
     controller.setOcrCooldownMs(125)
@@ -1261,6 +1262,7 @@ def test_controller_round_trips_complete_runtime_settings_and_preserves_external
     assert saved.live.capture_fps == 20
     assert saved.live.dynamic_roi_response_target_ms == 700
     assert saved.live.clear_after_ms == 750
+    assert saved.live.subtitle_recheck_percent == 27
     assert saved.live.settle_rescan_ms == 800
     assert saved.live.idle_rescan_ms == 4000
     assert saved.live.ocr_cooldown_ms == 125
@@ -1291,6 +1293,7 @@ def test_controller_round_trips_complete_runtime_settings_and_preserves_external
     assert restored.changePollFps == 10
     assert restored.roiResponseTargetMs == 700
     assert restored.clearAfterMs == 750
+    assert restored.subtitleRecheckPercent == 27
     assert restored.settleRescanMs == 800
     assert restored.idleRescanMs == 4000
     assert restored.ocrCooldownMs == 125
@@ -1783,6 +1786,7 @@ def test_controller_emits_live_ready_without_owning_window_visibility(
     controller, config_path = _controller_with_profile(tmp_path)
     controller.setBackend("external")
     controller.setCustomPrompt("启动前保存的提示词")
+    controller.setSubtitleRecheckPercent(23)
     controller.setCaptureRegion(20, 30, 800, 300)
     controller.setDebugEnabled(True)
     controller.setOverlayTextColor(QColor("#ff524b"))
@@ -1815,6 +1819,7 @@ def test_controller_emits_live_ready_without_owning_window_visibility(
     controller.startLive()
 
     profile = load_game_profile(config_path, load_config(config_path), "game")
+    assert profile.runtime_settings.live.subtitle_recheck_percent == 23
     assert profile.runtime_settings.preview.text_color == "#ffff524b"
     assert profile.runtime_settings.preview.outline_color == "#99abcdef"
     assert not profile.runtime_settings.preview.outline_enabled

@@ -730,6 +730,7 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         "overlay-opacity": {"label", "control"},
         "settings-poll-fps": {"control"},
         "settings-clear-after": {"control"},
+        "settings-subtitle-recheck": {"control"},
         "settings-roi-response": {"control"},
         "settings-stable-rescan": {"control"},
         "settings-idle-rescan": {"control"},
@@ -909,6 +910,12 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
     QTest.qWait(20)
     wait_for_settings_scroll_restore()
 
+    recheck_hint, recheck_slider = setting_hint("settingHint-settings-subtitle-recheck-control")
+    assert recheck_slider.objectName() == "settingsSubtitleRecheckSlider"
+    assert "650 ms" in recheck_hint.property("description")
+    hover_target(recheck_hint, recheck_slider)
+    move_out(recheck_hint)
+
     stepper_hint, stepper = setting_hint(
         "settingHint-settings-poll-fps-control"
     )
@@ -1033,16 +1040,15 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
         assert popup_y >= visible_top - 0.5
         assert popup_x + popup_width <= visible_right + 0.5
         assert popup_y + popup_height <= visible_bottom + 0.5
-        vertical_gap = min(
-            abs(popup_y - (target_y + target_height)),
-            abs(target_y - (popup_y + popup_height)),
-        )
+        below = popup_y >= target_y + target_height
+        anchor_y = popup_y - target_height - 8 if below else popup_y + popup_height + 8
+        vertical_gap = popup_y - target_y - target_height if below else target_y - popup_y - popup_height
         assert 7.0 <= vertical_gap <= 9.0
         assert popup_x <= target_x + target_width
         assert popup_x + popup_width >= target_x
-        return target_y, popup_y
+        return target_y, anchor_y
 
-    first_target_y, first_popup_y = assert_hint_geometry()
+    first_target_y, first_anchor_y = assert_hint_geometry()
     current_content_y = float(flickable.property("contentY"))
     moved_content_y = min(maximum_content_y, current_content_y + 16)
     if math.isclose(moved_content_y, current_content_y):
@@ -1059,9 +1065,10 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
     )
     QTest.qWait(40)
     assert edge_hint.property("hintVisible") is True
-    second_target_y, second_popup_y = assert_hint_geometry()
+    second_target_y, second_anchor_y = assert_hint_geometry()
+    assert not math.isclose(first_target_y, second_target_y, abs_tol=1.0)
     assert math.isclose(
-        second_popup_y - first_popup_y,
+        second_anchor_y - first_anchor_y,
         second_target_y - first_target_y,
         abs_tol=1.0,
     )

@@ -954,6 +954,93 @@ def test_missing_subtitle_clears_at_grace_deadline_without_capture_tick(
         controller.close()
 
 
+@pytest.mark.parametrize("reset_attempt", [False, True])
+def test_subtitle_recheck_deadline_hides_overlay_without_new_frames(monkeypatch, reset_attempt) -> None:
+    app = QApplication.instance() or QApplication([])
+    capture = FakeCapture()
+    overlay = FakeOverlay()
+    ocr = FakeOcr()
+    controller = LiveController(
+        AppConfig(
+            translation=TranslationConfig(base_url="http://server.test/v1", model="test"),
+            ocr=OcrConfig(text_merge_enabled=False, translate_latin=True),
+            live=LiveConfig(stable_observations=99, dynamic_roi_enabled=False, subtitle_recheck_percent=12),
+        ),
+        capture=capture,
+        ocr=ocr,
+        overlay=overlay,
+        control=FakeControl(),
+        app=app,
+    )
+    frame = capture.latest_frame()
+    polygon = ((10, 20), (300, 20), (300, 60), (10, 60))
+    original = "When I take a quick stroll during the off seasons,"
+    loop = QEventLoop()
+    watchdog = QTimer()
+    watchdog.setSingleShot(True)
+    watchdog.timeout.connect(loop.quit)
+    second_scan = QTimer()
+    second_scan.setSingleShot(True)
+    hidden_at = []
+    repeated = []
+
+    def set_scene(frame, tracks):
+        FakeOverlay.set_scene(overlay, frame, tracks)
+        if not any(track.display_translation for track in tracks):
+            hidden_at.append(time.monotonic())
+            loop.quit()
+
+    def apply_scan(text):
+        observation = OcrText(text, 0.99, polygon)
+        monkeypatch.setattr(ocr, "recognize_frame", lambda _frame: (observation,))
+        controller._submit_ocr(frame)
+        controller._ocr_future.result(timeout=2)
+        controller._collect_ocr(advance_processing=False)
+
+    def change_reading_again():
+        apply_scan("When Itake a quick stroll during the off seasons,")
+        (track,) = controller._tracker.visible_tracks
+        repeated.append((track.recheck_until, track.display_translation))
+
+    try:
+        if reset_attempt:
+            controller._reset_processing_attempt()
+        controller._latest_frame = frame
+        apply_scan(original)
+        (track,) = controller._tracker.visible_tracks
+        source = track.source(controller._tracker.zone_id)
+        controller._tracker.apply_translations((TranslationResult(source, "已有译文"),))
+        controller._publish_scene(frame, controller._tracker.visible_tracks)
+
+        apply_scan("WhenI take a quick stroll during the off seasons,")
+        (held,) = controller._tracker.visible_tracks
+        (raw_line,) = controller._ocr_line_tracker.visible_tracks
+        assert raw_line.text != original
+        assert raw_line.revision == 2
+        assert held.source(controller._tracker.zone_id) == source
+        assert held.display_translation == "已有译文"
+        assert held.recheck_until is not None
+        assert controller._track_expiry_timer.isActive()
+
+        monkeypatch.setattr(overlay, "set_scene", set_scene)
+        second_scan.timeout.connect(change_reading_again)
+        second_scan.start(300)
+        watchdog.start(1500)
+        loop.exec()
+
+        assert repeated == [(held.recheck_until, "已有译文")]
+        assert watchdog.isActive(), "translation waited for another capture or OCR result"
+        assert held.recheck_until <= hidden_at[0] < held.recheck_until + 0.25
+        assert overlay.last_tracks[0].display_translation is None
+        assert controller._tracker.has_pending_revisions
+        assert capture.latest_frame_calls == 1
+        assert not controller._timer.isActive()
+    finally:
+        second_scan.stop()
+        watchdog.stop()
+        controller.close()
+
+
 @pytest.mark.parametrize("ocr_factory", [FakeOcr, FakeFailingOcr])
 def test_capture_reset_drains_previous_epoch_ocr_without_updating_pipeline(
     ocr_factory,
@@ -3718,8 +3805,15 @@ def test_live_controller_has_no_pause_surface_and_keeps_ocr_pipeline() -> None:
     controller.close()
 
 
+@pytest.mark.parametrize(
+    ("original_text", "changed_text", "held_translation"),
+    [
+        ("待って。", "止まれ。", None),
+        ("四・脚・奴。店の扉を閉める時間だ。", "四一脚一奴。店の扉を閉める時間だ。", "旧译文"),
+    ],
+)
 def test_dynamic_roi_retries_until_visible_text_revision_is_confirmed(
-    monkeypatch,
+    monkeypatch, original_text, changed_text, held_translation,
 ) -> None:
     app = QApplication.instance() or QApplication([])
     config = AppConfig(
@@ -3734,10 +3828,12 @@ def test_dynamic_roi_retries_until_visible_text_revision_is_confirmed(
         ),
     )
     capture = MutableCapture(_dynamic_roi_frame())
+    ocr = ColorBlockOcr()
+    ocr._TEXT_BY_VALUE = {100: original_text, 150: "先へ進め。", 220: changed_text}
     controller = LiveController(
         config,
         capture=capture,
-        ocr=ColorBlockOcr(),
+        ocr=ocr,
         overlay=FakeOverlay(),
         control=FakeControl(),
         app=app,
@@ -3751,7 +3847,7 @@ def test_dynamic_roi_retries_until_visible_text_revision_is_confirmed(
     clock[0] = 10.05
     controller._tick()
     old = next(
-        track for track in controller._tracker.visible_tracks if track.text == "待って。"
+        track for track in controller._tracker.visible_tracks if track.text == original_text
     )
     controller._tracker.apply_translations(
         (TranslationResult(old.source("live-zone-1"), "旧译文"),)
@@ -3771,9 +3867,9 @@ def test_dynamic_roi_retries_until_visible_text_revision_is_confirmed(
         track for track in controller._tracker.visible_tracks if track.track_id == old.track_id
     )
     assert controller._tracker.has_pending_revisions
-    assert waiting.text == "待って。"
+    assert waiting.text == original_text
     assert waiting.translation_suppressed
-    assert waiting.display_translation is None
+    assert waiting.display_translation == held_translation
     assert controller._ocr_future is None
 
     clock[0] = 10.6
@@ -3787,7 +3883,7 @@ def test_dynamic_roi_retries_until_visible_text_revision_is_confirmed(
         track for track in controller._tracker.visible_tracks if track.track_id == old.track_id
     )
     assert not controller._tracker.has_pending_revisions
-    assert confirmed.text == "止まれ。"
+    assert confirmed.text == changed_text
     assert confirmed.revision == old.revision + 1
     assert confirmed.translated_text is None
     assert not confirmed.translation_suppressed

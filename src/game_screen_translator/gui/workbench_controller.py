@@ -25,6 +25,7 @@ from game_screen_translator.config import (
     BUILTIN_PARALLEL_MAX,
     DEFAULT_DARK_OVERLAY_OPACITY,
     MAX_CHANGE_POLL_FPS,
+    MAX_SUBTITLE_RECHECK_PERCENT,
     ConfigError,
     LiveConfig,
     OcrConfig,
@@ -125,6 +126,7 @@ class WorkbenchController(QObject):
 
     stateChanged = Signal()
     overlayPreviewChanged = Signal()
+    subtitleRecheckPercentChanged = Signal()
     settingsDirtyChanged = Signal()
     profilesChanged = Signal()
     errorRaised = Signal(str, str)
@@ -272,6 +274,7 @@ class WorkbenchController(QObject):
     def _emit_state(self) -> None:
         self.stateChanged.emit()
         self.overlayPreviewChanged.emit()
+        self.subtitleRecheckPercentChanged.emit()
         self.settingsDirtyChanged.emit()
 
     def _emit_draft_state(self) -> None:
@@ -768,6 +771,9 @@ class WorkbenchController(QObject):
     changePollFps = _field_property(int, "_drafts.change_poll_fps", stateChanged)
     roiResponseTargetMs = _field_property(int, "_drafts.roi_response_target_ms", stateChanged)
     clearAfterMs = _field_property(int, "_drafts.clear_after_ms", stateChanged)
+    subtitleRecheckPercent = _field_property(
+        int, "_drafts.subtitle_recheck_percent", subtitleRecheckPercentChanged
+    )
     settleRescanMs = _field_property(int, "_drafts.settle_rescan_ms", stateChanged)
     idleRescanMs = _field_property(int, "_drafts.idle_rescan_ms", stateChanged)
     ocrCooldownMs = _field_property(int, "_drafts.ocr_cooldown_ms", stateChanged)
@@ -1397,6 +1403,15 @@ class WorkbenchController(QObject):
     def setClearAfterMs(self, value: int) -> None:
         value = max(50, min(1000, int(value)))
         self._drafts.set_runtime_value("clear_after_ms", value)
+
+    @Slot(int)
+    def setSubtitleRecheckPercent(self, value: int) -> None:
+        value = max(0, min(MAX_SUBTITLE_RECHECK_PERCENT, value))
+        was_dirty = self.settingsDirty
+        if self._drafts.set_runtime_value("subtitle_recheck_percent", value, notify=False):
+            self.subtitleRecheckPercentChanged.emit()
+            if not was_dirty:
+                self.settingsDirtyChanged.emit()
 
     @Slot(int)
     def setSettleRescanMs(self, value: int) -> None:

@@ -84,6 +84,8 @@ change_threshold = 3.0
 stable_observations = 1
 stable_ms = 0
 clear_after_ms = 150
+# 同一字幕的 OCR 文字差异不超过此百分比时进行复核，0 表示关闭。
+subtitle_recheck_percent = 12
 context_pairs = 8
 max_batch_size = 8
 capture_backend = "dxgi"

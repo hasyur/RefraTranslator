@@ -441,6 +441,35 @@ def test_legacy_font_path_migrates_without_materializing_an_inline_override(
     )
 
 
+def test_subtitle_recheck_defaults_on_legacy_load_and_saves_per_profile(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.toml"
+    config = _config()
+    game = create_game_profile(config_path, config, "game")
+    other = create_game_profile(config_path, config, "other")
+    legacy_text = game.settings_path.read_text(encoding="utf-8").replace(
+        "subtitle_recheck_percent = 12\n", ""
+    )
+    assert "subtitle_recheck_percent" not in legacy_text
+    game.settings_path.write_text(legacy_text, encoding="utf-8")
+    legacy_bytes = game.settings_path.read_bytes()
+    other_bytes = other.settings_path.read_bytes()
+
+    machine = replace(config, live=replace(config.live, subtitle_recheck_percent=29))
+    game = load_game_profile(config_path, machine, game.profile_id)
+    effective = apply_profile_runtime_settings(machine, game)
+    assert effective.live.subtitle_recheck_percent == 12
+    assert game.settings_path.read_bytes() == legacy_bytes
+
+    save_profile_runtime_settings(
+        game, replace(effective, live=replace(effective.live, subtitle_recheck_percent=0))
+    )
+    saved = load_game_profile(config_path, machine, game.profile_id)
+    unchanged = load_game_profile(config_path, machine, other.profile_id)
+    assert saved.runtime_settings.live.subtitle_recheck_percent == 0
+    assert unchanged.runtime_settings.live.subtitle_recheck_percent == 12
+    assert other.settings_path.read_bytes() == other_bytes
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     (

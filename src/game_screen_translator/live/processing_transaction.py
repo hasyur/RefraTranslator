@@ -453,6 +453,7 @@ class _ProcessingTransaction:
             stable_observations=self._config.live.stable_observations,
             stable_seconds=self._config.live.stable_ms / 1000,
             clear_after_seconds=self._config.live.clear_after_ms / 1000,
+            subtitle_recheck_percent=self._config.live.subtitle_recheck_percent,
         )
         self._ocr_line_tracker = StableTextTracker(
             "live-ocr-lines",

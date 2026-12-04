@@ -190,6 +190,7 @@ class ProfileDrafts:
         self.change_poll_fps = live.change_poll_fps
         self.roi_response_target_ms = live.dynamic_roi_response_target_ms
         self.clear_after_ms = live.clear_after_ms
+        self.subtitle_recheck_percent = live.subtitle_recheck_percent
         self.settle_rescan_ms = live.settle_rescan_ms
         self.idle_rescan_ms = live.idle_rescan_ms
         self.ocr_cooldown_ms = live.ocr_cooldown_ms
@@ -495,6 +496,7 @@ class ProfileDrafts:
             idle_rescan_ms=self.idle_rescan_ms,
             ocr_cooldown_ms=self.ocr_cooldown_ms,
             clear_after_ms=self.clear_after_ms,
+            subtitle_recheck_percent=self.subtitle_recheck_percent,
             dynamic_roi_enabled=self.dynamic_roi_enabled,
             trigger_mode=self.trigger_mode,
             mouse_dwell_ms=self.mouse_dwell_ms,
