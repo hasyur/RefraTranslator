@@ -15,7 +15,6 @@ Bounds = tuple[int, int, int, int]
 _INLINE_SPACE_RE = re.compile(r"[^\S\r\n]+")
 _LINE_BREAK_RE = re.compile(r"\r\n?|\n")
 _NUMERIC_CONTENT_RE = re.compile(r"(?:[+\-−＋－±∓] *)?\d+(?:[.,，．٫٬:：/／] *\d+)*(?: *[%％])?")
-_SUBTITLE_RECHECK_SECONDS = 0.65
 
 
 def normalize_text(text: str) -> str:
@@ -64,6 +63,14 @@ def _within_edit_percentage(first: str, second: str, percent: int) -> bool:
     return previous.get(len(second), outside) <= limit
 
 
+def within_subtitle_tolerance(first: str, second: str, percent: int) -> bool:
+    return (
+        percent > 0
+        and _NUMERIC_CONTENT_RE.findall(first) == _NUMERIC_CONTENT_RE.findall(second)
+        and _within_edit_percentage(first, second, percent)
+    )
+
+
 def _intersection_over_union(first: Bounds, second: Bounds) -> float:
     left = max(first[0], second[0])
     top = max(first[1], second[1])
@@ -102,12 +109,11 @@ class TrackedText:
     retained_translation: str | None = None
     source_track_ids: tuple[str, ...] = ()
     translation_suppressed: bool = False
-    recheck_until: float | None = None
 
     @property
     def display_translation(self) -> str | None:
-        """Keep already visible text during a bounded OCR recheck."""
-        if self.translation_suppressed and self.recheck_until is None:
+        """Return the translation retained by the current tracking state."""
+        if self.translation_suppressed:
             return None
         if self.translated_text is not None:
             return self.translated_text
@@ -122,7 +128,7 @@ class TrackerUpdate:
     stable_sources: tuple[SourceText, ...]
     visible_tracks: tuple[TrackedText, ...]
     removed_track_ids: tuple[str, ...]
-    hidden_track_ids: tuple[str, ...] = ()
+    replaced_track_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,13 +192,13 @@ class StableTextTracker:
         return removed
 
     def observe(
-        self, observations: Iterable[OcrText], now: float, *, allow_recheck: bool = True
+        self, observations: Iterable[OcrText], now: float, *, continuous_matching: bool = False
     ) -> TrackerUpdate:
         return self._observe_replacing(
             observations,
             now,
             replace_track_ids=set(self._tracks),
-            allow_recheck=allow_recheck,
+            continuous_matching=continuous_matching,
         )
 
     def observe_partial(
@@ -223,11 +229,12 @@ class StableTextTracker:
         now: float,
         *,
         replace_track_ids: set[str],
-        allow_recheck: bool = True,
+        continuous_matching: bool = False,
     ) -> TrackerUpdate:
         unmatched_tracks = set(replace_track_ids)
         stable_sources: list[SourceText] = []
-        hidden: list[str] = []
+        removed: list[str] = []
+        replaced: list[str] = []
         ordered_observations = tuple(
             sorted(observations, key=lambda item: (item.bounds[1], item.bounds[0]))
         )
@@ -244,16 +251,25 @@ class StableTextTracker:
             else:
                 unmatched_tracks.remove(track_id)
                 previous = self._tracks[track_id]
-                track = self._update_track(previous, observation, now, allow_recheck=allow_recheck)
-                if previous.recheck_until is not None and track.display_translation is None:
-                    hidden.append(track_id)
+                track = self._update_track(previous, observation, now, continuous_matching=continuous_matching)
+                if self._missing_has_expired(track, now):
+                    self._revision_candidates.pop(track_id, None)
+                    del self._tracks[track_id]
+                    removed.append(track_id)
+                    continue
+                if (
+                    continuous_matching
+                    and previous.missing_since is not None
+                    and previous.display_translation is not None
+                    and track.revision != previous.revision
+                ):
+                    replaced.append(track_id)
 
             if self._is_stable(track, now) and not track.stable_emitted:
                 track = replace(track, stable_emitted=True)
                 stable_sources.append(track.source(self.zone_id))
             self._tracks[track.track_id] = track
 
-        removed: list[str] = []
         for track_id in tuple(unmatched_tracks):
             self._revision_candidates.pop(track_id, None)
             track = self._tracks[track_id]
@@ -265,36 +281,35 @@ class StableTextTracker:
                 removed.append(track_id)
                 del self._tracks[track_id]
                 continue
-            missing_since = (
-                track.missing_since if track.missing_since is not None else now
-            )
-            if now - missing_since >= self.clear_after_seconds:
+            track = self._mark_missing(track, now)
+            if self._missing_has_expired(track, now):
                 removed.append(track_id)
                 del self._tracks[track_id]
-            elif track.missing_since is None:
-                self._tracks[track_id] = replace(track, missing_since=now)
+            else:
+                self._tracks[track_id] = track
 
-        return TrackerUpdate(tuple(stable_sources), self.visible_tracks, tuple(removed), tuple(hidden))
+        return TrackerUpdate(tuple(stable_sources), self.visible_tracks, tuple(removed), tuple(replaced))
 
     def expire(self, now: float) -> TrackerUpdate:
         return self.observe((), now)
 
     def expire_missing(self, now: float) -> TrackerUpdate:
-        """Expire missing tracks and end any due provisional display."""
         removed: list[str] = []
-        hidden: list[str] = []
         for track_id, track in tuple(self._tracks.items()):
-            if (
-                track.missing_since is not None
-                and now - track.missing_since >= self.clear_after_seconds
-            ):
+            if self._missing_has_expired(track, now):
                 removed.append(track_id)
                 self._revision_candidates.pop(track_id, None)
                 del self._tracks[track_id]
-            elif track.recheck_until is not None and now >= track.recheck_until:
-                self._tracks[track_id] = replace(track, recheck_until=None)
-                hidden.append(track_id)
-        return TrackerUpdate((), self.visible_tracks, tuple(removed), tuple(hidden))
+        return TrackerUpdate((), self.visible_tracks, tuple(removed))
+
+    def _missing_has_expired(self, track: TrackedText, now: float) -> bool:
+        return track.missing_since is not None and now >= track.missing_since + self.clear_after_seconds
+
+    @staticmethod
+    def _mark_missing(track: TrackedText, now: float) -> TrackedText:
+        if track.missing_since is not None:
+            return track
+        return replace(track, missing_since=now)
 
     def apply_translations(self, results: Iterable[TranslationResult]) -> tuple[TrackedText, ...]:
         for result in results:
@@ -333,10 +348,10 @@ class StableTextTracker:
         )
 
     def _update_track(
-        self, track: TrackedText, observation: OcrText, now: float, *, allow_recheck: bool
+        self, track: TrackedText, observation: OcrText, now: float, *, continuous_matching: bool
     ) -> TrackedText:
         text = normalize_text(observation.text)
-        if text == track.text:
+        if text == track.text or (continuous_matching and self._matches_with_tolerance(track, observation, text)):
             self._revision_candidates.pop(track.track_id, None)
             return replace(
                 track,
@@ -347,10 +362,9 @@ class StableTextTracker:
                 source_track_ids=observation.source_track_ids,
                 missing_since=None,
                 translation_suppressed=False,
-                recheck_until=None,
             )
         if track.translated_text is not None or track.retained_translation is not None:
-            return self._stage_revision(track, observation, text, now, allow_recheck=allow_recheck)
+            return self._stage_revision(track, observation, text, now, continuous_matching=continuous_matching)
         self._revision_candidates.pop(track.track_id, None)
         return replace(
             track,
@@ -367,7 +381,6 @@ class StableTextTracker:
             translated_text=None,
             retained_translation=None,
             translation_suppressed=False,
-            recheck_until=None,
         )
 
     def _stage_revision(
@@ -377,7 +390,7 @@ class StableTextTracker:
         text: str,
         now: float,
         *,
-        allow_recheck: bool,
+        continuous_matching: bool,
     ) -> TrackedText:
         candidate = self._revision_candidates.get(track.track_id)
         if candidate is None or candidate.text != text:
@@ -400,25 +413,18 @@ class StableTextTracker:
             )
         self._revision_candidates[track.track_id] = candidate
         if candidate.observations < self.revision_confirmations:
-            deadline = track.recheck_until
-            if deadline is None and not track.translation_suppressed and track.missing_since is None:
-                deadline = now + _SUBTITLE_RECHECK_SECONDS
-            recheck_until = (
-                deadline
-                if allow_recheck and deadline is not None and now < deadline
-                and self._can_recheck(track, observation, text)
-                else None
-            )
+            if continuous_matching:
+                # Keep the last accepted text and geometry through the ordinary
+                # missing grace. Incompatible reads may confirm a new revision,
+                # but do not renew the grace or admit results for the old one.
+                return self._mark_missing(track, now)
             return replace(
                 track,
                 confidence=observation.confidence,
                 bounds=observation.bounds,
                 last_seen=now,
                 missing_since=None,
-                # Do not accept another result for a source under revision, even
-                # while the previously displayed translation is still painted.
                 translation_suppressed=True,
-                recheck_until=recheck_until,
             )
 
         del self._revision_candidates[track.track_id]
@@ -437,17 +443,15 @@ class StableTextTracker:
             translated_text=None,
             retained_translation=None,
             translation_suppressed=False,
-            recheck_until=None,
         )
 
-    def _can_recheck(self, track: TrackedText, observation: OcrText, text: str) -> bool:
+    def _matches_with_tolerance(self, track: TrackedText, observation: OcrText, text: str) -> bool:
         return bool(
             self.subtitle_recheck_percent
             and track.source_track_ids
             and track.source_track_ids == observation.source_track_ids
             and _intersection_over_union(track.bounds, observation.bounds) > 0
-            and _NUMERIC_CONTENT_RE.findall(track.text) == _NUMERIC_CONTENT_RE.findall(text)
-            and _within_edit_percentage(track.text, text, self.subtitle_recheck_percent)
+            and within_subtitle_tolerance(track.text, text, self.subtitle_recheck_percent)
         )
 
     def _best_match(self, observation: OcrText, candidates: set[str]) -> str | None:

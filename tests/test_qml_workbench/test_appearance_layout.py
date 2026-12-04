@@ -910,11 +910,11 @@ def test_real_setting_hints_cover_editable_options_and_exclude_read_only_actions
     QTest.qWait(20)
     wait_for_settings_scroll_restore()
 
-    recheck_hint, recheck_slider = setting_hint("settingHint-settings-subtitle-recheck-control")
-    assert recheck_slider.objectName() == "settingsSubtitleRecheckSlider"
-    assert "650 ms" in recheck_hint.property("description")
-    hover_target(recheck_hint, recheck_slider)
-    move_out(recheck_hint)
+    tolerance_hint, tolerance_slider = setting_hint("settingHint-settings-subtitle-recheck-control")
+    assert tolerance_slider.objectName() == "settingsSubtitleRecheckSlider"
+    assert "字幕消失判定" in tolerance_hint.property("description")
+    hover_target(tolerance_hint, tolerance_slider)
+    move_out(tolerance_hint)
 
     stepper_hint, stepper = setting_hint(
         "settingHint-settings-poll-fps-control"

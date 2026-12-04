@@ -537,7 +537,7 @@ class _OcrPipeline:
         update = self._tracker.observe(
             layout_result.observations,
             now,
-            allow_recheck=not self._snapshot_mode and self._mouse_dwell_gate is None,
+            continuous_matching=not self._snapshot_mode and self._mouse_dwell_gate is None,
         )
         current_keys: set[tuple[str, int]] = set()
         visible_by_key: dict[tuple[str, int], TrackedText] = {}

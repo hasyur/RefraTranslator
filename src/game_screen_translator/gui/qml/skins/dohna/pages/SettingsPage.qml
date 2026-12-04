@@ -299,13 +299,13 @@ Item {
                                 Layout.preferredHeight: root.compact ? 83 : 121
                                 spacing: 12
 
-                                FormHeading { text: "字幕差异复核阈值" }
+                                FormHeading { text: "字幕差异容错阈值" }
 
                                 PrismSlider {
                                     objectName: root.theme.active ? "settingsSubtitleRecheckSlider" : ""
                                     theme: root.theme
-                                    accessibleName: "字幕差异复核阈值"
-                                    settingDescription: "同一字幕的 OCR 文字差异不超过此比例时，复核期间最多保留旧译文 650 ms。0% 关闭复核。"
+                                    accessibleName: "字幕差异容错阈值"
+                                    settingDescription: "匹配到的字幕文字差异不超过阈值时，保留译文并续期。超出阈值或未匹配时，按「字幕消失判定」等待，确认后的新字幕可提前替换。0% 只接受文字完全一致。"
                                     settingKey: "settings-subtitle-recheck"
                                     from: 0
                                     to: 50

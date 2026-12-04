@@ -118,7 +118,7 @@ def test_single_changed_observation_hides_translation_until_source_recovers() ->
         ("Hey, F.L.L., we're closing.", "Hey, F.L.L.,we're closing."),
     ],
 )
-def test_subtitle_recheck_keeps_display_but_rejects_late_result_until_exact_recovery(
+def test_subtitle_tolerance_keeps_canonical_source_across_repeated_ocr_jitter(
     original, uncertain,
 ) -> None:
     tracker = StableTextTracker("zone", subtitle_recheck_percent=12)
@@ -126,77 +126,113 @@ def test_subtitle_recheck_keeps_display_but_rejects_late_result_until_exact_reco
     def subtitle(text):
         return _ocr(text, source_track_ids=("ocr-line",))
 
-    source = tracker.observe((subtitle(original),), 1.0).stable_sources[0]
+    source = tracker.observe((subtitle(original),), 1.0, continuous_matching=True).stable_sources[0]
     tracker.apply_translations((TranslationResult(source, "已有译文"),))
 
-    held = tracker.observe((subtitle(uncertain),), 2.0)
-    assert held.visible_tracks[0].display_translation == "已有译文"
-    assert held.visible_tracks[0].source("zone") == source
-    assert held.visible_tracks[0].translation_suppressed
-    assert tracker.has_pending_revisions
-    assert held.stable_sources == ()
-    tracker.apply_translations((TranslationResult(source, "迟到译文"),))
-    assert tracker.visible_tracks[0].display_translation == "已有译文"
+    for now in (2.0, 2.125, 2.875, 3.75):
+        match = tracker.observe((subtitle(uncertain),), now, continuous_matching=True)
+        (track,) = match.visible_tracks
+        assert track.display_translation == "已有译文"
+        assert track.source("zone") == source
+        assert track.missing_since is None
+        assert track.last_seen == now
+        assert not track.translation_suppressed
+        assert not tracker.has_pending_revisions
+        assert match.stable_sources == ()
 
-    restored = tracker.observe((subtitle(original),), 2.5)
+    restored = tracker.observe((subtitle(original),), 4.0, continuous_matching=True)
     assert not tracker.has_pending_revisions
     assert restored.stable_sources == ()
     assert restored.visible_tracks[0].display_translation == "已有译文"
 
 
-def test_subtitle_recheck_deadline_is_not_extended_by_alternating_readings() -> None:
-    tracker = StableTextTracker("zone", clear_after_seconds=0.2, subtitle_recheck_percent=12)
+def test_subtitle_tolerance_does_not_drift_from_accepted_text() -> None:
+    tracker = StableTextTracker("zone", clear_after_seconds=0.25, subtitle_recheck_percent=12)
 
     def subtitle(text):
         return _ocr(text, source_track_ids=("ocr-line",))
 
-    original = "Please tell me what happened."
-    source = tracker.observe((subtitle(original),), 1.0).stable_sources[0]
+    original = "abcdefghij"
+    source = tracker.observe((subtitle(original),), 1.0, continuous_matching=True).stable_sources[0]
     tracker.apply_translations((TranslationResult(source, "已有译文"),))
-    tracker.observe((subtitle("Please tell me what happened"),), 2.0)
-    tracker.observe((subtitle("Please tell me whathappened."),), 2.55)
+    tracker.observe((subtitle("abcdeXghij"),), 2.0, continuous_matching=True)
+    near_only_to_previous = tracker.observe((subtitle("abcdeXYhij"),), 2.75, continuous_matching=True)
+    (track,) = near_only_to_previous.visible_tracks
+    assert track.source("zone") == source
+    assert track.missing_since == 2.75
+    assert track.last_seen == 2.0
+    assert track.display_translation == "已有译文"
 
-    assert tracker.expire_missing(2.649).visible_tracks[0].display_translation == "已有译文"
-    expiry = tracker.expire_missing(2.65)
-    assert expiry.removed_track_ids == ()
-    assert expiry.hidden_track_ids == (source.track_id,)
-    assert expiry.visible_tracks[0].display_translation is None
+    tracker.observe((subtitle("abcdeXZhij"),), 2.875, continuous_matching=True)
+    assert tracker.visible_tracks[0].missing_since == 2.75
     assert tracker.has_pending_revisions
-
-    follow_up = tracker.observe((subtitle("Please tell me what happened"),), 2.7)
-    assert follow_up.visible_tracks[0].display_translation is None
-    restored = tracker.observe((subtitle(original),), 2.8)
-    assert restored.visible_tracks[0].display_translation == "已有译文"
+    assert tracker.expire_missing(3.0).removed_track_ids == (source.track_id,)
 
 
 @pytest.mark.parametrize("missing_grace", [0.125, 1.0])
-def test_subtitle_recheck_and_missing_grace_keep_their_own_deadlines(missing_grace) -> None:
+def test_tolerant_subtitle_still_expires_only_at_the_existing_missing_deadline(missing_grace) -> None:
     tracker = StableTextTracker("zone", clear_after_seconds=missing_grace, subtitle_recheck_percent=12)
     line_ids = ("ocr-line",)
     source = tracker.observe((_ocr("Please wait here.", source_track_ids=line_ids),), 1.0).stable_sources[0]
     tracker.apply_translations((TranslationResult(source, "已有译文"),))
-    tracker.observe((_ocr("Please wait here", source_track_ids=line_ids),), 2.0)
-    missing = tracker.observe((), 2.125).visible_tracks[0]
+    tracker.observe((_ocr("Please wait here", source_track_ids=line_ids),), 2.0, continuous_matching=True)
+    missing = tracker.observe((), 2.125, continuous_matching=True).visible_tracks[0]
     assert missing.display_translation == "已有译文"
 
-    if missing_grace < 0.65:
-        expired = tracker.expire_missing(2.25)
-        assert expired.removed_track_ids == (source.track_id,)
-        assert not expired.hidden_track_ids
-    else:
-        expired = tracker.expire_missing(2.65)
-        assert expired.hidden_track_ids == (source.track_id,)
-        assert expired.removed_track_ids == ()
-        assert expired.visible_tracks[0].missing_since == 2.125
-        assert tracker.expire_missing(3.125).removed_track_ids == (source.track_id,)
+    deadline = 2.125 + missing_grace
+    assert tracker.expire_missing(deadline - 0.01).visible_tracks[0].display_translation == "已有译文"
+    assert tracker.expire_missing(deadline).removed_track_ids == (source.track_id,)
+
+
+def test_tolerant_return_cancels_missing_grace_and_pending_revision() -> None:
+    tracker = StableTextTracker("zone", clear_after_seconds=0.25, subtitle_recheck_percent=12)
+    line_ids = ("ocr-line",)
+    original = _ocr("The store closes at 15 hours today.", source_track_ids=line_ids)
+    source = tracker.observe((original,), 1.0, continuous_matching=True).stable_sources[0]
+    tracker.apply_translations((TranslationResult(source, "已有译文"),))
+
+    changed = _ocr("The store closes at 16 hours today.", source_track_ids=line_ids)
+    missing = tracker.observe((changed,), 2.0, continuous_matching=True)
+    assert missing.visible_tracks[0].missing_since == 2.0
+    assert tracker.has_pending_revisions
+
+    recovered = _ocr("The store closes at 15 hours today", source_track_ids=line_ids)
+    result = tracker.observe((recovered,), 2.125, continuous_matching=True)
+    (track,) = tracker.expire_missing(2.25).visible_tracks
+    assert result.stable_sources == ()
+    assert track.missing_since is None
+    assert track.source("zone") == source
+    assert track.display_translation == "已有译文"
+    assert not tracker.has_pending_revisions
+
+
+def test_zero_missing_grace_removes_outside_tolerance_text_on_first_conflict() -> None:
+    tracker = StableTextTracker("zone", clear_after_seconds=0, subtitle_recheck_percent=12)
+    line_ids = ("ocr-line",)
+    original = _ocr("The store closes at 15 hours today.", source_track_ids=line_ids)
+    source = tracker.observe((original,), 1.0, continuous_matching=True).stable_sources[0]
+    tracker.apply_translations((TranslationResult(source, "已有译文"),))
+
+    changed = _ocr("The store closes at 16 hours today.", source_track_ids=line_ids)
+    missing = tracker.observe((changed,), 2.0, continuous_matching=True)
+    assert missing.removed_track_ids == (source.track_id,)
+    assert missing.visible_tracks == ()
+    assert not tracker.has_pending_revisions
+    assert tracker.apply_translations((TranslationResult(source, "迟到译文"),)) == ()
+
+    (replacement,) = tracker.observe((changed,), 2.125, continuous_matching=True).stable_sources
+    assert replacement.track_id != source.track_id
+    assert replacement.text == changed.text
 
 
 @pytest.mark.parametrize(
-    ("percent", "original", "observed", "held"),
+    ("percent", "original", "observed", "matches"),
     [
         (0, "Long stable text.", "Long stable text", False),
         (10, "abcdefghij", "abcdeXghij", True),
         (9, "abcdefghij", "abcdeXghij", False),
+        (12, "abcdefghijklmnopqrstuvwxy", "abcdefghijklmnopqrstuvXYZ", True),
+        (50, "abcdefghij", "abcdeVWXYZ", True),
         (50, "The reserve remaining is 15 units.", "The reserve remaining is 1.5 units.", False),
         (50, "The reserve remaining is +15 units.", "The reserve remaining is -15 units.", False),
         (50, "The reserve remaining is １５ units.", "The reserve remaining is １６ units.", False),
@@ -207,18 +243,29 @@ def test_subtitle_recheck_and_missing_grace_keep_their_own_deadlines(missing_gra
         (50, "Attack", "Defend", False),
     ],
 )
-def test_subtitle_recheck_respects_threshold_and_clear_replacements(percent, original, observed, held) -> None:
+def test_subtitle_tolerance_respects_inclusive_threshold_and_numbers(percent, original, observed, matches) -> None:
     tracker = StableTextTracker("zone", subtitle_recheck_percent=percent)
     line_ids = ("ocr-line",)
     source = tracker.observe((_ocr(original, source_track_ids=line_ids),), 1.0).stable_sources[0]
     tracker.apply_translations((TranslationResult(source, "已有译文"),))
 
-    pending = tracker.observe((_ocr(observed, source_track_ids=line_ids),), 2.0)
-    assert (pending.visible_tracks[0].display_translation is not None) is held
+    pending = tracker.observe((_ocr(observed, source_track_ids=line_ids),), 2.0, continuous_matching=True)
+    (track,) = pending.visible_tracks
+    assert track.display_translation == "已有译文"
+    assert track.missing_since == (None if matches else 2.0)
+    assert track.last_seen == (2.0 if matches else 1.0)
+    assert tracker.has_pending_revisions is not matches
+    tracker.apply_translations((TranslationResult(source, "迟到译文"),))
+    assert tracker.visible_tracks[0].display_translation == ("迟到译文" if matches else "已有译文")
 
-    confirmed = tracker.observe((_ocr(observed, source_track_ids=line_ids),), 2.1)
+    confirmed = tracker.observe((_ocr(observed, source_track_ids=line_ids),), 2.1, continuous_matching=True)
+    if matches:
+        assert confirmed.stable_sources == ()
+        assert confirmed.visible_tracks[0].source("zone") == source
+        return
     assert confirmed.visible_tracks[0].display_translation is None
     (new,) = confirmed.stable_sources
+    assert confirmed.replaced_track_ids == (source.track_id,)
     assert new.revision == source.revision + 1
     assert new.text == observed
 
@@ -228,7 +275,7 @@ def test_subtitle_recheck_respects_threshold_and_clear_replacements(percent, ori
     [((), (10, 20, 210, 60)), (("ocr-other",), (10, 20, 210, 60)),
      (("ocr-line",), (600, 220, 800, 260))],
 )
-def test_subtitle_recheck_requires_same_source_group_and_bounds(members, bounds) -> None:
+def test_subtitle_tolerance_requires_same_source_group_and_bounds(members, bounds) -> None:
     tracker = StableTextTracker("zone", subtitle_recheck_percent=50)
     initial_members = ("ocr-line",) if members else ()
     source = tracker.observe(
@@ -236,8 +283,8 @@ def test_subtitle_recheck_requires_same_source_group_and_bounds(members, bounds)
     ).stable_sources[0]
     tracker.apply_translations((TranslationResult(source, "已有译文"),))
 
-    update = tracker.observe((_ocr("Please wait here", bounds, members),), 2.0)
-    assert update.visible_tracks[0].display_translation is None
+    update = tracker.observe((_ocr("Please wait here", bounds, members),), 2.0, continuous_matching=True)
+    assert update.visible_tracks[0].missing_since == 2.0
 
 
 def test_subtitle_recheck_can_be_disabled_for_single_frame_processing() -> None:
@@ -246,7 +293,7 @@ def test_subtitle_recheck_can_be_disabled_for_single_frame_processing() -> None:
     source = tracker.observe((_ocr("Please wait here.", source_track_ids=line_ids),), 1.0).stable_sources[0]
     tracker.apply_translations((TranslationResult(source, "已有译文"),))
 
-    pending = tracker.observe((_ocr("Please wait here", source_track_ids=line_ids),), 2.0, allow_recheck=False)
+    pending = tracker.observe((_ocr("Please wait here", source_track_ids=line_ids),), 2.0, continuous_matching=False)
     assert pending.visible_tracks[0].display_translation is None
 
 

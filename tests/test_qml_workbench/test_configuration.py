@@ -1142,7 +1142,7 @@ def test_real_ocr_quality_slider_snaps_three_presets_and_keeps_merge_guard(
 
 
 @pytest.mark.parametrize("skin", [SKIN_PRISM, SKIN_DOHNA])
-def test_subtitle_recheck_slider_edits_and_saves_continuous_modes(
+def test_subtitle_tolerance_slider_edits_and_saves_continuous_modes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skin: str,
 ) -> None:
     monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
@@ -1166,7 +1166,13 @@ def test_subtitle_recheck_slider_edits_and_saves_continuous_modes(
         readout = _find_quick_item(window, "settingsSubtitleRecheckValue")
         form = _find_quick_item(window, "settingsFormScroll")
         assert slider is not None and readout is not None and form is not None
-        assert slider.property("accessibleName") == "字幕差异复核阈值"
+        assert slider.property("accessibleName") == "字幕差异容错阈值"
+        description = slider.property("settingDescription")
+        assert "保留译文并续期" in description
+        assert "字幕消失判定" in description
+        assert "新字幕可提前替换" in description
+        assert "0% 只接受文字完全一致" in description
+        assert "650" not in description
         assert (
             slider.property("from"), slider.property("to"), slider.property("stepSize")
         ) == (0, 50, 1)

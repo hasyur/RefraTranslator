@@ -17,6 +17,7 @@ from game_screen_translator.live.models import (
 from game_screen_translator.live.tracker import (
     Bounds,
     TrackedText,
+    within_subtitle_tolerance,
 )
 from game_screen_translator.ocr.contextual_roi import ContextualRoiPlan
 from game_screen_translator.ocr.roi import OcrRoi
@@ -240,6 +241,32 @@ class _OcrCapture:
                     for observation in region_observations
                 )
             ):
+                continue
+            # A tolerated return can keep the accepted translation without a
+            # revision. Releasing a pixel-confirmed mask still requires this
+            # active atomic source, fresh OCR in the same region and a current
+            # translation group whose membership is settled.
+            if (
+                not self._snapshot_mode
+                and self._mouse_dwell_gate is None
+                and not self._layout_stabilizer.has_pending
+                and line.missing_since is None
+                and within_subtitle_tolerance(text, line.text, self._tracker.subtitle_recheck_percent)
+                and any(
+                    runtime.normalize_text(observation.text) == line.text
+                    and self._observation_overlaps_source_region(bounds, observation.bounds)
+                    and self._observation_overlaps_source_region(line.bounds, observation.bounds)
+                    and (not observation.source_track_ids or source_track_id in observation.source_track_ids)
+                    for observation in region_observations
+                )
+                and any(
+                    source_track_id in track.source_track_ids
+                    and track.missing_since is None
+                    and not track.translation_suppressed
+                    for track in self._tracker.visible_tracks
+                )
+            ):
+                self._suppressed_ocr_lines.pop(source_track_id, None)
                 continue
             # A different string at the old coordinates is not enough. Wait
             # until this atomic source ID also changes the main translated
