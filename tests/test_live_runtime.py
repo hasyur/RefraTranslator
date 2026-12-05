@@ -1,10 +1,11 @@
 import os
 import threading
 import time
-from concurrent.futures import wait
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -22,8 +23,10 @@ from game_screen_translator.config import (
 )
 from game_screen_translator.live import launch
 from game_screen_translator.live import runtime as live_runtime
+from game_screen_translator.live.models import _SourceLatencyOrigin
 from game_screen_translator.live.runtime import LiveController
 from game_screen_translator.ocr.types import OcrText
+from game_screen_translator.overlay.window import OverlayStyle, TranslationOverlay
 from game_screen_translator.profiles import (
     create_game_profile,
     load_game_profile,
@@ -1500,6 +1503,104 @@ def test_live_v2_keeps_atomic_lines_below_one_translation_group() -> None:
         track.track_id for track in line_tracks
     )
     controller.close()
+
+
+def test_native_subtitle_resize_requires_fresh_ocr_from_the_group_members(monkeypatch) -> None:
+    app = QApplication.instance() or QApplication([])
+    frame = np.full((320, 320, 3), 85, dtype=np.uint8)
+    overlay = TranslationOverlay(geometry=(0, 0, 320, 320), style=OverlayStyle())
+    browser = FakeBrowserOverlay()
+    controller = LiveController(
+        AppConfig(
+            translation=TranslationConfig(base_url="http://server.test/v1", model="fixture"),
+            live=LiveConfig(stable_observations=99, clear_after_ms=2000),
+            ocr=OcrConfig(text_filter_enabled=False, text_merge_llm_arbitration_enabled=False),
+        ),
+        capture=MutableCapture(frame), ocr=FakeEmptyOcr(), overlay=overlay,
+        control=FakeControl(), app=app, browser_overlay=browser,
+    )
+    controller._latest_frame = frame
+    atomic = controller._ocr_line_tracker
+
+    def line(text, left, top, right, bottom):
+        return OcrText(text, 0.99, ((left, top), (right, top), (right, bottom), (left, bottom)))
+
+    first = line("希望", 30, 30, 70, 130)
+    cropped = line("希望", 30, 48, 70, 130)
+    second = line("はある", 30, 125, 70, 260)
+    unrelated = line("別の字幕", 160, 230, 275, 270)
+    full_bounds = (30, 30, 70, 260)
+    cropped_bounds = (30, 48, 70, 260)
+
+    def publish_layout(now):
+        layout = controller._build_translation_layout(controller._active_ocr_lines())
+        controller._observe_translation_layout(
+            layout, now, default_origin=_SourceLatencyOrigin(now, now), advance_processing=False,
+        )
+        controller._publish_scene(frame, controller._tracker.visible_tracks)
+
+    def paint_bounds():
+        assert not overlay.grab().isNull()
+        return next(track.bounds for track in overlay._tracks if track.text == "希望はある")
+
+    try:
+        atomic.observe((first, second), now=1.0)
+        publish_layout(1.0)
+        [group] = controller._tracker.visible_tracks
+        assert len(group.source_track_ids) == 2
+        controller._tracker.apply_translations((
+            TranslationResult(group.source(controller._tracker.zone_id), "译文"),
+        ))
+        controller._publish_scene(frame, controller._tracker.visible_tracks)
+        assert paint_bounds() == full_bounds
+
+        [first_id, second_id] = group.source_track_ids
+        atomic.observe_partial((cropped,), now=1.1, replace_track_ids={first_id})
+        publish_layout(1.1)
+        assert paint_bounds() == full_bounds
+
+        atomic.observe_partial((unrelated,), now=1.45, replace_track_ids=set())
+        publish_layout(1.45)
+        assert paint_bounds() == full_bounds
+
+        for now in (1.8, 2.0):
+            future = Future()
+            future.set_result(None)
+            controller._layout_arbitration_futures[future] = SimpleNamespace(
+                pipeline_started_at=now - 0.1, first_recognized_at=now - 0.05,
+            )
+            with monkeypatch.context() as patch:
+                patch.setattr(controller, "_accept_layout_arbitration", lambda *_: True)
+                patch.setattr(live_runtime.time, "monotonic", lambda: now)
+                controller._collect_layout_arbitrations(advance_processing=False)
+            assert paint_bounds() == full_bounds
+
+        for now in (2.1, 2.4):
+            atomic.observe_partial((cropped,), now=now, replace_track_ids={first_id})
+            publish_layout(now)
+            assert paint_bounds() == full_bounds
+
+        atomic.observe((cropped, second, unrelated), now=2.6)
+        publish_layout(2.6)
+        assert paint_bounds() == full_bounds
+        atomic.observe_partial((second,), now=2.8, replace_track_ids={second_id})
+        publish_layout(2.8)
+        assert paint_bounds() == full_bounds
+
+        atomic.observe_partial((cropped,), now=3.0, replace_track_ids={first_id})
+        publish_layout(3.0)
+        assert paint_bounds() == cropped_bounds
+        raw = next(track for track in controller._tracker.visible_tracks if track.text == group.text)
+        assert raw.bounds == cropped_bounds and raw.last_seen == 3.0
+        assert any(track is raw for track in browser.published[-1])
+
+        lower = line("はある", 30, 125, 70, 272)
+        atomic.observe_partial((lower,), now=3.2, replace_track_ids={second_id})
+        publish_layout(3.2)
+        assert paint_bounds() == (30, 48, 70, 272)
+    finally:
+        controller.close()
+        overlay.close()
 
 
 def test_live_translation_path_uses_profile_manual_correction(tmp_path: Path) -> None:

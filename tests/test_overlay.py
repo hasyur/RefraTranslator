@@ -595,23 +595,49 @@ def test_overlay_adopts_persistent_resize_only_on_fresh_ocr_evidence() -> None:
     overlay = TranslationOverlay(geometry=(0, 0, 320, 150), style=OverlayStyle())
     first = (30, 30, 230, 70)
     track = TrackedText("subtitle", 1, "Source subtitle.", 0.99, first, 0, 1, 2, True, "译文")
-    overlay.set_scene(None, (track,))
+    overlay.set_scene(None, (track,), ocr_observed_at={})
     _render_overlay(overlay)
 
     shrunk = replace(track, bounds=(48, 30, 230, 70), last_seen=1.1)
-    overlay.set_scene(None, (shrunk,))
+    overlay.set_scene(None, (shrunk,), ocr_observed_at={})
     _render_overlay(overlay)
     assert overlay._tracks[0].bounds == first
 
     second = replace(shrunk, bounds=(49, 29, 230, 69), last_seen=1.4)
-    overlay.set_scene(None, (second,))
+    overlay.set_scene(None, (second,), ocr_observed_at={})
     _render_overlay(overlay)
     assert overlay._tracks[0].bounds == first
 
     third = replace(shrunk, last_seen=2.0)
-    overlay.set_scene(None, (third,))
+    overlay.set_scene(None, (third,), ocr_observed_at={})
     _render_overlay(overlay)
     assert overlay._tracks[0].bounds == third.bounds
+    overlay.close()
+    app.processEvents()
+
+
+def test_overlay_does_not_use_group_time_when_an_ocr_member_is_missing() -> None:
+    app = QApplication.instance() or QApplication([])
+    overlay = TranslationOverlay(geometry=(0, 0, 320, 150), style=OverlayStyle())
+    track = TrackedText(
+        "subtitle", 1, "Source subtitle.", 0.99, (30, 30, 230, 70), 0, 1, 2, True, "译文",
+        source_track_ids=("left", "right"),
+    )
+    overlay.set_scene(None, (track,), ocr_observed_at={"left": 1.0, "right": 1.0})
+    _render_overlay(overlay)
+
+    crop = (48, 30, 230, 70)
+    for now in (1.2, 2.0, 3.0):
+        current = replace(track, bounds=crop, last_seen=now)
+        overlay.set_scene(None, (current,), ocr_observed_at={"left": now})
+        _render_overlay(overlay)
+        assert overlay._tracks[0].bounds == track.bounds
+
+    for now in (3.2, 3.55, 3.9):
+        current = replace(track, bounds=crop, last_seen=now)
+        overlay.set_scene(None, (current,), ocr_observed_at={"left": now, "right": now})
+        _render_overlay(overlay)
+        assert overlay._tracks[0].bounds == (crop if now == 3.9 else track.bounds)
     overlay.close()
     app.processEvents()
 

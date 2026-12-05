@@ -1009,7 +1009,16 @@ class LiveController(
                     self._last_effective_capture_geometry = self._snapshot_capture_geometry(
                         self._last_effective_canvas_size,
                     )
-        self._overlay.set_scene(frame, visible_tracks)
+        if isinstance(self._overlay, TranslationOverlay) and any(
+            track.display_translation and track.source_track_ids for track in visible_tracks
+        ):
+            self._overlay.set_scene(
+                frame,
+                visible_tracks,
+                ocr_observed_at={line.track_id: line.last_seen for line in self._active_ocr_lines()},
+            )
+        else:
+            self._overlay.set_scene(frame, visible_tracks)
         if self._browser_overlay is not None:
             self._browser_overlay.publish(visible_tracks)
 

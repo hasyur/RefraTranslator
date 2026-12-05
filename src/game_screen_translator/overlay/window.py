@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+from collections.abc import Mapping
 from ctypes import wintypes
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Sequence
@@ -91,6 +92,7 @@ class _CachedBackground:
 @dataclass(slots=True)
 class _ResizeEvidence:
     bounds: Bounds
+    last_counted: tuple[float, ...]
     first_seen: float
     observations: int = 1
 
@@ -98,15 +100,20 @@ class _ResizeEvidence:
 @dataclass(slots=True)
 class _DrawnTrackGeometry:
     chosen: Bounds
-    last_seen: float
+    last_observed: tuple[float, ...] | None
     drawn: Bounds | None = None
     resize: _ResizeEvidence | None = None
 
-    def choose(self, observed: Bounds, last_seen: float) -> Bounds:
-        # Scene updates also arrive from fresh capture frames or translations.
-        if last_seen <= self.last_seen:
+    def choose(self, observed: Bounds, observed_at: tuple[float, ...] | None) -> Bounds:
+        if observed_at is None:
+            self.resize = None
             return self.chosen
-        self.last_seen = last_seen
+        # Republishing a layout can reuse all the same atomic OCR observations.
+        if self.last_observed is not None and not any(
+            current > previous for current, previous in zip(observed_at, self.last_observed)
+        ):
+            return self.chosen
+        self.last_observed = observed_at
         anchor = self.drawn
         if anchor is None or self._should_follow_immediately(anchor, observed):
             self.chosen = observed
@@ -117,12 +124,17 @@ class _DrawnTrackGeometry:
         else:
             self.chosen = anchor
             if self.resize is None or not self._near(self.resize.bounds, observed):
-                self.resize = _ResizeEvidence(observed, last_seen)
-            else:
+                self.resize = _ResizeEvidence(observed, observed_at, max(observed_at))
+            elif all(
+                current > previous
+                for current, previous in zip(observed_at, self.resize.last_counted)
+            ):
+                # A partial scan of one member cannot reconfirm a whole group.
+                self.resize.last_counted = observed_at
                 self.resize.observations += 1
                 if (
                     self.resize.observations >= _RESIZE_MIN_OBSERVATIONS
-                    and last_seen - self.resize.first_seen >= _RESIZE_MIN_SECONDS
+                    and min(observed_at) - self.resize.first_seen >= _RESIZE_MIN_SECONDS
                 ):
                     self.chosen = observed
         return self.chosen
@@ -269,7 +281,13 @@ class TranslationOverlay(QWidget):
         self._hide_overflow_tip()
         super().hideEvent(event)
 
-    def set_scene(self, frame: np.ndarray | None, tracks: Sequence[TrackedText]) -> None:
+    def set_scene(
+        self,
+        frame: np.ndarray | None,
+        tracks: Sequence[TrackedText],
+        *,
+        ocr_observed_at: Mapping[str, float] | None = None,
+    ) -> None:
         # DXcam already returns an owned copy. Keep a reference instead of
         # copying a full 4K frame on every overlay refresh.
         self._frame = None if frame is None else np.asarray(frame)
@@ -291,7 +309,7 @@ class TranslationOverlay(QWidget):
 
         previous_tracks = self._tracks
         previous_backgrounds = self._background_pixmaps
-        visible_tracks = self._stabilize_drawn_tracks(tracks)
+        visible_tracks = self._stabilize_drawn_tracks(tracks, ocr_observed_at)
         self._scene_tracks = visible_tracks
         self._tracks = tuple(
             track for track in visible_tracks if track.display_translation
@@ -377,22 +395,35 @@ class TranslationOverlay(QWidget):
             )
         self.update()
 
-    def _stabilize_drawn_tracks(self, tracks: Sequence[TrackedText]) -> tuple[TrackedText, ...]:
+    def _stabilize_drawn_tracks(
+        self, tracks: Sequence[TrackedText], ocr_observed_at: Mapping[str, float] | None,
+    ) -> tuple[TrackedText, ...]:
         states = {}
         render_tracks = []
         for track in tracks:
             if track.display_translation:
                 key = self._drawn_geometry_key(track)
                 state = self._drawn_geometry.get(key)
+                observed_at = self._geometry_observations(track, ocr_observed_at)
                 if state is None:
-                    state = _DrawnTrackGeometry(track.bounds, track.last_seen)
-                bounds = state.choose(track.bounds, track.last_seen)
+                    state = _DrawnTrackGeometry(track.bounds, observed_at)
+                bounds = state.choose(track.bounds, observed_at)
                 states[key] = state
                 if bounds != track.bounds:
                     track = replace(track, bounds=bounds)
             render_tracks.append(track)
         self._drawn_geometry = states
         return tuple(render_tracks)
+
+    @staticmethod
+    def _geometry_observations(
+        track: TrackedText, ocr_observed_at: Mapping[str, float] | None,
+    ) -> tuple[float, ...] | None:
+        if ocr_observed_at is None or not track.source_track_ids:
+            return (track.last_seen,)
+        if any(member not in ocr_observed_at for member in track.source_track_ids):
+            return None
+        return tuple(ocr_observed_at[member] for member in track.source_track_ids)
 
     def set_roi_debug_snapshot(
         self,
