@@ -3,7 +3,7 @@ from __future__ import annotations
 import ctypes
 import os
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
@@ -14,7 +14,7 @@ from game_screen_translator.config import (
     DEFAULT_OVERLAY_OUTLINE_COLOR,
     DEFAULT_OVERLAY_TEXT_COLOR,
 )
-from game_screen_translator.live.tracker import TrackedText
+from game_screen_translator.live.tracker import Bounds, TrackedText
 from game_screen_translator.overlay.fonts import (
     OverlayFontFace,
     default_overlay_font_family,
@@ -39,6 +39,10 @@ WS_EX_NOACTIVATE = 0x08000000
 # 1/36 of the original pixel count. QPainter scales the cached patch smoothly
 # over the native OCR bounds during composition.
 _LIVE_BLUR_SAMPLE_STEP = 6
+_TRACK_PADDING = 4
+# Allow a clipped leading or trailing glyph to recover on later OCR scans.
+_RESIZE_MIN_OBSERVATIONS = 3
+_RESIZE_MIN_SECONDS = 0.65
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +86,71 @@ class _CachedBackground:
     source_bounds: tuple[int, int, int, int]
     track_last_seen: float
     pixmap: object
+
+
+@dataclass(slots=True)
+class _ResizeEvidence:
+    bounds: Bounds
+    first_seen: float
+    observations: int = 1
+
+
+@dataclass(slots=True)
+class _DrawnTrackGeometry:
+    chosen: Bounds
+    last_seen: float
+    drawn: Bounds | None = None
+    resize: _ResizeEvidence | None = None
+
+    def choose(self, observed: Bounds, last_seen: float) -> Bounds:
+        # Scene updates also arrive from fresh capture frames or translations.
+        if last_seen <= self.last_seen:
+            return self.chosen
+        self.last_seen = last_seen
+        anchor = self.drawn
+        if anchor is None or self._should_follow_immediately(anchor, observed):
+            self.chosen = observed
+            self.resize = None
+        elif self._near(anchor, observed):
+            self.chosen = anchor
+            self.resize = None
+        else:
+            self.chosen = anchor
+            if self.resize is None or not self._near(self.resize.bounds, observed):
+                self.resize = _ResizeEvidence(observed, last_seen)
+            else:
+                self.resize.observations += 1
+                if (
+                    self.resize.observations >= _RESIZE_MIN_OBSERVATIONS
+                    and last_seen - self.resize.first_seen >= _RESIZE_MIN_SECONDS
+                ):
+                    self.chosen = observed
+        return self.chosen
+
+    def mark_drawn(self, bounds: Bounds) -> None:
+        if self.drawn != bounds:
+            self.drawn = bounds
+            self.resize = None
+
+    @staticmethod
+    def _near(first: Bounds, second: Bounds) -> bool:
+        return all(abs(a - b) <= _TRACK_PADDING for a, b in zip(first, second))
+
+    @staticmethod
+    def _should_follow_immediately(anchor: Bounds, observed: Bounds) -> bool:
+        for start, end in ((0, 2), (1, 3)):
+            leading = observed[start] - anchor[start]
+            trailing = observed[end] - anchor[end]
+            # Movement or expansion beyond the existing mask risks uncovering text.
+            if leading < -_TRACK_PADDING or trailing > _TRACK_PADDING:
+                return True
+            extent_loss = leading - trailing
+            if (
+                extent_loss > 2 * _TRACK_PADDING
+                and 4 * extent_loss >= anchor[end] - anchor[start]
+            ):
+                return True
+        return False
 
 
 def _load_qt():
@@ -164,6 +233,8 @@ class TranslationOverlay(QWidget):
         self._debug_border = debug_border
         self._scene_tracks: tuple[TrackedText, ...] = ()
         self._tracks: tuple[TrackedText, ...] = ()
+        self._drawn_geometry: dict[tuple[str, int, tuple[str, ...]], _DrawnTrackGeometry] = {}
+        self._scene_coordinate_space = None
         self._overflow_hits: list[tuple[TrackedText, QRect]] = []
         self._overflow_tip: QLabel | None = None
         self._overflow_tip_source: tuple[TrackedText, QRect] | None = None
@@ -199,9 +270,28 @@ class TranslationOverlay(QWidget):
         super().hideEvent(event)
 
     def set_scene(self, frame: np.ndarray | None, tracks: Sequence[TrackedText]) -> None:
+        # DXcam already returns an owned copy. Keep a reference instead of
+        # copying a full 4K frame on every overlay refresh.
+        self._frame = None if frame is None else np.asarray(frame)
+        widget_geometry = self.geometry().getRect()
+        frame_size = None if self._frame is None else self._frame.shape[:2]
+        coordinate_space = (frame_size, widget_geometry)
+        if self._scene_coordinate_space != coordinate_space:
+            self._drawn_geometry.clear()
+            self._overflow_hits.clear()
+            self._hide_overflow_tip()
+            if (
+                self._scene_coordinate_space is None
+                or self._scene_coordinate_space[0] != frame_size
+                or self._scene_coordinate_space[1][:2] != widget_geometry[:2]
+            ):
+                self._tracks = ()
+                self._background_pixmaps.clear()
+            self._scene_coordinate_space = coordinate_space
+
         previous_tracks = self._tracks
         previous_backgrounds = self._background_pixmaps
-        visible_tracks = tuple(tracks)
+        visible_tracks = self._stabilize_drawn_tracks(tracks)
         self._scene_tracks = visible_tracks
         self._tracks = tuple(
             track for track in visible_tracks if track.display_translation
@@ -218,9 +308,6 @@ class TranslationOverlay(QWidget):
             for key, pixmap in previous_backgrounds.items()
             if key in active_backgrounds
         }
-        # DXcam already returns an owned copy. Keep a reference instead of
-        # copying a full 4K frame on every overlay refresh.
-        self._frame = None if frame is None else np.asarray(frame)
         # Untranslated tracks continuously collect a clean background. Once a
         # translation is visible, freeze its last clean crop: capture APIs can
         # return the excluded overlay as pure black, dimmed pixels, or an empty
@@ -290,6 +377,23 @@ class TranslationOverlay(QWidget):
             )
         self.update()
 
+    def _stabilize_drawn_tracks(self, tracks: Sequence[TrackedText]) -> tuple[TrackedText, ...]:
+        states = {}
+        render_tracks = []
+        for track in tracks:
+            if track.display_translation:
+                key = self._drawn_geometry_key(track)
+                state = self._drawn_geometry.get(key)
+                if state is None:
+                    state = _DrawnTrackGeometry(track.bounds, track.last_seen)
+                bounds = state.choose(track.bounds, track.last_seen)
+                states[key] = state
+                if bounds != track.bounds:
+                    track = replace(track, bounds=bounds)
+            render_tracks.append(track)
+        self._drawn_geometry = states
+        return tuple(render_tracks)
+
     def set_roi_debug_snapshot(
         self,
         snapshot: RoiDebugSnapshot,
@@ -334,6 +438,7 @@ class TranslationOverlay(QWidget):
                 self._paint_track_border(painter, rect)
         for track, rect in layouts:
             self._paint_track_text(painter, track, rect)
+            self._drawn_geometry[self._drawn_geometry_key(track)].mark_drawn(track.bounds)
         if debug_snapshot is not None:
             self._paint_roi_debug_snapshot(painter, debug_snapshot)
         painter.end()
@@ -346,7 +451,7 @@ class TranslationOverlay(QWidget):
         scale_x = self.width() / max(1, frame_width)
         scale_y = self.height() / max(1, frame_height)
         source_left, source_top, source_right, source_bottom = track.bounds
-        padding = 4
+        padding = _TRACK_PADDING
         rect = QT["QRect"](
             max(0, round((source_left - padding) * scale_x)),
             max(0, round((source_top - padding) * scale_y)),
@@ -371,9 +476,13 @@ class TranslationOverlay(QWidget):
         return track.track_id, track.revision
 
     @staticmethod
+    def _drawn_geometry_key(track: TrackedText) -> tuple[str, int, tuple[str, ...]]:
+        return track.track_id, track.revision, track.source_track_ids
+
+    @staticmethod
     def _source_bounds(bounds):
         left, top, right, bottom = bounds
-        padding = 4
+        padding = _TRACK_PADDING
         return (
             left - padding,
             top - padding,
@@ -601,7 +710,7 @@ class TranslationOverlay(QWidget):
 
     def _is_current_overflow_track(self, track: TrackedText) -> bool:
         return any(
-            self._background_key(candidate) == self._background_key(track)
+            self._drawn_geometry_key(candidate) == self._drawn_geometry_key(track)
             and candidate.bounds == track.bounds
             and candidate.display_translation == track.display_translation
             for candidate in self._tracks
@@ -635,7 +744,7 @@ class TranslationOverlay(QWidget):
         if self._overflow_tip_source is not None:
             displayed, displayed_anchor = self._overflow_tip_source
             if (
-                self._background_key(displayed) == self._background_key(track)
+                self._drawn_geometry_key(displayed) == self._drawn_geometry_key(track)
                 and displayed.display_translation == track.display_translation
                 and displayed_anchor == anchor
                 and self._overflow_tip_layout == layout

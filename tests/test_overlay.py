@@ -501,6 +501,150 @@ def test_overlay_refreshes_background_when_a_track_moves_to_new_coordinates() ->
     app.processEvents()
 
 
+@pytest.mark.parametrize(
+    ("first", "cropped"),
+    [
+        ((564, 1291, 1994, 1389), (564, 1291, 1954, 1389)),
+        ((880, 1213, 1670, 1260), (916, 1213, 1670, 1260)),
+    ],
+)
+def test_overlay_keeps_a_drawn_subtitle_frame_through_ocr_edge_dropout(
+    monkeypatch, first, cropped
+) -> None:
+    app = QApplication.instance() or QApplication([])
+    overlay = TranslationOverlay(geometry=(0, 0, 2048, 1152), style=OverlayStyle())
+    frame = np.full((1440, 2560, 3), (138, 84, 65), dtype=np.uint8)
+    track = TrackedText(
+        "subtitle", 1, "Source subtitle.", 0.99, first, 0, 1, 2, True, "译文",
+        source_track_ids=("line",),
+    )
+    text_rects = []
+    mask_rects = []
+    paint_text = overlay._paint_track_text
+    paint_mask = overlay._paint_track_background
+
+    def observe_text(painter, current, rect):
+        text_rects.append(QRect(rect))
+        paint_text(painter, current, rect)
+
+    def observe_mask(painter, current, rect):
+        mask_rects.append(QRect(rect))
+        paint_mask(painter, current, rect)
+
+    monkeypatch.setattr(overlay, "_paint_track_text", observe_text)
+    monkeypatch.setattr(overlay, "_paint_track_background", observe_mask)
+    overlay.set_scene(frame, (track,))
+    before = _render_overlay(overlay)
+    before_background = overlay._background_pixmaps[("subtitle", 1)]
+
+    dropped_edge = replace(track, bounds=cropped, last_seen=1.4)
+    for _ in range(4):
+        overlay.set_scene(frame, (dropped_edge,))
+        after = _render_overlay(overlay)
+
+    assert dropped_edge.bounds == cropped
+    assert text_rects == mask_rects == [text_rects[0]] * 5
+    assert before == after
+    assert overlay._background_pixmaps[("subtitle", 1)] is before_background
+    overlay.close()
+    app.processEvents()
+
+
+def test_overlay_follows_coherent_subtitle_movement_and_fresh_track_geometry() -> None:
+    app = QApplication.instance() or QApplication([])
+    overlay = TranslationOverlay(geometry=(0, 0, 320, 200), style=OverlayStyle())
+    track = TrackedText(
+        "subtitle", 1, "Source subtitle.", 0.99, (30, 30, 170, 70),
+        0, 1, 2, True, "译文", source_track_ids=("first", "second"),
+    )
+    overlay.set_scene(None, (track,))
+    _render_overlay(overlay)
+
+    for bounds in [
+        (38, 30, 178, 70),
+        (38, 38, 178, 78),
+        (78, 78, 218, 118),
+        (100, 78, 185, 118),  # substantial resize without translation
+        (200, 40, 310, 70),
+    ]:
+        track = replace(track, bounds=bounds, last_seen=track.last_seen + 1)
+        overlay.set_scene(None, (track,))
+        _render_overlay(overlay)
+        assert overlay._tracks[0].bounds == bounds
+
+    for update in [
+        {"source_track_ids": ("second", "first"), "bounds": (207, 40, 310, 70)},
+        {"revision": 2, "bounds": (215, 40, 310, 70)},
+    ]:
+        track = replace(track, last_seen=track.last_seen + 1, **update)
+        overlay.set_scene(None, (track,))
+        _render_overlay(overlay)
+        assert overlay._tracks[0].bounds == track.bounds
+
+    overlay.set_scene(None, ())
+    track = replace(track, bounds=(223, 40, 310, 70))
+    overlay.set_scene(None, (track,))
+    _render_overlay(overlay)
+    assert overlay._tracks[0].bounds == track.bounds
+    overlay.close()
+    app.processEvents()
+
+
+def test_overlay_adopts_persistent_resize_only_on_fresh_ocr_evidence() -> None:
+    app = QApplication.instance() or QApplication([])
+    overlay = TranslationOverlay(geometry=(0, 0, 320, 150), style=OverlayStyle())
+    first = (30, 30, 230, 70)
+    track = TrackedText("subtitle", 1, "Source subtitle.", 0.99, first, 0, 1, 2, True, "译文")
+    overlay.set_scene(None, (track,))
+    _render_overlay(overlay)
+
+    shrunk = replace(track, bounds=(48, 30, 230, 70), last_seen=1.1)
+    overlay.set_scene(None, (shrunk,))
+    _render_overlay(overlay)
+    assert overlay._tracks[0].bounds == first
+
+    second = replace(shrunk, bounds=(49, 29, 230, 69), last_seen=1.4)
+    overlay.set_scene(None, (second,))
+    _render_overlay(overlay)
+    assert overlay._tracks[0].bounds == first
+
+    third = replace(shrunk, last_seen=2.0)
+    overlay.set_scene(None, (third,))
+    _render_overlay(overlay)
+    assert overlay._tracks[0].bounds == third.bounds
+    overlay.close()
+    app.processEvents()
+
+
+def test_overlay_anchors_only_after_paint_and_resets_for_new_capture_space() -> None:
+    app = QApplication.instance() or QApplication([])
+    overlay = TranslationOverlay(
+        geometry=(0, 0, 320, 150), style=OverlayStyle(blur_radius=0),
+    )
+    track = TrackedText(
+        "subtitle", 1, "Source subtitle.", 0.99, (30, 30, 230, 70), 0, 1, 2, True, "译文",
+    )
+    frame = np.full((150, 320, 3), (215, 40, 20), dtype=np.uint8)
+    overlay.set_scene(frame, (track,))
+    before_paint = replace(track, bounds=(48, 30, 230, 70), last_seen=1.4)
+    overlay.set_scene(frame, (before_paint,))
+    _render_overlay(overlay)
+    assert overlay._tracks[0].bounds == before_paint.bounds
+
+    shifted = replace(track, bounds=(52, 33, 234, 73), last_seen=1.8)
+    overlay.set_scene(frame, (shifted,))
+    _render_overlay(overlay)
+    assert overlay._tracks[0].bounds == before_paint.bounds
+
+    resized_frame = np.full((160, 320, 3), (23, 42, 210), dtype=np.uint8)
+    overlay.set_scene(resized_frame, (shifted,))
+    rendered = _render_overlay(overlay)
+    assert overlay._tracks[0].bounds == shifted.bounds
+    assert rendered.pixelColor(52, 30).getRgb() == (23, 42, 210, 255)
+    overlay.close()
+    app.processEvents()
+
+
 def test_overlay_uses_restored_translation_font_scale() -> None:
     app = QApplication.instance() or QApplication([])
     overlay = TranslationOverlay(
