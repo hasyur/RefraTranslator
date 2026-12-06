@@ -47,6 +47,24 @@ def test_japanese_filter_drops_chinese_icons_numbers_and_status_codes() -> None:
     }
 
 
+def test_japanese_filter_normalizes_width_and_preserves_original_text() -> None:
+    outcome = OcrTextFilter("japan").apply(
+        (
+            _observation("ＥＳＣ"),
+            _observation("１２：３４"),
+            _observation("ｶﾅ"),
+            _observation("ＧＰＵ"),
+        )
+    )
+
+    assert [item.text for item in outcome.accepted] == ["ｶﾅ"]
+    assert [(item.observation.text, item.reason) for item in outcome.rejected] == [
+        ("ＥＳＣ", "按键/短标签"),
+        ("１２：３４", "纯数字"),
+        ("ＧＰＵ", "状态缩写"),
+    ]
+
+
 def test_han_only_and_latin_can_be_configured_independently() -> None:
     observations = (_observation("開始"), _observation("Continue"))
 
