@@ -60,7 +60,9 @@ The generator reads the installed OCR dependency graph and small PyPI JSON respo
 
 ## Release notes
 
-Archive published descriptions in `packaging/releases/<tag>.md`. Write them for end users: describe changes, requirements, installation and upgrades, and retain the checksum asset and source commit. Keep test counts, CI matrices and detailed verification records in CI and build reports.
+Use `vX.Y.Z` for a stable release tag and `vX.Y.Z-alpha.N` for an alpha release tag. Use `RefraTranslator vX.Y.Z` or `RefraTranslator vX.Y.Z-alpha.N` as the corresponding GitHub Release title. Preserve published tags and asset filenames so existing links still work. The historical `alpha5-fix` release uses the title `RefraTranslator v0.1.0-alpha.5 (fix)`.
+
+Tag the commit used to build the installer. Attach `RefraTranslator-Setup.exe` and `SHA256SUMS.txt` to the release. Archive the published description in `packaging/releases/<tag>.md` on `main`. Describe changes, requirements, installation and upgrades for end users, and record the installer source commit. Keep test counts, CI matrices and detailed verification records in CI and build reports.
 
 ## CI
 

@@ -47,6 +47,7 @@ PACKAGING_RELEASE_FILES = (
     "packaging/verify_windows_install.py",
     "packaging/releases/v0.1.0-alpha.4.md",
     "packaging/releases/v0.1.0-alpha.5.md",
+    "packaging/releases/v0.1.0-alpha.6.md",
     "packaging/releases/alpha5-fix.md",
 )
 PUBLIC_TEST_MANIFEST_ENTRIES = (
@@ -588,9 +589,10 @@ def test_readme_keeps_the_exe_user_journey_before_source_development() -> None:
 
 
 def test_archived_release_notes_keep_user_instructions_without_validation_logs() -> None:
-    for tag in ("v0.1.0-alpha.4", "v0.1.0-alpha.5"):
+    for tag in ("v0.1.0-alpha.4", "v0.1.0-alpha.5", "v0.1.0-alpha.6"):
         notes = (PROJECT_ROOT / f"packaging/releases/{tag}.md").read_text(encoding="utf-8")
 
+        assert notes.splitlines()[0] == f"# RefraTranslator {tag}"
         assert "## 本版改动" in notes
         assert "## 安装与升级" in notes
         assert "选择原安装目录" in notes
@@ -601,10 +603,13 @@ def test_archived_release_notes_keep_user_instructions_without_validation_logs()
 
     alpha4 = (PROJECT_ROOT / "packaging/releases/v0.1.0-alpha.4.md").read_text(encoding="utf-8")
     alpha5 = (PROJECT_ROOT / "packaging/releases/v0.1.0-alpha.5.md").read_text(encoding="utf-8")
+    alpha6 = (PROJECT_ROOT / "packaging/releases/v0.1.0-alpha.6.md").read_text(encoding="utf-8")
     assert re.search(r"发布源码提交：`[0-9a-f]{40}`", alpha4)
     assert re.search(
         r"应用代码基线：`cba105cfb57a29c2b56258f335b2375d18566862`", alpha5
     )
+    assert "`alpha6`" in alpha6 and "`0.1.6.0`" in alpha6
+    assert "`9ce09ade12e4892d7fe74a01e5e4dac889c7d665`" in alpha6
 
     alpha5_fix = (PROJECT_ROOT / "packaging/releases/alpha5-fix.md").read_text(encoding="utf-8")
     assert alpha5_fix.splitlines()[0] == "# RefraTranslator alpha5(fix)"
