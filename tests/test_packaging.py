@@ -97,8 +97,8 @@ def test_application_staging_uses_embedded_python_zip_and_writes_runtime_path(
     ).read_bytes()
     assert not any(installed_package.rglob("__pycache__"))
     build_info = (app_root / "BUILD-INFO.txt").read_text(encoding="utf-8")
-    assert "Application version: alpha5(fix)\n" in build_info
-    assert "Package version: 0.1.5\n" in build_info
+    assert "Application version: alpha6\n" in build_info
+    assert "Package version: 0.1.6\n" in build_info
     assert summary["ocr_wheel_count"] == 1
     assert summary["ocr_installed_bytes"] == 20
 
