@@ -296,7 +296,7 @@ Shared.WorkbenchPreferences {
                                 height: width
                                 sourceSize.width: 164
                                 mipmap: true
-                                source: "../../dohna/assets/home/reimu.png"
+                                source: root.appShell.dohnaArtwork["reimu.png"] || ""
                             }
                             Shape {
                                 anchors.fill: parent

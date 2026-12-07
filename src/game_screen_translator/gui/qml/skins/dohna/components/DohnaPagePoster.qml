@@ -8,6 +8,7 @@ Item {
 
     required property var theme
     required property var page
+    required property var artwork
     required property bool compact
     property alias titleTransform: titleTravel.transform
     readonly property real printWidth: width - (compact ? 4 : 0)
@@ -196,7 +197,7 @@ Item {
         y: figure.y - padding
         width: sourceSize.width * figure.pixelScale
         height: sourceSize.height * figure.pixelScale
-        source: root.visible ? "../assets/home/" + root.page.art + "-poster-edge.png" : ""
+        source: root.visible ? (root.artwork[root.page.art + "-poster-edge.png"] || "") : ""
         mipmap: true
     }
 
@@ -211,7 +212,7 @@ Item {
         y: root.height * (root.compact ? 0.30 : root.page.top)
         width: root.width * root.page.size * (root.compact ? 1.19 : 1) * cropRatio
         height: sourceSize.height * pixelScale
-        source: root.visible ? "../assets/home/" + root.page.art + ".png" : ""
+        source: root.visible ? (root.artwork[root.page.art + ".png"] || "") : ""
         mipmap: true
     }
 }

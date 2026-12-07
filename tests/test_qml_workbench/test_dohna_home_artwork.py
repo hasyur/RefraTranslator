@@ -15,6 +15,8 @@ from PySide6.QtQml import QQmlComponent, QQmlContext, QQmlEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 
+from game_screen_translator.gui.qml_workbench import _dohna_artwork_sources
+
 from ._support import _application
 
 
@@ -22,29 +24,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 QML_ROOT = PROJECT_ROOT / "src" / "game_screen_translator" / "gui" / "qml"
 COMPONENTS = QML_ROOT / "skins" / "dohna" / "components"
 ASSETS = QML_ROOT / "skins" / "dohna" / "assets" / "home"
-
-ARTWORK_IMAGES = {
-    "yukari.png": (485, 728),
-    "yukari-ink.png": (485, 728),
-    "marisa.png": (614, 562),
-    "marisa-ink.png": (614, 562),
-    "sakuya.png": (652, 977),
-    "sakuya-ink.png": (652, 977),
-    "remilia.png": (518, 778),
-    "remilia-ink.png": (518, 778),
-    "flandre.png": (443, 664),
-    "flandre-ink.png": (443, 664),
-    "cirno.png": (466, 579),
-    "cirno-ink.png": (466, 579),
-    "reimu.png": (800, 800),
-    "reimu-ink.png": (800, 800),
-    "cirno-fumo.png": (466, 579),
-    "sakuya-spill.png": (850, 780),
-    "sakuya-spill-ink.png": (850, 780),
-    "sakuya-catch.png": (850, 780),
-    "sakuya-catch-ink.png": (850, 780),
-    "wordmark.png": (630, 252),
-}
 
 FIGURE_GEOMETRY = {
     "yukari": (331.667, 79, 242.667, 364),
@@ -67,13 +46,28 @@ FIGURE_PARALLAX = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _artwork_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "Optional artwork"
+    folder.mkdir()
+    names = (*FIGURE_GEOMETRY, "sakuya-spill", "sakuya-catch")
+    image = QImage(16, 16, QImage.Format.Format_ARGB32)
+    image.fill(QColor("transparent"))
+    image.setPixelColor(8, 8, QColor("cyan"))
+    assert image.save(str(folder / "cirno-fumo.png"))
+    for name in names:
+        assert image.save(str(folder / f"{name}.png"))
+        assert image.save(str(folder / f"{name}-ink.png"))
+    monkeypatch.setenv("REFRA_DOHNA_ARTWORK_DIR", str(folder))
+
+
 def _load_component(engine: QQmlEngine) -> tuple[QQmlComponent, QQuickItem]:
     component = QQmlComponent(engine)
     component.loadUrl(QUrl.fromLocalFile(str(COMPONENTS / "DohnaHomeArtwork.qml")))
     assert not component.isError(), "\n".join(
         error.toString() for error in component.errors()
     )
-    artwork = component.create()
+    artwork = component.createWithInitialProperties({"artwork": _dohna_artwork_sources()})
     assert artwork is not None, "\n".join(
         error.toString() for error in component.errors()
     )
@@ -135,27 +129,15 @@ def _close_scene(
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
-def test_dohna_home_artwork_bundle_uses_only_optimized_product_pngs() -> None:
-    expected = {"paper.png", *ARTWORK_IMAGES}
-    actual = {path.name for path in ASSETS.glob("*.png")}
-    assert expected <= actual
-    assert all(
-        path.suffix.lower() == ".png" for path in ASSETS.iterdir() if path.is_file()
-    )
-
+def test_dohna_home_bundle_includes_background_and_wordmark() -> None:
     paper = QImageReader(str(ASSETS / "paper.png"))
     assert paper.canRead()
     assert paper.size() == QSize(1280, 820)
     assert not paper.read().hasAlphaChannel()
 
-    for name, (width, height) in ARTWORK_IMAGES.items():
-        reader = QImageReader(str(ASSETS / name))
-        assert reader.canRead(), name
-        assert reader.size() == QSize(width, height), name
-        image = reader.read()
-        assert not image.isNull(), name
-        assert image.hasAlphaChannel(), name
-        assert image.pixelColor(0, 0).alpha() <= 2, name
+    wordmark = QImageReader(str(ASSETS / "wordmark.png"))
+    assert wordmark.size() == QSize(630, 252)
+    assert wordmark.read().hasAlphaChannel()
 
 
 def test_dohna_home_artwork_assets_are_in_sdist_and_wheel_metadata() -> None:
@@ -210,26 +192,6 @@ def test_menu_highlight_keeps_shape_and_recolors_label_and_icon(
     for mark in (icon, label):
         assert normal.pixelColor(*mark).lightness() > 240
         assert active.pixelColor(*mark) == QColor("#0B1115")
-
-
-def test_cirno_fumo_export_changes_only_the_clipped_face_area() -> None:
-    normal = QImageReader(str(ASSETS / "cirno.png")).read()
-    fumo = QImageReader(str(ASSETS / "cirno-fumo.png")).read()
-    assert not normal.isNull() and not fumo.isNull()
-    assert normal.size() == fumo.size() == QSize(466, 579)
-
-    changed = [
-        (x, y)
-        for y in range(normal.height())
-        for x in range(normal.width())
-        if normal.pixelColor(x, y) != fumo.pixelColor(x, y)
-    ]
-    assert changed
-    # The HTML uses inset(6% 28% 66% 24%), which is mirrored with Cirno.
-    # The exported source is not mirrored; QML mirrors it along with the base
-    # figure. The two-pixel allowance covers edge filtering when the 2x art is
-    # scaled for display.
-    assert all(110 <= x <= 338 and 33 <= y <= 199 for x, y in changed)
 
 
 def test_dohna_home_artwork_loads_at_design_geometry_and_keeps_paper_and_wordmark_fixed() -> (

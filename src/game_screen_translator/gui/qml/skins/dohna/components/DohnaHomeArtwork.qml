@@ -8,6 +8,7 @@ Item {
     property bool motionEnabled: true
     property bool scenePresented: false
     property string variant: "normal"
+    property var artwork: ({})
     property real pointerX: 0.5
     property real pointerY: 0.5
     readonly property bool parallaxEnabled: motionEnabled && scenePresented && visible
@@ -21,6 +22,10 @@ Item {
     width: designWidth
     height: designHeight
     clip: true
+
+    function artworkSource(name) {
+        return root.artwork[name] || ""
+    }
 
     function resetPointer() {
         root.pointerX = 0.5
@@ -174,8 +179,8 @@ Item {
             inkOffsetX: -6
             inkOffsetY: -3
             motionEnabled: root.motionEnabled
-            portraitSource: "../assets/home/yukari.png"
-            silhouetteSource: "../assets/home/yukari-ink.png"
+            portraitSource: root.artworkSource("yukari.png")
+            silhouetteSource: root.artworkSource("yukari-ink.png")
         }
 
         DohnaHomeFigure {
@@ -190,8 +195,8 @@ Item {
             inkOffsetX: 6
             inkOffsetY: -3
             motionEnabled: root.motionEnabled
-            portraitSource: "../assets/home/marisa.png"
-            silhouetteSource: "../assets/home/marisa-ink.png"
+            portraitSource: root.artworkSource("marisa.png")
+            silhouetteSource: root.artworkSource("marisa-ink.png")
         }
 
         DohnaHomeFigure {
@@ -208,14 +213,14 @@ Item {
             motionEnabled: root.motionEnabled
             portraitSource: root.variant === "sakuya-tea"
                             ? (root.sakuyaSpill
-                               ? "../assets/home/sakuya-spill.png"
-                               : "../assets/home/sakuya-catch.png")
-                            : "../assets/home/sakuya.png"
+                               ? root.artworkSource("sakuya-spill.png")
+                               : root.artworkSource("sakuya-catch.png"))
+                            : root.artworkSource("sakuya.png")
             silhouetteSource: root.variant === "sakuya-tea"
                               ? (root.sakuyaSpill
-                                 ? "../assets/home/sakuya-spill-ink.png"
-                                 : "../assets/home/sakuya-catch-ink.png")
-                              : "../assets/home/sakuya-ink.png"
+                                 ? root.artworkSource("sakuya-spill-ink.png")
+                                 : root.artworkSource("sakuya-catch-ink.png"))
+                              : root.artworkSource("sakuya-ink.png")
         }
 
         DohnaHomeFigure {
@@ -230,8 +235,8 @@ Item {
             inkOffsetX: -4
             inkOffsetY: -3
             motionEnabled: root.motionEnabled
-            portraitSource: "../assets/home/remilia.png"
-            silhouetteSource: "../assets/home/remilia-ink.png"
+            portraitSource: root.artworkSource("remilia.png")
+            silhouetteSource: root.artworkSource("remilia-ink.png")
         }
 
         DohnaHomeFigure {
@@ -246,8 +251,8 @@ Item {
             inkOffsetX: 5
             inkOffsetY: -3
             motionEnabled: root.motionEnabled
-            portraitSource: "../assets/home/flandre.png"
-            silhouetteSource: "../assets/home/flandre-ink.png"
+            portraitSource: root.artworkSource("flandre.png")
+            silhouetteSource: root.artworkSource("flandre-ink.png")
         }
 
         DohnaHomeFigure {
@@ -264,9 +269,9 @@ Item {
             facing: -1
             motionEnabled: root.motionEnabled
             portraitSource: root.variant === "cirno-fumo"
-                            ? "../assets/home/cirno-fumo.png"
-                            : "../assets/home/cirno.png"
-            silhouetteSource: "../assets/home/cirno-ink.png"
+                            ? root.artworkSource("cirno-fumo.png")
+                            : root.artworkSource("cirno.png")
+            silhouetteSource: root.artworkSource("cirno-ink.png")
         }
 
         DohnaHomeFigure {
@@ -281,8 +286,8 @@ Item {
             inkOffsetX: 7
             inkOffsetY: -4
             motionEnabled: root.motionEnabled
-            portraitSource: "../assets/home/reimu.png"
-            silhouetteSource: "../assets/home/reimu-ink.png"
+            portraitSource: root.artworkSource("reimu.png")
+            silhouetteSource: root.artworkSource("reimu-ink.png")
         }
     }
 

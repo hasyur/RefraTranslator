@@ -336,6 +336,7 @@ Item {
                             && root.workbench.currentPage === "HOME"
             motionEnabled: !root.workbench.reducedMotion
             variant: root.homeVariant
+            artwork: root.appShell.dohnaArtwork
         }
 
         Item {

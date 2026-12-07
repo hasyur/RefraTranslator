@@ -166,7 +166,7 @@ Shared.WorkbenchPreferences {
                         fillMode: Image.PreserveAspectFit
                         sourceSize.width: 480
                         mipmap: true
-                        source: "../assets/home/reimu.png"
+                        source: root.appShell.dohnaArtwork["reimu.png"] || ""
                     }
 
                     Text {

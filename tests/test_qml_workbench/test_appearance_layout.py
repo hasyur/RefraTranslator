@@ -270,6 +270,12 @@ def test_preferences_skin_card_artwork_is_rendered_in_native_window(
 ) -> None:
     if _application().platformName() != "windows":
         pytest.skip("requires native Windows rendering for skin card pixel checks")
+    artwork_dir = tmp_path / "artwork"
+    artwork_dir.mkdir()
+    portrait = QImage(48, 48, QImage.Format.Format_ARGB32)
+    portrait.fill(QColor("cyan"))
+    assert portrait.save(str(artwork_dir / "reimu.png"))
+    monkeypatch.setenv("REFRA_DOHNA_ARTWORK_DIR", str(artwork_dir))
     monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
     app, controller, host, window = _real_home_hotkey_host(tmp_path, skin=skin)
     try:
@@ -2867,6 +2873,7 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
 ) -> None:
     # Layout checks must not show a hotkey conflict dialog over the page.
     monkeypatch.setattr(host_module.WindowsGlobalHotkey, "register", lambda *_args: None)
+    monkeypatch.delenv("REFRA_DOHNA_ARTWORK_DIR", raising=False)
     app = _application()
     config_path = tmp_path / "config.toml"
     _write_config(config_path)
@@ -2984,14 +2991,7 @@ def test_workbench_text_is_readable_and_controls_fit_across_pages(
                         )
                         assert portrait is not None and silhouette is not None
                         for image in (portrait, silhouette):
-                            image_ready = QQmlExpression(
-                                host._engine.rootContext(),
-                                image,
-                                "Number(status) === 1",
-                            )
-                            ready = image_ready.evaluate()
-                            assert not image_ready.hasError()
-                            assert ready == (True, False), image.objectName()
+                            assert image.property("source").isEmpty(), image.objectName()
 
                     left_menu = _find_quick_item(window, "dohnaHomeLeftMenuGroup")
                     right_menu = _find_quick_item(window, "dohnaHomeRightMenuGroup")
