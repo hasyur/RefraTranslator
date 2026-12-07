@@ -244,7 +244,6 @@ Item {
                 anchors.fill: parent
                 anchors.rightMargin: 12
                 theme: dohnaTheme
-                artwork: root.appShell.dohnaArtwork
                 page: root.pages[Math.max(1, root.visualPageIndex)]
                 compact: root.compactWidth || root.compactHeight
                 titleTransform: Translate {

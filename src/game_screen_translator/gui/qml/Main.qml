@@ -23,7 +23,6 @@ ApplicationWindow {
     // qmllint enable unqualified
     property bool startPreludePending: false
     property string dohnaHomeVariant: "normal"
-    property var dohnaArtwork: ({})
     property string translationSideMode: "settings"
     property bool hotkeyRecording: false
     property var scrollPositions: ({})

@@ -45,17 +45,6 @@ _REGISTERED_DISPLAY_FONT_IDS: list[int] = []
 _SYSTEM_DISPLAY_FONTS_CHECKED = False
 
 
-def _dohna_artwork_sources() -> dict[str, str]:
-    directory = os.environ.get("REFRA_DOHNA_ARTWORK_DIR")
-    if not directory:
-        return {}
-    return {
-        path.name: QUrl.fromLocalFile(str(path.absolute())).toString()
-        for path in Path(directory).expanduser().glob("*.png")
-        if path.is_file()
-    }
-
-
 def _startup_message(message: str) -> None:
     print(f"[{PRODUCT_NAME} GUI] {message}", flush=True)
 
@@ -409,14 +398,8 @@ class QmlWorkbenchHost(QObject):
         if isinstance(engine, QQmlApplicationEngine):
             engine.addUrlInterceptor(self._skin_sources)
         engine.rootContext().setContextProperty(_CONTEXT_PROPERTY, self._controller)
-        initial_properties = {}
         if self._dohna_home != "normal":
-            initial_properties["dohnaHomeVariant"] = self._dohna_home
-        artwork = _dohna_artwork_sources()
-        if artwork:
-            initial_properties["dohnaArtwork"] = artwork
-        if initial_properties:
-            engine.setInitialProperties(initial_properties)
+            engine.setInitialProperties({"dohnaHomeVariant": self._dohna_home})
         engine.load(QUrl.fromLocalFile(str(self._source_path)))
         roots = engine.rootObjects()
         if len(roots) != 1 or not isinstance(roots[0], QQuickWindow):

@@ -205,8 +205,15 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
         for path in qml_root.rglob("*")
         if path.is_file() and (path.suffix in {".qml", ".png", ".jpg"} or path.name == "qmldir")
     }
+    portraits = (
+        "cirno", "flandre", "marisa", "reimu", "remilia", "sakuya", "yukari",
+        "sakuya-spill", "sakuya-catch",
+    )
     menu_actions = ("capture", "ocr", "translation", "overlay", "cache", "settings", "preferences")
-    dohna_art = {"paper", "wordmark"}
+    poster_portraits = ("cirno", "marisa", "reimu", "remilia", "sakuya", "yukari")
+    dohna_art = {"paper", "wordmark", "cirno-fumo", *portraits}
+    dohna_art.update(f"{name}-ink" for name in portraits)
+    dohna_art.update(f"{name}-poster-edge" for name in poster_portraits)
     dohna_art.update(f"menu-{action}" for action in menu_actions)
     dohna_art.update(f"menu-{action}-active" for action in menu_actions)
     assert {name for name in expected if name.endswith(".png")} == {
@@ -246,6 +253,11 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
 
     sdist_files = {name.split("/", 1)[1] for name in sdist_names if "/" in name}
     assert set(SOURCE_RELEASE_FILES) <= sdist_files
+    assert sdist_files.isdisjoint({
+        "docs/images/dohna-home.png",
+        "docs/images/refra-exe-icon-source.png",
+        "docs/images/refra-prism-icon-source.png",
+    })
     readme_images = re.findall(
         r"!\[[^\]]*\]\((docs/images/[^)]+\.png)\)",
         (PROJECT_ROOT / "README.md").read_text(encoding="utf-8"),

@@ -109,30 +109,6 @@ def _colors_close(actual: QColor, expected: str, tolerance: int = 8) -> bool:
     return max(abs(a - b) for a, b in zip(actual.getRgb()[:3], target.getRgb()[:3])) <= tolerance
 
 
-def test_dohna_accepts_local_artwork_without_requiring_every_image(
-    dohna_workbench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    artwork_dir = tmp_path / "Artwork #1"
-    artwork_dir.mkdir()
-    portrait = QImage(16, 16, QImage.Format.Format_ARGB32)
-    portrait.fill(QColor("cyan"))
-    source = artwork_dir / "reimu.png"
-    assert portrait.save(str(source))
-    monkeypatch.setenv("REFRA_DOHNA_ARTWORK_DIR", str(artwork_dir))
-
-    controller, window = dohna_workbench((1280, 820))
-    reimu = _item(window, "dohnaHomeFigure_reimuPortrait")
-    assert Path(reimu.property("source").toLocalFile()) == source
-    _wait_for(lambda: reimu.property("progress") == 1)
-    assert _item(window, "dohnaHomeFigure_reimuSilhouette").property("source").isEmpty()
-    assert _item(window, "dohnaHomeFigure_marisaPortrait").property("source").isEmpty()
-
-    controller.setPage("OVERLAY")
-    poster = _item(window, "dohnaPosterFigure")
-    assert Path(poster.property("source").toLocalFile()) == source
-    assert poster.property("progress") == 1
-
-
 def test_dohna_home_fills_the_window_when_resized(dohna_workbench) -> None:
     _, window = dohna_workbench((1280, 820))
     page = _item(window, "homePage")
