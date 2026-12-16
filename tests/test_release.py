@@ -255,7 +255,6 @@ def test_built_archives_contain_the_exact_native_qml_workbench(
     sdist_files = {name.split("/", 1)[1] for name in sdist_names if "/" in name}
     assert set(SOURCE_RELEASE_FILES) <= sdist_files
     assert sdist_files.isdisjoint({
-        "docs/images/dohna-home.png",
         "docs/images/refra-exe-icon-source.png",
         "docs/images/refra-prism-icon-source.png",
     })

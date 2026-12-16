@@ -39,7 +39,11 @@ def test_readme_local_links_resolve(target: str) -> None:
 
 
 def test_readme_screenshots_are_bundled_public_assets() -> None:
-    assert IMAGES, "The product showcase must include screenshots"
+    assert {
+        "docs/images/prism-dark-home.png",
+        "docs/images/prism-light-home.png",
+        "docs/images/dohna-home.png",
+    } <= set(IMAGES)
     manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
     assert "recursive-include docs/images *.png" in manifest
 
